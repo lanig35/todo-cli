@@ -107,11 +107,12 @@ def _erreur(raison, message, **champs):
 
 
 # --------------------------------------------------------------------------- capture
-def capturer(items, litteral=False, origine=None, dry_run=False, doublons=False, maximum=None, fmt="text"):
+def capturer(items, litteral=False, origine=None, dry_run=False, doublons=False, maximum=None, fmt="text", ids_sortie=None, sauvegarde=True):
     """Crée une tâche par élément, sous le verrou déjà pris, avec une seule sauvegarde. Retourne True si tout s'est bien passé.
 
     Rien n'est créé si le lot dépasse `maximum` ([inbox] max_per_run). Un hook `before_add` qui refuse une tâche ne bloque pas
-    les autres : le lot est alors signalé en échec (code de sortie 1).
+    les autres : le lot est alors signalé en échec (code de sortie 1). `ids_sortie` (liste) reçoit les identifiants créés ;
+    `sauvegarde=False` laisse l'appelant faire la sauvegarde (quand il ajoute d'autres modifications au même lot).
     """
     from .taches import ajouter_tache
     from .sauvegardes import sauvegarder_base
@@ -155,8 +156,11 @@ def capturer(items, litteral=False, origine=None, dry_run=False, doublons=False,
             refusees += 1
             continue
         creees.append((identifiant, p["titre"]))
+    if ids_sortie is not None:
+        ids_sortie.extend(identifiant for identifiant, _ in creees)
     if creees:
-        sauvegarder_base()                       # une seule sauvegarde pour le lot : `undo` l'annule d'un coup
+        if sauvegarde:
+            sauvegarder_base()                   # une seule sauvegarde pour le lot : `undo` l'annule d'un coup
         journal.definir_commande("add")          # hooks, webhook et journal le traitent comme autant d'`add`
         journal.noter(via="inbox")
 
@@ -198,6 +202,64 @@ def commande_ajouter(textes, description, litteral, dry_run, doublons, maximum, 
             return False
         items = lire_lignes(entree)
     return capturer(items, litteral, None, dry_run, doublons, maximum, fmt)
+
+
+def commande_courriel(litteral, dry_run, fmt):
+    """`inbox mail` : lit UN courriel sur l'entrée standard (procmail, maildrop, Sieve `pipe`, mutt…) et en fait une tâche.
+
+    Objet → titre (« Re: » / « Fwd: » retirés ; saisie rapide appliquée), corps texte → description (citations et signature retirées),
+    tags `inbox` et `mail`. Refusé (code 1, rien créé) : expéditeur hors `[inbox] allowed_senders`, DKIM absent si `require_dkim`,
+    message trop gros. Un message déjà reçu (même Message-ID) est ignoré avec le code 0, pour qu'une redélivrance ne fasse pas de doublon.
+    """
+    from . import courriel, pieces_jointes
+    from .sauvegardes import sauvegarder_base
+    flux = getattr(sys.stdin, "buffer", None)
+    if flux is None or sys.stdin.isatty():
+        return _erreur("no_input", "rien à lire : `todo inbox mail` lit un courriel sur l'entrée standard (`todo inbox mail < message.eml`).")
+    limite = reglages.obtenir("inbox", "max_mail_size") * 1024
+    octets = flux.read(limite + 1)
+    if len(octets) > limite:
+        return _erreur("message_too_large", f"message trop gros (plus de {limite // 1024} Kio, [inbox] max_mail_size).")
+    try:
+        message = courriel.lire_message(octets)
+    except ValueError as e:
+        return _erreur("invalid_message", str(e) + ".")
+    adresse = courriel.expediteur(message)
+    if not courriel.autorise(adresse, reglages.obtenir("inbox", "allowed_senders")):
+        return _erreur("sender_not_allowed", f"expéditeur non autorisé : {adresse or '(inconnu)'} ([inbox] allowed_senders).", sender=adresse)
+    if reglages.obtenir("inbox", "require_dkim") and not courriel.authentifie(message):
+        return _erreur("not_authenticated", "message non authentifié : aucun en-tête Authentication-Results avec dkim=pass ([inbox] require_dkim).")
+
+    texte = courriel.corps(message)
+    cle = courriel.empreinte(message, texte)
+    if not dry_run and courriel.deja_vu(cle):
+        if fmt != "json":
+            print(f" {couleurs.CLR_DIM}📥 Message déjà reçu (même Message-ID) : ignoré.{couleurs.CLR_RESET}")
+        journal.informer("inbox_duplicate")
+        return True
+    objet, reste = courriel.titre(message, texte)
+    de = courriel.nom_affiche(message)
+    description = (f"De : {de}" if de else "") + ("\n\n" if de and reste else "") + reste
+    pieces = courriel.pieces_jointes(message) if reglages.obtenir("inbox", "mail_attachments") else []
+
+    ids = []
+    ok = capturer([{"titre": objet, "description": description}], litteral, "mail", dry_run, True, 1, fmt, ids_sortie=ids,
+                  sauvegarde=not pieces)
+    if dry_run or not ok or not ids:
+        return ok
+    if pieces:
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="todo-mail-") as dossier:
+            os.chmod(dossier, 0o700)
+            for nom, donnees in pieces:
+                chemin = os.path.join(dossier, nom)
+                with open(chemin, "wb") as f:
+                    f.write(donnees)
+                if not pieces_jointes.ajouter(ids[0], [chemin], None, "text", False, sauvegarder=False):
+                    print(f" {couleurs.CLR_DEL}⚠️{couleurs.CLR_RESET} Pièce jointe '{nom}' non jointe (la tâche est créée).", file=sys.stderr)
+        sauvegarder_base()                       # une seule sauvegarde : la tâche et ses pièces
+    courriel.noter_vu(cle)
+    return True
 
 
 def _restaurer(traitement, chemin):

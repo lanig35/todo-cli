@@ -1,0 +1,15 @@
+# Extrait de ~/.procmailrc : les courriels envoyés à vous+todo@example.org deviennent des tâches de la boîte `inbox`.
+#
+# Réglages conseillés (~/.config/todo/config.ini, section [inbox]) :
+#   allowed_senders = moi@example.org, moi@mon-telephone.example
+#   mail_attachments = false
+#
+# `todo inbox mail` rend le code 1 quand il refuse un message (expéditeur inconnu, message trop gros…).
+# Avec « :0 w » procmail ne remet alors PAS le message dans la boîte normale : on utilise donc `c` (copie) pour
+# que le courriel reste toujours dans votre boîte, qu'il devienne une tâche ou non.
+
+PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+:0 c
+* ^TO_[^@]*\+todo@
+| todo inbox mail

@@ -3,6 +3,18 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.18.0] - 2026-11-28
+
+### Ajouté
+
+- **`todo inbox mail`** : un courriel lu sur l'entrée standard (procmail, maildrop, Sieve `pipe`, mutt) devient une tâche de la boîte. Objet →
+  titre (sans « Re: » / « Fwd: »), corps texte (ou HTML converti) → description précédée de « De : … », citations et signature retirées, tags
+  `inbox` et `mail`. Module `email` de la bibliothèque standard, rien n'est exécuté.
+- **Réglages** `[inbox] allowed_senders` (adresses ou `@domaine`), `require_dkim` (en-tête `Authentication-Results` avec `dkim=pass`),
+  `max_mail_size` (Kio) et `mail_attachments` (copie des pièces jointes comme `attachment add`).
+- Pas de doublon : un message déjà reçu (même `Message-ID`) est ignoré avec le code 0 (fichier `inbox_seen`, 1000 entrées, droits 0600).
+- Exemples dans `examples/mail/` (procmail, Sieve, enveloppe).
+
 ## [3.17.0] - 2026-11-28
 
 ### Ajouté
@@ -650,6 +662,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.18.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.18.0
 [3.17.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.17.0
 [3.16.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.16.0
 [3.15.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.15.0
