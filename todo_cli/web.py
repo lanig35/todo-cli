@@ -15,14 +15,15 @@ import secrets
 import time
 from urllib.parse import quote
 
-from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_modification
+from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
 _TRIS = ("alpha", "status", "priority", "due")
 _PRIORITES = ("low", "medium", "high")
 _ACTIONS = ("done", "undone", "start", "unstart", "postpone", "move")
 _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start": "Tâche démarrée.",
              "unstart": "Démarrage annulé.", "postpone": "Échéance reportée.", "move": "Tâche déplacée.",
-             "delete": "Tâche supprimée.", "edit": "Tâche modifiée.", "add": "Tâche ajoutée.", "note": "Note ajoutée."}
+             "delete": "Tâche supprimée.", "edit": "Tâche modifiée.", "add": "Tâche ajoutée.", "note": "Note ajoutée.",
+             "clear": "Tâche marquée comme triée."}
 _CSP = ("default-src 'none'; style-src 'self' https://cdn.jsdelivr.net; script-src 'self' https://cdn.jsdelivr.net; "
         "img-src 'self' data:; font-src https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; "
         "frame-ancestors 'none'; base-uri 'none'")
@@ -64,7 +65,12 @@ def enregistrer(app, moteur, token):
             vues = moteur.json(["view", "list"], projet_actif()).get("vues", [])
         except ErreurApi:
             projets, vues = {"courant": "", "projets": []}, []
-        nav = {"projets": projets.get("projets", []), "courant": projet_actif() or projets.get("courant", ""), "vues": vues}
+        try:
+            a_trier = len(moteur.json(["inbox", "list"], projet_actif()))
+        except (ErreurApi, TypeError):
+            a_trier = 0
+        nav = {"projets": projets.get("projets", []), "courant": projet_actif() or projets.get("courant", ""), "vues": vues,
+               "a_trier": a_trier}
         cache[cle] = (maintenant, nav)
         return nav
 
@@ -88,14 +94,14 @@ def enregistrer(app, moteur, token):
         return {"csrf_token": jeton_csrf, "nav": navigation, "aujourdhui": datetime.date.today().isoformat(),
                 "connecte": bool(session.get("ok")), "chemin": request.full_path.rstrip("?"), "version": __import__("todo_cli").__version__}
 
-    def ecrire(mots, options=(), positionnels=(), id_=None, etag=None):
+    def ecrire(mots, options=(), positionnels=(), id_=None, etag=None, entree=None):
         """Écriture sous le verrou du serveur ; `etag` (champ caché du formulaire) refuse une tâche modifiée entre-temps."""
         with moteur.ecriture:
             if etag and id_:
                 if etag_de(moteur.json(["show"], projet_actif(), positionnels=[id_])) != etag:
                     raise ErreurApi(412, "precondition_failed",
                                     "La tâche a été modifiée depuis l'ouverture du formulaire : relisez-la avant de réessayer.")
-            resultat = moteur.ecrire(mots, projet_actif(), list(options), list(positionnels))
+            resultat = moteur.ecrire(mots, projet_actif(), list(options), list(positionnels), entree=entree)
         cache.clear()
         return resultat
 
@@ -210,6 +216,11 @@ def enregistrer(app, moteur, token):
         return render_template("stats.html", s={k: v for k, v in brut.items() if not k.startswith("tag.")},
                                tags=sorted(((k[4:], v) for k, v in brut.items() if k.startswith("tag.")), key=lambda x: -x[1]))
 
+    @app.get("/inbox")
+    def page_boite():
+        from .boite import tag
+        return render_template("inbox.html", taches=moteur.json(["inbox", "list"], projet_actif()), marque=tag())
+
     @app.get("/views/<nom>")
     def page_vue(nom):
         if not _RE_VUE.match(nom):
@@ -235,6 +246,26 @@ def enregistrer(app, moteur, token):
             titre, options = options_ajout(corps)
             return ecrire(["add"], options, [titre])
         return tenter("add", faire, url_for("accueil"))
+
+    @app.post("/inbox")
+    def form_capturer():
+        """Capture : une ligne = une tâche à trier (saisie rapide, sauf case « tel quel »)."""
+        corps = {"texte": request.form.get("texte", ""), "saisie_rapide": not request.form.get("litteral")}
+        try:
+            texte, options = options_capture(corps)
+            resultat = ecrire(["inbox", "add"], options, entree=texte)
+        except ErreurApi as e:
+            flash("Rien à capturer : saisissez un texte." if e.code == "empty_title" else e.message, "danger")
+            return retour(url_for("page_boite"))
+        n = resultat.get("count", 0) if isinstance(resultat, dict) else 0
+        flash(f"{n} tâche{'s' if n > 1 else ''} ajoutée{'s' if n > 1 else ''} à la boîte." if n else "Rien à ajouter (doublon ?).",
+              "success" if n else "info")
+        return retour(url_for("page_boite"))
+
+    @app.post("/inbox/<id_>/clear")
+    def form_trier(id_):
+        id_ = identifiant(id_)
+        return tenter("clear", lambda: ecrire(["inbox", "clear"], [], [id_], id_, request.form.get("etag")), url_for("page_boite"))
 
     @app.post("/tasks/<id_>/edit")
     def form_modifier(id_):

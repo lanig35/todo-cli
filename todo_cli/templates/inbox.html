@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf, priorite, echeance with context %}
+{% block titre %}Boîte{% endblock %}
+{% block contenu %}
+<h1 class="h3 mb-3">📥 Boîte <small class="text-body-secondary fs-6">{{ taches|length }} à trier</small></h1>
+
+<form method="post" action="{{ url_for('form_capturer') }}" class="card card-body shadow-sm mb-4">
+  {{ csrf() }}
+  <label class="form-label" for="c-texte">Capture : une ligne = une tâche, une ligne indentée complète la précédente</label>
+  <textarea class="form-control" id="c-texte" name="texte" rows="3" required maxlength="20000" autofocus
+            placeholder="Appeler Paul demain !high&#10;  à propos du devis&#10;Idée : article sur DBM"></textarea>
+  <div class="d-flex justify-content-between align-items-center mt-3">
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="c-litteral" name="litteral" value="1">
+      <label class="form-check-label" for="c-litteral">Texte tel quel (sans saisie rapide : dates, <code>!priorité</code>, <code>#tags</code>)</label></div>
+    <button class="btn btn-primary">Capturer</button>
+  </div>
+</form>
+
+{% if not taches %}
+<p class="text-body-secondary my-4">Rien à trier : la boîte est vide.</p>
+{% else %}
+<div class="card shadow-sm"><div class="card-body p-2 p-md-3">
+<div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+  <thead><tr><th>Capture</th><th>Âge</th><th>Priorité</th><th>Échéance</th><th class="text-end">Actions</th></tr></thead>
+  <tbody>
+  {% for t in taches %}
+  <tr>
+    <td><a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none">{{ t.titre }}</a>
+      {% for tag in t.tags %}{% if tag != marque %}<span class="badge text-bg-light border ms-1">{{ tag }}</span>{% endif %}{% endfor %}</td>
+    <td class="text-nowrap{% if t.age_jours >= 3 %} text-warning-emphasis fw-semibold{% endif %}">{{ t.age_jours }} j</td>
+    <td>{{ priorite(t.priorite) }}</td>
+    <td>{{ echeance(t) }}</td>
+    <td class="text-end text-nowrap">
+      <form method="post" action="{{ url_for('form_trier', id_=t.id) }}" class="d-inline">
+        {{ csrf() }}<button class="btn btn-sm btn-outline-success" title="C'est trié : retirer de la boîte" aria-label="Marquer comme triée">✓ Trié</button>
+      </form>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('detail', id_=t.id) }}" title="Ouvrir pour compléter ou modifier">Ouvrir</a>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</div></div>
+<p class="text-body-secondary small mt-2">« Trié » retire seulement le tag de la boîte ; ouvrez la tâche pour fixer une échéance, une priorité ou un projet.</p>
+{% endif %}
+{% endblock %}

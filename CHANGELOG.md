@@ -3,6 +3,16 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.21.0] - 2026-11-28
+
+### Ajouté
+
+- **Interface web : capture et page Boîte.** Un champ « 📥 Capturer… » en haut de la liste des tâches ; une page `/inbox` (menu « Boîte », avec
+  le nombre de tâches à trier) avec une zone de saisie en lot (une ligne = une tâche, ligne indentée = description, case « texte tel quel »),
+  la liste des captures avec leur âge et un bouton « ✓ Trié » (`ETag` vérifié).
+- **TUI** : `i` capture une idée, `I` affiche la boîte (tâches à trier, âge en jours) ou revient aux tâches, `v` marque la tâche triée (liste ou fiche).
+  Le client Python et l'API de 3.20.0 font tout le travail.
+
 ## [3.20.0] - 2026-11-28
 
 ### Ajouté
@@ -690,6 +700,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.21.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.21.0
 [3.20.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.20.0
 [3.19.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.19.0
 [3.18.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.18.0
