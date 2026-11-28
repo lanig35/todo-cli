@@ -22,7 +22,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Projets : plusieurs listes indépendantes (perso, travail…), chacune avec son archive, ses sauvegardes et son `undo` (`project`, `-p`)
 - Journal des actions et des erreurs, lisible avec `journalctl -t todo`
 - Configuration par fichier INI, variables d'environnement et options (`todo config`)
-- Capture rapide (`todo inbox`) : des tâches à trier arrivent par arguments, entrée standard, fichier (téléphone synchronisé) ou courriel, avec un tag `inbox` ; complète la revue hebdomadaire
+- Capture rapide (`todo inbox`) : des tâches à trier arrivent par arguments, entrée standard, fichier (téléphone synchronisé), courriel ou boîte IMAP, avec un tag `inbox` ; complète la revue hebdomadaire
 - `admin doctor` : diagnostic de la base, du stockage et de la configuration, avec réparations sûres (`--fix`)
 - `report review` : revue hebdomadaire en lecture seule, avec rappel (`reminder`) et envoi par cron
 - `remind` : rappel des tâches en retard (terminal, `cron`, invite du shell)
@@ -86,7 +86,7 @@ plus courantes ont un **raccourci** de premier niveau.
 |---|---|
 | `task` | `add`, `list`, `show`, `edit`, `done`, `start`, `unstart`, `undone`, `remove`, `move`, `postpone`, `next` |
 | `note` | `add`, `list`, `edit`, `delete` |
-| `inbox` | `add`, `file`, `mail`, `list`, `clear` |
+| `inbox` | `add`, `file`, `mail`, `fetch`, `list`, `clear` |
 | `attachment` | `add`, `list`, `check`, `open`, `save`, `remove`, `gc` |
 | `archive` | `add`, `list`, `purge`, `restore` |
 | `reminder` | `check`, `enable`, `disable`, `status` |
@@ -310,6 +310,7 @@ echo "idée : article sur DBM" | todo inbox add      # entrée standard : une t�
 todo inbox add < courses.txt                        # (ou `todo inbox add -`)
 todo inbox file ~/Sync/inbox.txt                    # importe un fichier, puis le vide (--keep : le garde)
 todo inbox mail < message.eml                       # UN courriel sur l'entrée standard (procmail, Sieve…)
+todo inbox fetch                                    # relève une boîte IMAP : un message non lu = une tâche
 ti() { todo inbox add "$*"; }                       # alias de shell : ti acheter des piles
 
 todo inbox list                                     # les tâches à trier, la plus ancienne d'abord
@@ -345,14 +346,43 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
     identifiants des 1000 derniers messages sont gardés dans `inbox_seen` (droits 0600, dossier de stockage).
   - **Pièces jointes** : ignorées par défaut ; avec `[inbox] mail_attachments = true`, elles sont copiées comme `attachment add` (noms assainis, limite
     `[attachments] max_size`). `max_mail_size` borne le message entier, pièces jointes comprises : à augmenter en conséquence.
+- **Relève d'une boîte IMAP** : `todo inbox fetch` se connecte à une boîte (de préférence dédiée aux captures), lit les messages **non lus** et
+  applique à chacun les règles de `inbox mail` (expéditeurs, DKIM, taille, pièces jointes, pas de doublon par `Message-ID`) : aucun serveur de
+  messagerie à installer sur la machine, une ligne cron suffit. Exemple avec IONOS (adresse complète comme identifiant, TLS sur le port 993) :
+
+  ```ini
+  [inbox]
+  imap_host = imap.ionos.fr                   # imap.ionos.com selon votre offre : voir l'aide IONOS
+  imap_user = captures@mon-domaine.fr
+  imap_password_command = pass show mail/todo # ou imap_password_file = ~/.config/todo/imap.pwd (chmod 600)
+  allowed_senders = moi@example.org, moi@mon-telephone.example
+  imap_after = move                           # seen (défaut) | delete | move
+  ```
+
+  ```
+  */5 * * * *  todo inbox fetch --format json >/dev/null    # ou : todo inbox fetch --dry-run pour essayer
+  ```
+
+  - **Mot de passe** : jamais affiché, ni journalisé, ni montré par `config show`. Par ordre de priorité : `imap_password_command` (lancée sans shell,
+    première ligne lue), `imap_password_file` (refusé s'il est lisible par d'autres que vous), `imap_password` / variable `TODO_INBOX_IMAP_PASSWORD`.
+  - **Connexion** : `imap_security = ssl` (défaut, port 993) ou `starttls` (143) ; `none` (en clair) n'est accepté que vers `localhost`. Le certificat
+    du serveur est toujours vérifié. `imap_port` et `imap_timeout` (30 s) règlent le reste.
+  - **Que devient le message** : `imap_after = seen` le marque lu (défaut, sans danger) ; `delete` le supprime ; `move` le range dans
+    `imap_done_folder` (créé au besoin). Un message **refusé** (expéditeur, DKIM, taille) est seulement marqué lu : jamais supprimé ni déplacé.
+    Sans l'extension UIDPLUS du serveur, `delete` marque « supprimé » sans purger (avertissement) ; sans `MOVE`, `move` copie puis supprime.
+  - **Rien ne se perd, rien ne se double** : les tâches sont créées et sauvegardées (une seule sauvegarde : `undo` annule toute la relève) **avant**
+    de toucher au serveur. Si la connexion tombe en route, les messages restent non lus et le passage suivant reconnaît ceux déjà traités (`Message-ID`).
+  - **Limite** : `--max N` (défaut `[inbox] max_per_run`) messages par passage ; les autres restent non lus. `--dry-run` n'ouvre le dossier qu'en
+    lecture seule et ne modifie ni la base ni le serveur. Un refus de message ne fait pas échouer la commande (code 0, motif au journal et dans
+    `refuses` en JSON) ; une connexion ou une authentification qui échoue rend le code 1.
 - **Projet** : le projet courant, ou `[inbox] project` (`-p` l'emporte) ; il doit exister.
 - **`todo next`** ne propose pas les tâches non triées (`[inbox] hide_from_next`, vrai par défaut) et indique combien sont masquées ; `todo next --tag inbox` les montre.
 - **Revue et rappel** : la revue hebdomadaire a une section « À trier » (clé JSON `a_trier`, section `a_trier` en `plain`/`table`) et n'y compte plus ces
   tâches parmi celles qui traînent ; `todo reminder check` ajoute « N tâche(s) à trier » quand elles attendent depuis plus de `[inbox] warn_after`
   (3 jours), avec la clé JSON `inbox` et `📥 N` dans le résumé d'invite.
-- **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run`, `allowed_senders`, `require_dkim`, `max_mail_size`, `mail_attachments` (voir *Configuration*).
+- **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run`, `allowed_senders`, `require_dkim`, `max_mail_size`, `mail_attachments`, `imap_*` (voir *Configuration*).
 
-Pas encore : relève d'une boîte IMAP (`inbox fetch`), API REST (`POST /api/v1/inbox`), champ de capture web et TUI, `inbox triage` interactif.
+Pas encore : API REST (`POST /api/v1/inbox`), champ de capture web et TUI, `inbox triage` interactif.
 
 ### Notes
 
@@ -1603,6 +1633,17 @@ soon = 0
 | `inbox` | `require_dkim` | `false` | `TODO_INBOX_REQUIRE_DKIM` | — |
 | `inbox` | `max_mail_size` | `256` (Kio, minimum 1) | `TODO_INBOX_MAX_MAIL_SIZE` | — |
 | `inbox` | `mail_attachments` | `false` | `TODO_INBOX_MAIL_ATTACHMENTS` | — |
+| `inbox` | `imap_host` | *(vide)* | `TODO_INBOX_IMAP_HOST` | — |
+| `inbox` | `imap_port` | `0` (993 en ssl, 143 sinon) | `TODO_INBOX_IMAP_PORT` | — |
+| `inbox` | `imap_security` | `ssl` (`starttls`, `none` : localhost seulement) | `TODO_INBOX_IMAP_SECURITY` | — |
+| `inbox` | `imap_user` | *(vide)* | `TODO_INBOX_IMAP_USER` | — |
+| `inbox` | `imap_password_command` | *(vide)* | `TODO_INBOX_IMAP_PASSWORD_COMMAND` | — |
+| `inbox` | `imap_password_file` | *(vide)* | `TODO_INBOX_IMAP_PASSWORD_FILE` | — |
+| `inbox` | `imap_password` | *(vide ; masqué par `config show`)* | `TODO_INBOX_IMAP_PASSWORD` | — |
+| `inbox` | `imap_folder` | `INBOX` | `TODO_INBOX_IMAP_FOLDER` | — |
+| `inbox` | `imap_after` | `seen` (`delete`, `move`) | `TODO_INBOX_IMAP_AFTER` | — |
+| `inbox` | `imap_done_folder` | `Todo` | `TODO_INBOX_IMAP_DONE_FOLDER` | — |
+| `inbox` | `imap_timeout` | `30` (secondes, 1 à 600) | `TODO_INBOX_IMAP_TIMEOUT` | — |
 | `attachments` | `dir` | *(vide : `<dossier du projet>/attachments`)* | `TODO_ATTACHMENTS_DIR` | — |
 | `attachments` | `opener` | *(vide : `xdg-open` en session graphique, sinon affiche le chemin)* | `TODO_ATTACHMENTS_OPENER` | — |
 | `hooks` | `enabled` | `true` | `TODO_HOOKS_ENABLED` | — |
@@ -1880,7 +1921,8 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `web.py` + `templates/`, `static/` | Interface web (pages Jinja, Bootstrap, session, CSRF) |
 | `serveur.py` | API REST Flask (`todo serve`) : sous-processus du CLI, jeton, `ETag`, erreurs |
 | `webhook.py` | webhook HTTP : envoi, signature HMAC, file d'attente et renvoi |
-| `boite.py` | capture rapide : groupe `inbox` (add, file, mail, list, clear), tâches non triées |
+| `boite.py` | capture rapide : groupe `inbox` (add, file, mail, fetch, list, clear), tâches non triées |
+| `releve_imap.py` | relève IMAP pour `inbox fetch` (`imaplib`) : connexion, mot de passe, lecture, marquage, suppression, déplacement |
 | `courriel.py` | lecture d'un courriel pour `inbox mail` (module `email`) : corps, pièces jointes, expéditeur, Message-ID |
 | `pieces_jointes.py` | pièces jointes : copie ou lien, vérification, corbeille, groupe `attachment` |
 | `archive.py` | archivage, consultation de l'archive, récupération |
