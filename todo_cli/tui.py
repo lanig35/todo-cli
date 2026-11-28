@@ -15,14 +15,17 @@ import unicodedata
 from .client import ErreurClient, depuis_reglages
 from .tui_modele import Etat
 
-AIDE_LISTE = ("j/k ↑↓ naviguer · Entrée fiche · a ajouter · d terminer · s démarrer · p reporter · m déplacer · x supprimer · "
+AIDE_LISTE = ("j/k ↑↓ naviguer · Entrée fiche · a ajouter · i capturer · I boîte · v trié · d terminer · s démarrer · p reporter · m déplacer · x supprimer · "
               "/ chercher · P projet · ? aide · q quitter")
-AIDE_FICHE = "j/k défiler · e titre · D description · w échéance · t tags · ! priorité · n note · d s p m x · Esc retour"
+AIDE_FICHE = "j/k défiler · e titre · D description · w échéance · t tags · ! priorité · n note · v trié · d s p m x · Esc retour"
 TEXTE_AIDE = [
     ("Liste", ""),
     ("  j k ↑ ↓ PgUp PgDn Home End", "naviguer"),
     ("  Entrée / l", "ouvrir la fiche"),
     ("  a", "ajouter (saisie rapide : « Appeler Paul demain !high #pro »)"),
+    ("  i", "capturer dans la boîte : une idée à trier plus tard (même saisie rapide)"),
+    ("  I", "afficher la boîte (tâches à trier, la plus ancienne d'abord) / revenir aux tâches"),
+    ("  v", "« c'est trié » : retire la tâche de la boîte (liste ou fiche)"),
     ("  d", "terminer / rouvrir"),
     ("  s", "démarrer / arrêter"),
     ("  p", "reporter (date : +3d, lundi, 2026-12-01…)"),
@@ -39,7 +42,7 @@ TEXTE_AIDE = [
     ("  q", "quitter"),
     ("Fiche", ""),
     ("  e D w t ! n", "titre · description · échéance · tags · priorité · note"),
-    ("  d s p m x", "comme dans la liste"),
+    ("  d s p m x v", "comme dans la liste"),
     ("  Esc / q / h", "retour à la liste"),
 ]
 
@@ -92,14 +95,17 @@ def ligne_tache(t, n, aujourdhui):
     else:
         style_ech = "normal"
     tags = " ".join("#" + x for x in t.get("tags", []))
-    fixe = 2 + 2 + 9 + 11                                         # marque, priorité, id, échéance
+    age = t.get("age_jours")                                      # présent dans la boîte de capture
+    fixe = 2 + 2 + 9 + 11 + (4 if age is not None else 0)         # marque, priorité, id, échéance, âge
     reste = max(n - fixe, 0)
     largeur_tags = min(largeur(tags), reste // 3) if tags else 0
     largeur_titre = max(reste - largeur_tags - (1 if largeur_tags else 0), 0)
     segments = [(marque + " ", "vert" if fait else "cyan" if marque == "▶" else "jaune" if marque == "!" else "normal"),
                 (prio + " ", "rouge" if prio == "H" and not fait else "dim" if prio == "L" else "normal"),
-                (ajuster(t["id"][:8], 8) + " ", "dim"), (ajuster(echeance, 10) + " ", style_ech),
-                (ajuster(t["titre"], largeur_titre), "dim" if fait else "normal")]
+                (ajuster(t["id"][:8], 8) + " ", "dim"), (ajuster(echeance, 10) + " ", style_ech)]
+    if age is not None:
+        segments.append((ajuster(f"{age}j", 3) + " ", "jaune" if age >= 3 else "dim"))
+    segments.append((ajuster(t["titre"], largeur_titre), "dim" if fait else "normal"))
     if largeur_tags:
         segments.append((" " + ajuster(tags, largeur_tags), "cyan"))
     return segments
@@ -283,7 +289,8 @@ class Ecran:
         e = self.etat
         visibles = h - 3
         if not e.taches:
-            self.ecrire(2, 2, "Aucune tâche (a : ajouter · c : réinitialiser les filtres).", self.styles["dim"])
+            self.ecrire(2, 2, "Boîte vide : rien à trier (i : capturer · I : retour aux tâches)." if e.boite
+                        else "Aucune tâche (a : ajouter · c : réinitialiser les filtres).", self.styles["dim"])
             return
         haut = max(0, min(e.sel - visibles // 2, len(e.taches) - visibles))
         aujourdhui = datetime.date.today().isoformat()
@@ -419,6 +426,8 @@ class Ecran:
                 self.faire(e.modifier, {"titre": titre.strip()})
         elif c == "!" and t:
             self.faire(e.changer_priorite)
+        elif c == "v" and t:
+            self.faire(e.trier)
         elif c == "?":
             self.ouvrir_page("aide", [(a + (("  " + b) if b else ""), "gras" if not b else "normal") for a, b in TEXTE_AIDE])
             self.mode = "aide"
@@ -450,6 +459,12 @@ class Ecran:
             titre = self.saisir("Nouvelle tâche : ")
             if titre is not None:
                 self.faire(e.ajouter, titre)
+        elif c == "i":
+            texte = self.saisir("Capturer (une idée à trier plus tard) : ")
+            if texte is not None:
+                self.faire(e.capturer, texte)
+        elif c == "I":
+            self.faire(e.basculer_boite)
         elif c == "r":
             self.charger()
             e.dire("Liste rechargée.", "info")

@@ -16,6 +16,7 @@ class Etat:
         self.projet = projet                   # None = projet courant du serveur
         self.statut, self.recherche, self.tag, self.prio, self.tri = "todo", "", "", "", ""
         self.taches, self.sel = [], 0
+        self.boite = False                     # vrai : la liste est la boîte de capture (tâches à trier), pas les filtres habituels
         self.projets, self.courant = [], ""
         self.fiche = self.etag = None
         self.message = ("", "")
@@ -37,6 +38,8 @@ class Etat:
         return {"status": self.statut, "search": self.recherche, "tag": self.tag, "prio": self.prio, "sort": self.tri}
 
     def libelle_filtres(self):
+        if self.boite:
+            return "boîte à trier"
         parties = [LIBELLES_STATUT[self.statut]]
         if self.recherche:
             parties.append(f"« {self.recherche} »")
@@ -55,7 +58,7 @@ class Etat:
     def charger(self, garder=None):
         """Relit la liste (et les projets) ; garde la sélection sur la même tâche si elle existe encore."""
         garder = garder or (self.courante() or {}).get("id")
-        taches, ok = self._essayer(lambda: self.client.taches(self.projet, **self.filtres()))
+        taches, ok = self._essayer(lambda: self.client.boite(self.projet) if self.boite else self.client.taches(self.projet, **self.filtres()))
         if not ok:
             return False
         self.taches = taches
@@ -183,6 +186,39 @@ class Etat:
         self.dire("Tâche ajoutée.")
         self.charger(garder=(resultat[0] or {}).get("id"))
         return True
+
+    def basculer_boite(self):
+        """Alterne entre la liste habituelle et la boîte de capture (tâches à trier, la plus ancienne d'abord)."""
+        self.boite = not self.boite
+        self.sel = 0
+        ok = self.charger()
+        if not ok:
+            self.boite = not self.boite                # échec : on reste où l'on était
+            return False
+        self.dire(f"Boîte : {len(self.taches)} à trier." if self.boite else "Retour aux tâches.", "info")
+        return True
+
+    def capturer(self, texte):
+        """Capture rapide (une ligne = une tâche, saisie rapide active) ; la boîte est rechargée si elle est affichée."""
+        if not texte.strip():
+            self.dire("Rien à capturer.", "info")
+            return False
+        creees, ok = self._essayer(lambda: self.client.capturer(texte, self.projet))
+        if not ok:
+            return False
+        n = len(creees)
+        self.dire(f"{n} capture{'s' if n > 1 else ''} ajoutée{'s' if n > 1 else ''} à la boîte." if n else "Déjà dans la boîte : rien d'ajouté.",
+                  "ok" if n else "info")
+        self.charger(garder=(creees[0]["id"] if creees and self.boite else None))
+        return True
+
+    def trier(self):
+        """« C'est trié » : retire la tâche (fiche ouverte, sinon sélection) de la boîte."""
+        id_, etag = self._cible()
+        if not id_:
+            self.dire("Aucune tâche sélectionnée.", "info")
+            return False
+        return self._ecrire(lambda: self.client.trier(id_, self.projet, etag), "Tâche triée : retirée de la boîte.")
 
     def modifier(self, champs, succes="Tâche modifiée."):
         id_, etag = self._cible()

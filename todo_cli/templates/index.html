@@ -6,6 +6,13 @@
   <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#nouvelle" aria-expanded="false" aria-controls="nouvelle">+ Nouvelle tâche</button>
 </div>
 
+<form method="post" action="{{ url_for('form_capturer') }}" class="input-group mb-3">
+  {{ csrf() }}<input type="hidden" name="next" value="{{ chemin }}">
+  <span class="input-group-text" aria-hidden="true">📥</span>
+  <input class="form-control" name="texte" required maxlength="500" placeholder="Capturer une idée à trier plus tard (Appeler Paul demain !high)" aria-label="Capture rapide">
+  <button class="btn btn-outline-primary">Capturer</button>
+</form>
+
 <div class="collapse mb-4" id="nouvelle">
   <form method="post" action="{{ url_for('form_ajouter') }}" class="card card-body shadow-sm">
     {{ csrf() }}

@@ -376,6 +376,7 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
     lecture seule et ne modifie ni la base ni le serveur. Un refus de message ne fait pas échouer la commande (code 0, motif au journal et dans
     `refuses` en JSON) ; une connexion ou une authentification qui échoue rend le code 1.
 - **Projet** : le projet courant, ou `[inbox] project` (`-p` l'emporte) ; il doit exister.
+- **Web et TUI** : un champ de capture dans l'interface web (et la page *Boîte*), les touches `i` / `I` / `v` dans `todo tui` (voir *Interface web* et *Interface texte*).
 - **API REST** : `POST /api/v1/inbox` fait la même chose depuis un raccourci de téléphone, un script ou un autre service (voir *API REST*), avec `GET /inbox` et `POST /inbox/ID/clear`.
 - **`todo next`** ne propose pas les tâches non triées (`[inbox] hide_from_next`, vrai par défaut) et indique combien sont masquées ; `todo next --tag inbox` les montre.
 - **Revue et rappel** : la revue hebdomadaire a une section « À trier » (clé JSON `a_trier`, section `a_trier` en `plain`/`table`) et n'y compte plus ces
@@ -383,7 +384,7 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
   (3 jours), avec la clé JSON `inbox` et `📥 N` dans le résumé d'invite.
 - **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run`, `allowed_senders`, `require_dkim`, `max_mail_size`, `mail_attachments`, `imap_*` (voir *Configuration*).
 
-Pas encore : champ de capture web et TUI, `inbox triage` interactif.
+Pas encore : `inbox triage` interactif.
 
 ### Notes
 
@@ -836,7 +837,10 @@ Le même `todo serve` sert, à la racine, une interface web (Flask + Jinja + Boo
 connecte avec le **jeton du serveur** (celui de l'API). Elle offre : la liste des tâches (recherche, tag, statut, priorité, tri),
 l'ajout (case « saisie rapide » pour `Appeler Paul demain !high #pro`), la fiche d'une tâche (modifier, notes, reporter,
 déplacer vers un autre projet, démarrer, terminer, supprimer), l'agenda (7, 14 ou 30 jours), les statistiques, les vues
-enregistrées (menu « Vues ») et le changement de projet (menu en haut à droite). L'affichage suit le thème clair ou sombre du
+enregistrées (menu « Vues ») et le changement de projet (menu en haut à droite). Un **champ de capture** (« 📥 Capturer… ») est en haut de la
+liste, et la page **Boîte** (menu, avec le nombre de tâches à trier) offre une zone de saisie en lot (une ligne = une tâche, une ligne indentée =
+description ; case « texte tel quel » pour désactiver la saisie rapide) et la liste des captures, la plus ancienne d'abord, avec leur âge et un bouton
+« ✓ Trié » (retire le tag, voir *Capture rapide*). L'affichage suit le thème clair ou sombre du
 système et s'adapte au téléphone.
 
 Comme l'API, l'interface ne touche pas à la base : chaque action lance le CLI (hooks, journal, verrous et `todo undo` inclus ;
@@ -891,6 +895,7 @@ todo tui --url https://todo.example.org -p perso
 | `j` `k` `↑` `↓` `PgUp` `PgDn` `Home` `End` | naviguer |
 | `Entrée` | fiche de la tâche (`Échap` pour revenir) |
 | `a` | ajouter, en saisie rapide (`Appeler Paul demain !high #pro`) |
+| `i` `I` `v` | capturer dans la boîte (une idée à trier plus tard) · afficher la boîte, ou revenir aux tâches · « c'est trié » (liste ou fiche) |
 | `d` `s` `p` `m` `x` | terminer ou rouvrir · démarrer ou arrêter · reporter · déplacer · supprimer |
 | `e` `n` `!` | modifier le titre · ajouter une note · changer la priorité (dans la fiche aussi : `D` description, `w` échéance, `t` tags) |
 | `/` `t` `f` `F` `o` `c` | rechercher · tag · statut · priorité · tri · réinitialiser les filtres |
