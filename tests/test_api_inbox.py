@@ -156,7 +156,7 @@ def test_le_client_python(api, monkeypatch):
     creees = c.capturer("Une\nDeux")
     assert [t["titre"] for t in creees] == ["Une", "Deux"]
     assert c.capturer("Une") == []                                             # doublon
-    assert [t["titre"] for t in c.boite()] == ["Une", "Deux"]
+    assert sorted(t["titre"] for t in c.boite()) == ["Deux", "Une"]               # même minute : l'ordre entre elles n'est pas garanti
     tache, etag = c.trier(creees[0]["id"])
     assert tache["tags"] == [] and etag
     assert [t["titre"] for t in c.boite()] == ["Deux"]
