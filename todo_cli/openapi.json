@@ -25,6 +25,9 @@
       "name": "Actions"
     },
     {
+      "name": "Boîte de capture"
+    },
+    {
       "name": "Rapports"
     },
     {
@@ -1448,6 +1451,207 @@
           }
         }
       }
+    },
+    "/inbox": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Boîte de capture"
+        ],
+        "operationId": "listInbox",
+        "summary": "Tâches à trier",
+        "description": "Les tâches de la boîte (tag `[inbox] tag`), la plus ancienne d'abord, avec leur âge en jours.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tâches à trier.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TacheABoite"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Boîte de capture"
+        ],
+        "operationId": "captureInbox",
+        "summary": "Capturer une ou plusieurs tâches à trier",
+        "description": "Comme `todo inbox add` : chaque ligne devient une tâche avec le tag de la boîte, sous un seul verrou et une seule sauvegarde (`undo` annule le lot). Hooks `before_add` / `on_add` et webhook comme pour chaque ajout. `201` si au moins une tâche est créée, `200` avec `count: 0` si tout était doublon. Limite par appel : `[inbox] max_per_run` (`422`, rien n'est créé).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Capture"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tâches créées.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              },
+              "Location": {
+                "description": "URL de la tâche (une seule tâche créée).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Rien à créer (doublons).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "413": {
+            "description": "Corps trop volumineux.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
+    "/inbox/{id}/clear": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Boîte de capture"
+        ],
+        "operationId": "clearInboxTask",
+        "summary": "Marquer une tâche comme triée",
+        "description": "Comme `todo inbox clear` : retire le tag de la boîte, sans autre changement. Sans effet si la tâche n'est pas (ou plus) dans la boîte : `200` avec `count: 0`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2010,6 +2214,46 @@
                 }
               }
             }
+          }
+        }
+      },
+      "TacheABoite": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Tache"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "age_jours": {
+                "type": "integer",
+                "description": "Jours depuis la capture."
+              }
+            }
+          }
+        ]
+      },
+      "Capture": {
+        "type": "object",
+        "required": [
+          "texte"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "texte": {
+            "type": "string",
+            "example": "Appeler Paul demain !high\n  à propos du devis\nIdée : article sur DBM",
+            "description": "Même format que `todo inbox add` sur l'entrée standard : une ligne = une tâche, une ligne indentée complète la précédente (description), les lignes vides sont ignorées."
+          },
+          "saisie_rapide": {
+            "type": "boolean",
+            "default": true,
+            "description": "Interprète `demain`, `!high`, `#tag`, `~récurrence`… (à `false` : texte pris tel quel). Contrairement à `POST /tasks`, la saisie rapide est active par défaut : c'est une capture."
+          },
+          "doublons": {
+            "type": "boolean",
+            "default": false,
+            "description": "Crée aussi les lignes identiques à une tâche encore dans la boîte (sinon elles sont ignorées)."
           }
         }
       }

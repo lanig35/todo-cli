@@ -48,7 +48,7 @@ _STATUT_ERREUR = {"unknown_id": 404, "unknown_project": 404, "invalid_target_pro
                   "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409}
 _STATUT_422 = ("invalid_date", "invalid_priority", "invalid_repeat", "invalid_duration", "empty_title", "empty_note",
                "note_too_long", "recurrence_needs_due", "date_out_of_range", "invalid_combination",
-               "nothing_to_edit", "empty_id", "invalid_project_name")
+               "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input")
 
 
 _SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/"
@@ -117,10 +117,11 @@ class Moteur:
         self.programme = f"import sys; sys.path.insert(0, {racine!r}); sys.argv[0] = 'todo'; {_PROGRAMME}"
         self.env["NO_COLOR"] = "1"
 
-    def lancer(self, mots, projet=None, options=(), positionnels=(), fin=()):
+    def lancer(self, mots, projet=None, options=(), positionnels=(), fin=(), entree=None):
         """Exécute `todo <mots> [--project=P] [options] -- positionnels` ; retourne (code, stdout, stderr).
 
         `fin` : arguments laissés tels quels après tout le reste (nom de vue et son `--format=json`).
+        `entree` : texte envoyé sur l'entrée standard du CLI (capture `inbox add` en lot) ; sinon l'entrée est fermée.
         """
         argv = [*mots, "--color=never"]
         if not fin:
@@ -132,8 +133,8 @@ class Moteur:
             argv += ["--", *positionnels]
         argv += list(fin)
         try:
-            r = subprocess.run([sys.executable, "-c", self.programme, *argv], capture_output=True, text=True,
-                               timeout=self.delai, env=self.env, stdin=subprocess.DEVNULL)
+            r = subprocess.run([sys.executable, "-c", self.programme, *argv], capture_output=True, text=True, timeout=self.delai,
+                               env=self.env, **({"input": entree} if entree is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
             raise ErreurApi(504, "timeout", f"la commande a dépassé {self.delai} s") from None
         return r.returncode, r.stdout, r.stderr
@@ -150,9 +151,9 @@ class Moteur:
         except ValueError:
             raise ErreurApi(500, "bad_output", "sortie du CLI illisible") from None
 
-    def ecrire(self, mots, projet=None, options=(), positionnels=()):
+    def ecrire(self, mots, projet=None, options=(), positionnels=(), entree=None):
         """Écriture : (JSON d'écriture du CLI) ou ErreurApi ; à appeler sous `self.ecriture`."""
-        code, sortie, erreur = self.lancer(mots, projet, options, positionnels)
+        code, sortie, erreur = self.lancer(mots, projet, options, positionnels, entree=entree)
         try:
             resultat = json.loads(sortie)
         except ValueError:
@@ -199,6 +200,23 @@ def options_ajout(corps):
         if corps.get(champ):
             options.append(f"--{option}={_liste(corps[champ], champ)}")
     return titre, options
+
+
+def options_capture(corps):
+    """(texte, options) de `inbox add` d'après le corps JSON : le texte passe sur l'entrée standard (une ligne = une tâche)."""
+    inconnus = set(corps) - {"texte", "saisie_rapide", "doublons"}
+    if inconnus:
+        raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
+    texte = corps.get("texte")
+    if not isinstance(texte, str) or not texte.strip():
+        raise ErreurApi(422, "empty_title", "« texte » est obligatoire")
+    for champ in ("saisie_rapide", "doublons"):
+        if champ in corps and not isinstance(corps[champ], bool):
+            raise ErreurApi(400, "invalid_body", f"« {champ} » doit être un booléen")
+    options = [] if corps.get("saisie_rapide", True) else ["--literal"]
+    if corps.get("doublons"):
+        options.append("--keep-duplicates")
+    return texte if texte.endswith("\n") else texte + "\n", options
 
 
 def options_modification(corps):
@@ -445,7 +463,31 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
             raise ErreurApi(404, "not_found", "vue inconnue")
         return repondre({"view": nom, "result": moteur.json(["view", "run"], projet_demande(), fin=[nom, "--format=json"])})
 
+    @app.get(PREFIXE + "/inbox")
+    def boite():
+        options_requete(request.args, (), ())
+        return repondre({"tasks": moteur.json(["inbox", "list"], projet_demande())})
+
     # ---- écriture ----
+    @app.post(PREFIXE + "/inbox")
+    def capturer():
+        texte, options = options_capture(corps_json())
+        with moteur.ecriture:
+            resultat = moteur.ecrire(["inbox", "add"], projet_demande(), options, entree=texte)
+        taches = resultat.get("tasks") or []
+        lieu = {"Location": f"{PREFIXE}/tasks/{taches[0]['id']}"} if len(taches) == 1 else {}
+        return resultat_ecriture(resultat, 201 if taches else 200, **lieu)
+
+    @app.post(PREFIXE + "/inbox/<id_>/clear")
+    def trier(id_):
+        id_ = identifiant(id_)
+        corps_json(obligatoire=False)
+        projet = projet_demande()
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["inbox", "clear"], projet, [], [id_])
+        return resultat_ecriture(resultat)
+
     @app.post(PREFIXE + "/tasks")
     def ajouter():
         titre, options = options_ajout(corps_json())
