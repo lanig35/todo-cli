@@ -376,13 +376,14 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
     lecture seule et ne modifie ni la base ni le serveur. Un refus de message ne fait pas échouer la commande (code 0, motif au journal et dans
     `refuses` en JSON) ; une connexion ou une authentification qui échoue rend le code 1.
 - **Projet** : le projet courant, ou `[inbox] project` (`-p` l'emporte) ; il doit exister.
+- **API REST** : `POST /api/v1/inbox` fait la même chose depuis un raccourci de téléphone, un script ou un autre service (voir *API REST*), avec `GET /inbox` et `POST /inbox/ID/clear`.
 - **`todo next`** ne propose pas les tâches non triées (`[inbox] hide_from_next`, vrai par défaut) et indique combien sont masquées ; `todo next --tag inbox` les montre.
 - **Revue et rappel** : la revue hebdomadaire a une section « À trier » (clé JSON `a_trier`, section `a_trier` en `plain`/`table`) et n'y compte plus ces
   tâches parmi celles qui traînent ; `todo reminder check` ajoute « N tâche(s) à trier » quand elles attendent depuis plus de `[inbox] warn_after`
   (3 jours), avec la clé JSON `inbox` et `📥 N` dans le résumé d'invite.
 - **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run`, `allowed_senders`, `require_dkim`, `max_mail_size`, `mail_attachments`, `imap_*` (voir *Configuration*).
 
-Pas encore : API REST (`POST /api/v1/inbox`), champ de capture web et TUI, `inbox triage` interactif.
+Pas encore : champ de capture web et TUI, `inbox triage` interactif.
 
 ### Notes
 
@@ -783,6 +784,8 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
 | `POST /tasks/ID/done` `undone` `start` `unstart` `postpone` `move` | actions ; corps facultatif : `note`, `at` (start), `to` (postpone : date, move : projet) |
+| `POST /inbox` | capture comme `inbox add` : corps `{"texte": "…"}` (une ligne = une tâche, ligne indentée = description) ; `saisie_rapide` (vrai par défaut ici), `doublons` → `201`, ou `200` si tout est doublon |
+| `GET /inbox`, `POST /inbox/ID/clear` | tâches à trier (avec `age_jours`) ; « c'est trié » (`inbox clear`) |
 | `GET /next`, `/agenda`, `/stats` | `next`, `report agenda`, `report stats` (`n`, `tag`, `prio`, `days`, `from`, `all_projects`) |
 | `GET /views`, `/views/NOM` | vues enregistrées et leur exécution |
 
@@ -796,6 +799,7 @@ H="Authorization: Bearer $TODO_SERVER_TOKEN"; API=http://127.0.0.1:8765/api/v1
 curl -H "$H" -X POST -d '{"titre": "Appeler Paul", "priorite": "high", "date_echeance": "demain"}' \
      -H 'Content-Type: application/json' $API/tasks
 curl -H "$H" "$API/tasks?status=todo&tag=pro&limit=10"
+curl -H "$H" -X POST -H 'Content-Type: application/json' -d '{"texte": "Appeler Paul demain !high"}' $API/inbox   # capture
 curl -H "$H" -X POST $API/tasks/3f2a/done                      # préfixe d'identifiant accepté
 ```
 

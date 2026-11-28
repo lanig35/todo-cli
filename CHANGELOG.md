@@ -3,6 +3,18 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.20.0] - 2026-11-28
+
+### Ajouté
+
+- **API REST : boîte de capture.** `POST /api/v1/inbox` (corps `{"texte": "…"}`, même format que `inbox add` sur l'entrée standard : une ligne =
+  une tâche, une ligne indentée = description ; `saisie_rapide`, vraie par défaut, et `doublons`) crée les tâches sous un seul verrou et une seule
+  sauvegarde (`201`, ou `200` avec `count: 0` si tout est doublon). `GET /api/v1/inbox` liste les tâches à trier (avec `age_jours`) et
+  `POST /api/v1/inbox/{id}/clear` les marque triées (`If-Match` accepté). Hooks, webhook, limite `[inbox] max_per_run` (`422 too_many_lines`)
+  et `[inbox] project` comme en ligne de commande.
+- Client Python : `boite()`, `capturer(texte)`, `trier(id)`.
+- Description OpenAPI : trois opérations, schémas `Capture` et `TacheABoite`, étiquette « Boîte de capture ».
+
 ## [3.19.0] - 2026-11-28
 
 ### Ajouté
@@ -678,6 +690,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.20.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.20.0
 [3.19.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.19.0
 [3.18.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.18.0
 [3.17.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.17.0

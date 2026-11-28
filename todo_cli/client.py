@@ -94,6 +94,10 @@ class Client:
     def vue(self, nom, projet=None):
         return self._appel("GET", f"/views/{nom}", projet)[0]["result"]
 
+    def boite(self, projet=None):
+        """Tâches à trier (boîte `inbox`), la plus ancienne d'abord."""
+        return self._appel("GET", "/inbox", projet)[0]["tasks"]
+
     # ------------------------------------------------------------------ écriture : (tâche | None, etag | None)
     @staticmethod
     def _tache_ecrite(donnees, h):
@@ -102,6 +106,15 @@ class Client:
 
     def ajouter(self, champs, projet=None):
         return self._tache_ecrite(*self._appel("POST", "/tasks", projet, corps=champs))
+
+    def capturer(self, texte, projet=None, saisie_rapide=True, doublons=False):
+        """Capture : une ligne = une tâche (ligne indentée = description). Retourne la liste des tâches créées (vide si doublons)."""
+        corps = {"texte": texte, "saisie_rapide": saisie_rapide, "doublons": doublons}
+        return (self._appel("POST", "/inbox", projet, corps=corps)[0] or {}).get("tasks") or []
+
+    def trier(self, id_, projet=None, etag=None):
+        """« C'est trié » : retire le tag de la boîte. Retourne (tâche | None, etag | None)."""
+        return self._tache_ecrite(*self._appel("POST", f"/inbox/{id_}/clear", projet, corps={}, etag=etag))
 
     def modifier(self, id_, champs, projet=None, etag=None):
         return self._tache_ecrite(*self._appel("PATCH", f"/tasks/{id_}", projet, corps=champs, etag=etag))

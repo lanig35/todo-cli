@@ -193,6 +193,16 @@ def test_reponses_conformes_aux_schemas(spec, app, todo):
     verifier(spec, "Ecriture", appeler("PATCH", f"/tasks/{t['id']}", json={"note": "n", "priorite": "low", "tags": []}).get_json())
     verifier(spec, "Ecriture", appeler("POST", f"/tasks/{t['id']}/start").get_json())
     verifier(spec, "Ecriture", appeler("POST", f"/tasks/{t['id']}/done", json={"note": "ok"}).get_json())
+    capture = appeler("POST", "/inbox", json={"texte": "Idée\nAutre idée"})
+    assert capture.status_code == 201
+    verifier(spec, "Ecriture", capture.get_json())
+    verifier(spec, "Ecriture", appeler("POST", "/inbox", json={"texte": "Idée"}).get_json())          # doublon : 200, count 0
+    boite = appeler("GET", "/inbox").get_json()
+    assert len(boite["tasks"]) == 2
+    for tache in boite["tasks"]:
+        verifier(spec, "TacheABoite", tache)
+    verifier(spec, "Ecriture", appeler("POST", f"/inbox/{boite['tasks'][0]['id']}/clear").get_json())
+    verifier(spec, "Erreur", appeler("POST", "/inbox", json={"texte": " "}).get_json())
     verifier(spec, "Projets", appeler("GET", "/projects").get_json())
     verifier(spec, "Agenda", appeler("GET", "/agenda").get_json())
     verifier(spec, "Stats", appeler("GET", "/stats").get_json())
