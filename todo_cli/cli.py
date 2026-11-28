@@ -9,7 +9,7 @@ from .archive import MSG_FORMAT_ANCIENNETE, _parser_anciennete, archivage_automa
 from .affichage import CHAMPS_RECHERCHE, afficher_stats, afficher_tache, champs_recherche, lister_taches, selectionner
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
-from . import __version__, couleurs, dependances, journal, lot, reglages, verrou
+from . import __version__, couleurs, dependances, journal, lot, reglages, triage, verrou
 from .stockage import _lire_taches
 from . import deplacement, projets, stockage
 from .deplacement import deplacer_taches
@@ -794,6 +794,9 @@ def _args_inbox_relever(p):
     p.add_argument('--dry-run', action='store_true', help="Montre les tâches qui seraient créées, sans rien modifier (ni la base, ni le serveur)")
     p.add_argument('--format', choices=FORMATS, default=None, help="json : un objet JSON (bilan de la relève) sur stdout à la place des messages")
 
+def _args_inbox_trier(p):
+    p.add_argument('--max', dest='maximum', type=int, default=None, metavar='N', help="Nombre maximal de tâches à examiner (défaut : toutes)")
+
 def _args_inbox_lister(p):
     p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : compatible jq)")
 
@@ -929,6 +932,7 @@ _GROUPES = [
         ('file', 'inbox_file', _args_inbox_fichier, 'Importer un fichier texte (une ligne = une tâche), puis le vider', {}),
         ('mail', 'inbox_mail', _args_inbox_courriel, 'Créer une tâche depuis UN courriel lu sur l\'entrée standard (procmail, maildrop…)', {}),
         ('fetch', 'inbox_fetch', _args_inbox_relever, 'Relever une boîte IMAP : un message non lu = une tâche', {}),
+        ('triage', 'inbox_triage', _args_inbox_trier, 'Trier la boîte une tâche à la fois (échéance, priorité, tags, projet, fait, supprimer)', {}),
         ('list', 'inbox_list', _args_inbox_lister, 'Lister les tâches à trier, la plus ancienne d\'abord', {}),
         ('clear', 'inbox_clear', _args_inbox_vider, "Marquer des tâches comme triées (retire le tag)", {}),
     ]),
@@ -1123,7 +1127,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
 def _mode_verrou(args):
     """Verrou à prendre sur la base : None (rien), PARTAGE (lecture) ou EXCLUSIF (écriture)."""
     c = args.commande
-    if c == 'config' or c in ('serve', 'tui') or c in ('project_current', 'project_list', 'project_create', 'project_use'):
+    if c == 'config' or c in ('serve', 'tui', 'inbox_triage') or c in ('project_current', 'project_list', 'project_create', 'project_use'):
         return None
     if c in ('project_rename', 'project_delete'):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
@@ -1382,6 +1386,8 @@ def main():
         succes = boite.commande_courriel(args.literal, args.dry_run, args.format)
     elif args.commande == 'inbox_fetch':
         succes = boite.commande_relever(args.literal, args.dry_run, args.maximum, args.format)
+    elif args.commande == 'inbox_triage':
+        succes = triage.commande_trier(args.maximum, getattr(args, 'fichier_config', None))
     elif args.commande == 'inbox_list':
         succes = boite.commande_lister(args.format)
     elif args.commande == 'inbox_clear':
