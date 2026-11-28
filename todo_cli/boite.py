@@ -204,49 +204,43 @@ def commande_ajouter(textes, description, litteral, dry_run, doublons, maximum, 
     return capturer(items, litteral, None, dry_run, doublons, maximum, fmt)
 
 
-def commande_courriel(litteral, dry_run, fmt):
-    """`inbox mail` : lit UN courriel sur l'entrée standard (procmail, maildrop, Sieve `pipe`, mutt…) et en fait une tâche.
+class _Refus(Exception):
+    """Message refusé (expéditeur, DKIM, illisible) : rien n'est créé. `code` et `champs` vont au journal."""
 
-    Objet → titre (« Re: » / « Fwd: » retirés ; saisie rapide appliquée), corps texte → description (citations et signature retirées),
-    tags `inbox` et `mail`. Refusé (code 1, rien créé) : expéditeur hors `[inbox] allowed_senders`, DKIM absent si `require_dkim`,
-    message trop gros. Un message déjà reçu (même Message-ID) est ignoré avec le code 0, pour qu'une redélivrance ne fasse pas de doublon.
-    """
-    from . import courriel, pieces_jointes
-    from .sauvegardes import sauvegarder_base
-    flux = getattr(sys.stdin, "buffer", None)
-    if flux is None or sys.stdin.isatty():
-        return _erreur("no_input", "rien à lire : `todo inbox mail` lit un courriel sur l'entrée standard (`todo inbox mail < message.eml`).")
-    limite = reglages.obtenir("inbox", "max_mail_size") * 1024
-    octets = flux.read(limite + 1)
-    if len(octets) > limite:
-        return _erreur("message_too_large", f"message trop gros (plus de {limite // 1024} Kio, [inbox] max_mail_size).")
+    def __init__(self, code, message, **champs):
+        super().__init__(message)
+        self.code, self.champs = code, champs
+
+
+def _examiner_courriel(octets):
+    """(message, texte du corps, empreinte) d'un message accepté ; _Refus sinon."""
+    from . import courriel
     try:
         message = courriel.lire_message(octets)
     except ValueError as e:
-        return _erreur("invalid_message", str(e) + ".")
+        raise _Refus("invalid_message", str(e) + ".")
     adresse = courriel.expediteur(message)
     if not courriel.autorise(adresse, reglages.obtenir("inbox", "allowed_senders")):
-        return _erreur("sender_not_allowed", f"expéditeur non autorisé : {adresse or '(inconnu)'} ([inbox] allowed_senders).", sender=adresse)
+        raise _Refus("sender_not_allowed", f"expéditeur non autorisé : {adresse or '(inconnu)'} ([inbox] allowed_senders).", sender=adresse)
     if reglages.obtenir("inbox", "require_dkim") and not courriel.authentifie(message):
-        return _erreur("not_authenticated", "message non authentifié : aucun en-tête Authentication-Results avec dkim=pass ([inbox] require_dkim).")
-
+        raise _Refus("not_authenticated", "message non authentifié : aucun en-tête Authentication-Results avec dkim=pass ([inbox] require_dkim).")
     texte = courriel.corps(message)
-    cle = courriel.empreinte(message, texte)
-    if not dry_run and courriel.deja_vu(cle):
-        if fmt != "json":
-            print(f" {couleurs.CLR_DIM}📥 Message déjà reçu (même Message-ID) : ignoré.{couleurs.CLR_RESET}")
-        journal.informer("inbox_duplicate")
-        return True
+    return message, texte, courriel.empreinte(message, texte)
+
+
+def _creer_courriel(message, texte, litteral, dry_run, fmt, sauvegarde=True):
+    """Crée la tâche d'un message accepté (et ses pièces jointes si [inbox] mail_attachments). Retourne (ok, identifiant ou None)."""
+    from . import courriel, pieces_jointes
+    from .sauvegardes import sauvegarder_base
     objet, reste = courriel.titre(message, texte)
     de = courriel.nom_affiche(message)
     description = (f"De : {de}" if de else "") + ("\n\n" if de and reste else "") + reste
     pieces = courriel.pieces_jointes(message) if reglages.obtenir("inbox", "mail_attachments") else []
-
     ids = []
     ok = capturer([{"titre": objet, "description": description}], litteral, "mail", dry_run, True, 1, fmt, ids_sortie=ids,
-                  sauvegarde=not pieces)
+                  sauvegarde=sauvegarde and not pieces)
     if dry_run or not ok or not ids:
-        return ok
+        return ok, None
     if pieces:
         import tempfile
         with tempfile.TemporaryDirectory(prefix="todo-mail-") as dossier:
@@ -257,9 +251,39 @@ def commande_courriel(litteral, dry_run, fmt):
                     f.write(donnees)
                 if not pieces_jointes.ajouter(ids[0], [chemin], None, "text", False, sauvegarder=False):
                     print(f" {couleurs.CLR_DEL}⚠️{couleurs.CLR_RESET} Pièce jointe '{nom}' non jointe (la tâche est créée).", file=sys.stderr)
-        sauvegarder_base()                       # une seule sauvegarde : la tâche et ses pièces
-    courriel.noter_vu(cle)
-    return True
+        if sauvegarde:
+            sauvegarder_base()                   # une seule sauvegarde : la tâche et ses pièces
+    return ok, ids[0]
+
+
+def commande_courriel(litteral, dry_run, fmt):
+    """`inbox mail` : lit UN courriel sur l'entrée standard (procmail, maildrop, Sieve `pipe`, mutt…) et en fait une tâche.
+
+    Objet → titre (« Re: » / « Fwd: » retirés ; saisie rapide appliquée), corps texte → description (citations et signature retirées),
+    tags `inbox` et `mail`. Refusé (code 1, rien créé) : expéditeur hors `[inbox] allowed_senders`, DKIM absent si `require_dkim`,
+    message trop gros. Un message déjà reçu (même Message-ID) est ignoré avec le code 0, pour qu'une redélivrance ne fasse pas de doublon.
+    """
+    from . import courriel
+    flux = getattr(sys.stdin, "buffer", None)
+    if flux is None or sys.stdin.isatty():
+        return _erreur("no_input", "rien à lire : `todo inbox mail` lit un courriel sur l'entrée standard (`todo inbox mail < message.eml`).")
+    limite = reglages.obtenir("inbox", "max_mail_size") * 1024
+    octets = flux.read(limite + 1)
+    if len(octets) > limite:
+        return _erreur("message_too_large", f"message trop gros (plus de {limite // 1024} Kio, [inbox] max_mail_size).")
+    try:
+        message, texte, cle = _examiner_courriel(octets)
+    except _Refus as r:
+        return _erreur(r.code, str(r), **r.champs)
+    if not dry_run and courriel.deja_vu(cle):
+        if fmt != "json":
+            print(f" {couleurs.CLR_DIM}📥 Message déjà reçu (même Message-ID) : ignoré.{couleurs.CLR_RESET}")
+        journal.informer("inbox_duplicate")
+        return True
+    ok, identifiant = _creer_courriel(message, texte, litteral, dry_run, fmt)
+    if identifiant:
+        courriel.noter_vu(cle)
+    return ok
 
 
 def _restaurer(traitement, chemin):
@@ -360,3 +384,138 @@ def commande_vider(ids):
     from .taches import modifier_tache
     journal.definir_commande("edit")
     return modifier_tache(list(ids), tags_retrait=tag())
+
+
+# --------------------------------------------------------------------------- relève IMAP
+def commande_relever(litteral, dry_run, maximum, fmt):
+    """`inbox fetch` : relève les messages non lus d'une boîte IMAP ([inbox] imap_*) et en fait des tâches, comme `inbox mail`.
+
+    Les mêmes règles s'appliquent à chaque message (expéditeurs, DKIM, taille, pas de doublon par Message-ID). Les tâches sont créées
+    et sauvegardées (une seule sauvegarde pour toute la relève) AVANT de toucher au serveur : si la suite échoue, les messages restent
+    non lus et le prochain passage les reconnaît (doublons ignorés). Un message refusé est seulement marqué lu : jamais supprimé ni déplacé.
+    """
+    from . import courriel, releve_imap
+    from .sauvegardes import sauvegarder_base
+    limite = maximum if maximum is not None else reglages.obtenir("inbox", "max_per_run")
+    if limite < 1:
+        return _erreur("invalid_value", "--max doit être un entier supérieur ou égal à 1.")
+    taille_max = reglages.obtenir("inbox", "max_mail_size") * 1024
+    apres = reglages.obtenir("inbox", "imap_after")
+    dossier = reglages.obtenir("inbox", "imap_folder").strip() or "INBOX"
+    classe = reglages.obtenir("inbox", "imap_done_folder").strip()
+    if apres == "move" and not classe:
+        return _erreur("invalid_value", "imap_after = move demande [inbox] imap_done_folder.")
+
+    creees, doublons, refuses, apercu = [], 0, [], []
+    traites, lus_seulement = [], []
+    etat = {"messages": 0, "restants": 0, "hook": 0, "sauvegarde": False}
+    erreur = None
+
+    def sauver():
+        if creees and not etat["sauvegarde"]:
+            sauvegarder_base()                   # une seule sauvegarde pour toute la relève : `undo` l'annule d'un coup
+            etat["sauvegarde"] = True
+
+    try:
+        with releve_imap.Releve(lecture_seule=dry_run) as r:
+            r.selectionner(dossier)
+            uids = r.non_lus()
+            lot = uids[:limite]
+            etat["messages"], etat["restants"] = len(lot), len(uids) - len(lot)
+            tailles = r.tailles(lot)
+            for uid in lot:
+                if tailles.get(uid, 0) > taille_max:
+                    refuses.append({"uid": uid, "raison": "message_too_large", "message": f"plus de {taille_max // 1024} Kio ([inbox] max_mail_size)"})
+                    lus_seulement.append(uid)
+                    continue
+                octets = r.lire(uid)
+                if len(octets) > taille_max:
+                    refuses.append({"uid": uid, "raison": "message_too_large", "message": f"plus de {taille_max // 1024} Kio ([inbox] max_mail_size)"})
+                    lus_seulement.append(uid)
+                    continue
+                try:
+                    message, texte, cle = _examiner_courriel(octets)
+                except _Refus as ref:
+                    refuses.append({"uid": uid, "raison": ref.code, "message": str(ref)})
+                    lus_seulement.append(uid)
+                    continue
+                if courriel.deja_vu(cle):
+                    doublons += 1
+                    traites.append(uid)
+                    continue
+                if dry_run:
+                    apercu.append(courriel.titre(message, texte)[0])
+                    continue
+                ok, identifiant = _creer_courriel(message, texte, litteral, False, "json", sauvegarde=False)
+                if identifiant:
+                    courriel.noter_vu(cle)
+                    creees.append((identifiant, courriel.titre(message, texte)[0]))
+                    traites.append(uid)
+                else:                            # un hook before_add a refusé la tâche : le message n'est pas retenté
+                    etat["hook"] += 1
+                    lus_seulement.append(uid)
+            if not dry_run:
+                sauver()
+                try:
+                    if apres == "delete":
+                        r.marquer_lu(lus_seulement)
+                        if not r.supprimer(traites) and fmt != "json":
+                            print(f" {couleurs.CLR_DEL}⚠️{couleurs.CLR_RESET} Le serveur n'a pas UIDPLUS : les messages sont marqués supprimés "
+                                  f"mais pas expurgés.", file=sys.stderr)
+                    elif apres == "move":
+                        r.marquer_lu(lus_seulement)
+                        if traites:
+                            r.creer_dossier(classe)
+                            r.deplacer(traites, classe)
+                    else:
+                        r.marquer_lu(traites + lus_seulement)
+                except releve_imap.ErreurImap as e:
+                    erreur = f"{e} Les tâches sont créées ; les messages restants seront reconnus (doublons) au prochain passage."
+    except releve_imap.ErreurImap as e:
+        erreur = str(e)
+    finally:
+        sauver()
+    if creees:
+        journal.definir_commande("add")          # hooks, webhook et journal : autant d'`add` que de tâches créées
+    journal.noter(via="inbox", messages=etat["messages"], refuses=len(refuses))
+    for ref in refuses:
+        journal.informer("inbox_mail_refused", raison=ref["raison"], uid=ref["uid"])
+
+    if fmt == "json":
+        print(json.dumps({"dry_run": dry_run, "messages": etat["messages"], "restants": etat["restants"],
+                          "creees": [{"id": i, "titre": t} for i, t in creees], "apercu": apercu, "doublons": doublons,
+                          "refuses": refuses, "erreur": erreur}, indent=2, ensure_ascii=False))
+    else:
+        _resume_releve(etat, creees, apercu, doublons, refuses, dry_run)
+    if erreur:
+        return _erreur("imap_error", erreur)
+    return etat["hook"] == 0
+
+
+def _resume_releve(etat, creees, apercu, doublons, refuses, dry_run):
+    pale = couleurs.CLR_DIM
+    if not etat["messages"]:
+        print(f" {pale}📥 Aucun message non lu.{couleurs.CLR_RESET}")
+        return
+    if dry_run:
+        print(f" 🔍 Simulation : {len(apercu)} tâche(s) seraient créées sur {etat['messages']} message(s) non lu(s), rien n'est modifié.")
+        for titre in apercu[:10]:
+            print(f"    {pale}•{couleurs.CLR_RESET} {titre}")
+    elif creees:
+        print(f" 📥 {len(creees)} tâche(s) ajoutée(s) à la boîte (#{tag()}) depuis {etat['messages']} message(s) {pale}→ todo inbox list{couleurs.CLR_RESET}")
+        for identifiant, titre in creees[:10]:
+            print(f"    {pale}•{couleurs.CLR_RESET} {titre} {pale}(id: {identifiant[:8]}){couleurs.CLR_RESET}")
+        if len(creees) > 10:
+            print(f"    {pale}… et {len(creees) - 10} autre(s){couleurs.CLR_RESET}")
+    else:
+        print(f" {pale}📥 Rien à ajouter ({etat['messages']} message(s) examiné(s)).{couleurs.CLR_RESET}")
+    if doublons:
+        print(f"    {pale}{doublons} message(s) déjà reçu(s) (même Message-ID) : ignoré(s).{couleurs.CLR_RESET}")
+    for ref in refuses[:10]:
+        print(f"    {couleurs.CLR_DEL}⚠️{couleurs.CLR_RESET} message {ref['uid']} refusé : {ref['message']}")
+    if len(refuses) > 10:
+        print(f"    {pale}… et {len(refuses) - 10} autre(s) refus{couleurs.CLR_RESET}")
+    if etat["restants"]:
+        print(f"    {pale}{etat['restants']} message(s) non lu(s) restent pour le prochain passage ([inbox] max_per_run, ou --max).{couleurs.CLR_RESET}")
+    if etat["hook"]:
+        print(f" {couleurs.CLR_DEL}⚠️{couleurs.CLR_RESET} {etat['hook']} message(s) refusé(s) par un hook.", file=sys.stderr)

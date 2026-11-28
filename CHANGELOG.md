@@ -3,6 +3,22 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.19.0] - 2026-11-28
+
+### Ajouté
+
+- **`todo inbox fetch`** : relève une boîte IMAP (`imaplib`, aucune dépendance) ; chaque message non lu devient une tâche avec les règles de
+  `inbox mail` (expéditeurs, DKIM, taille, pièces jointes, pas de doublon par `Message-ID`). Mots de passe par commande, fichier (droits
+  0600 exigés) ou réglage masqué ; TLS d'emblée ou STARTTLS avec vérification du certificat (`none` réservé à localhost) ; `imap_after`
+  (`seen`, `delete`, `move`) — un message refusé n'est jamais supprimé ni déplacé ; une seule sauvegarde par relève, tâches créées avant
+  toute action sur le serveur ; `--max`, `--dry-run` (dossier en lecture seule), `--format json`.
+- **Réglages** `[inbox] imap_host`, `imap_port`, `imap_security`, `imap_user`, `imap_password_command`, `imap_password_file`,
+  `imap_password` (masqué par `config show`), `imap_folder`, `imap_after`, `imap_done_folder`, `imap_timeout`.
+
+### Modifié
+
+- Le traitement d'un courriel de `inbox mail` est partagé avec `inbox fetch` (comportement inchangé).
+
 ## [3.18.0] - 2026-11-28
 
 ### Ajouté
@@ -662,6 +678,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.19.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.19.0
 [3.18.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.18.0
 [3.17.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.17.0
 [3.16.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.16.0
