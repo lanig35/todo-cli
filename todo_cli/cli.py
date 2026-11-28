@@ -781,6 +781,12 @@ def _args_inbox_fichier(p):
     p.add_argument('--keep', action='store_true', help="Garde le fichier tel quel (par défaut il est vidé après l'import)")
     _options_capture(p)
 
+def _args_inbox_courriel(p):
+    p.add_argument('--literal', action='store_true', help="Garde l'objet tel quel : désactive la saisie rapide (dates, !priorité, #tags, ~récurrence)")
+    p.add_argument('--dry-run', action='store_true', help="Montre la tâche qui serait créée sans rien modifier")
+    p.add_argument('--format', choices=FORMATS, default=None,
+                   help="json : un objet JSON (tâche créée) sur stdout à la place des messages ; avec --dry-run, l'aperçu en JSON")
+
 def _args_inbox_lister(p):
     p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : compatible jq)")
 
@@ -914,6 +920,7 @@ _GROUPES = [
     ('inbox', "Capture rapide : tâches à trier (tag inbox)", [
         ('add', 'inbox_add', _args_inbox_ajouter, 'Capturer une tâche (ou une par ligne depuis l\'entrée standard)', {}),
         ('file', 'inbox_file', _args_inbox_fichier, 'Importer un fichier texte (une ligne = une tâche), puis le vider', {}),
+        ('mail', 'inbox_mail', _args_inbox_courriel, 'Créer une tâche depuis UN courriel lu sur l\'entrée standard (procmail, maildrop…)', {}),
         ('list', 'inbox_list', _args_inbox_lister, 'Lister les tâches à trier, la plus ancienne d\'abord', {}),
         ('clear', 'inbox_clear', _args_inbox_vider, "Marquer des tâches comme triées (retire le tag)", {}),
     ]),
@@ -1115,7 +1122,7 @@ def _mode_verrou(args):
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
              'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
         return verrou.PARTAGE
-    if c in ('inbox_add', 'inbox_file') and args.dry_run:
+    if c in ('inbox_add', 'inbox_file', 'inbox_mail') and args.dry_run:
         return verrou.PARTAGE
     if c == 'doctor':
         return verrou.EXCLUSIF if args.fix and not args.dry_run else verrou.PARTAGE
@@ -1363,6 +1370,8 @@ def main():
         succes = boite.commande_ajouter(args.texte, args.desc, args.literal, args.dry_run, args.doublons, args.maximum, args.format)
     elif args.commande == 'inbox_file':
         succes = boite.commande_fichier(args.fichier, args.keep, args.literal, args.dry_run, args.doublons, args.maximum, args.format)
+    elif args.commande == 'inbox_mail':
+        succes = boite.commande_courriel(args.literal, args.dry_run, args.format)
     elif args.commande == 'inbox_list':
         succes = boite.commande_lister(args.format)
     elif args.commande == 'inbox_clear':

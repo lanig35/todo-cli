@@ -355,7 +355,7 @@ def _numero_valide(t, numero):
     return f"Pièce n°{numero} introuvable : '{t['titre']}' {quoi}."
 
 
-def ajouter(id_recherche, fichiers, commentaire=None, fmt="text", lien=False):
+def ajouter(id_recherche, fichiers, commentaire=None, fmt="text", lien=False, sauvegarder=True):
     """Copie `fichiers` dans la tâche (ou, avec `lien`, les référence sans les copier) ; tout est vérifié avant la première
     copie. Retourne False en cas d'échec."""
     commentaire = " ".join((commentaire or "").split()) or None
@@ -404,7 +404,8 @@ def ajouter(id_recherche, fichiers, commentaire=None, fmt="text", lien=False):
         except Exception:
             pass
     journal.noter(ids=[cle], titres=[t['titre']], modifie=True, attached=len(ajoutees), linked=len(ajoutees) if lien else 0)
-    sauvegarder_base()
+    if sauvegarder:
+        sauvegarder_base()
     total = len(t['pieces_jointes'])
     if fmt == "json":
         print(json.dumps({"id": t['id'], "titre": t['titre'], "ajoutees": ajoutees, "total": total}, indent=2, ensure_ascii=False))
