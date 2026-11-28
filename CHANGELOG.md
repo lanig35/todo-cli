@@ -3,6 +3,28 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.17.0] - 2026-11-28
+
+### Ajouté
+
+- **Capture rapide : groupe `inbox`** (`add`, `file`, `list`, `clear`). Les captures sont des tâches ordinaires avec le tag `inbox`, à trier plus
+  tard. `inbox add` prend un texte (saisie rapide de `add`) ou l'entrée standard (une ligne = une tâche, une ligne indentée complète la
+  précédente) ; `inbox file FICHIER` importe un fichier puis le vide (renommage atomique en `.processing`, remise en place en cas d'échec,
+  `--keep`) ; `inbox list` liste les tâches à trier, la plus ancienne d'abord ; `inbox clear ID…` retire le tag.
+  Un lot se fait sous un seul verrou avec une seule sauvegarde (`undo` l'annule d'un coup), un hook `on_add` et un événement de webhook par
+  tâche, `before_add` pour chacune. Doublons ignorés (`--keep-duplicates`), limite par passage (`--max`, `[inbox] max_per_run`), `--dry-run`,
+  `--format json`.
+- **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run` (variables `TODO_INBOX_*`).
+- **`todo next`** ne propose plus les tâches non triées (`[inbox] hide_from_next`) et indique combien sont masquées ; `next --tag inbox` les montre.
+- **Revue hebdomadaire** : section « À trier » (clé JSON `a_trier`, section `a_trier` en `plain`/`table`, `bilan.a_trier`). Ces tâches ne sont
+  plus comptées parmi celles qui traînent.
+- **Rappel** : `todo reminder check` signale les tâches non triées depuis plus de `[inbox] warn_after` (clé JSON `inbox`, `📥 N` dans le résumé
+  d'invite).
+
+### Modifié
+
+- `ajouter_tache` retourne l'identifiant de la tâche créée (usage interne).
+
 ## [3.16.0] - 2026-11-28
 
 ### Ajouté
@@ -628,6 +650,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.17.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.17.0
 [3.16.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.16.0
 [3.15.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.15.0
 [3.14.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.14.0
