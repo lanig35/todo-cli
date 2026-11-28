@@ -309,7 +309,7 @@ todo inbox add "Idée" --desc "à creuser"
 echo "idée : article sur DBM" | todo inbox add      # entrée standard : une tâche par ligne
 todo inbox add < courses.txt                        # (ou `todo inbox add -`)
 todo inbox file ~/Sync/inbox.txt                    # importe un fichier, puis le vide (--keep : le garde)
-todo inbox mail < message.eml                       # UN courriel sur l'entrée standard (procmail, Sieve…)
+todo inbox mail < message.eml                       # (avancé) UN courriel déjà reçu, sur l'entrée standard
 todo inbox fetch                                    # relève une boîte IMAP : un message non lu = une tâche
 todo inbox triage                                   # trier la boîte une tâche à la fois (échéance, priorité, tags, projet…)
 ti() { todo inbox add "$*"; }                       # alias de shell : ti acheter des piles
@@ -334,10 +334,14 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
   une ligne ajoutée pendant l'import va dans un nouveau fichier et n'est pas perdue ; en cas d'échec, il est remis en place (avec ce qui a été
   ajouté entre-temps) ; après l'import, `inbox.txt` reste en place, vide, avec les mêmes droits. Un `.processing` oublié (import interrompu) est
   signalé et bloque l'import suivant tant qu'il existe. Les tâches importées d'un fichier portent aussi le tag `file`.
-- **Par courriel** : `todo inbox mail` lit **un** message sur l'entrée standard, ce que savent faire procmail, maildrop, Sieve (`pipe`) ou mutt.
+- **Par courriel, cas avancé : `todo inbox mail`.** Pour une boîte IMAP (IONOS, Gmail…), utilisez plutôt `inbox fetch` (ci-dessous), qui n'a besoin de
+  rien d'autre. `inbox mail` sert quand le courrier **arrive déjà sur la machine** ou quand on veut le traiter à l'instant, sans attendre le prochain
+  passage : une chaîne procmail, maildrop ou Sieve (`pipe`) derrière un serveur de messagerie local, une touche « envoyer ce message à une commande »
+  dans un client de courrier (`|` dans mutt, neomutt, aerc), ou l'import d'un message sauvegardé (`todo inbox mail < message.eml`). Il lit **un** message
+  sur l'entrée standard.
   L'objet (sans « Re: » / « Fwd: » ; saisie rapide appliquée) devient le titre, le corps texte la description (précédée de « De : … » ; citations
   `>` et signature retirées, 4000 caractères au plus ; un message en HTML seul est converti en texte), avec les tags `inbox` et `mail`. Rien n'est
-  jamais exécuté ni suivi : le contenu n'est que du texte. Exemples : `examples/mail/procmailrc`, `sieve-pipe.sieve`, `todo-inbox-mail.sh`.
+  jamais exécuté ni suivi : le contenu n'est que du texte. Exemples : `examples/mail/procmailrc`, `sieve-pipe.sieve`, `todo-inbox-mail.sh` (procmail ne *reçoit* rien : il trie un courrier que quelque chose a déjà livré à la machine).
   - **Qui peut écrire** : `[inbox] allowed_senders` (liste séparée par des virgules ; `moi@example.org`, ou `@example.org` pour un domaine). Vide =
     tout le monde, ce qui n'est raisonnable que sur une adresse privée. L'en-tête `From` se falsifie : `[inbox] require_dkim = true` exige en plus un
     en-tête `Authentication-Results: … dkim=pass` — qui n'a de valeur que s'il est posé par **votre** serveur de réception.
@@ -376,6 +380,23 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
   - **Limite** : `--max N` (défaut `[inbox] max_per_run`) messages par passage ; les autres restent non lus. `--dry-run` n'ouvre le dossier qu'en
     lecture seule et ne modifie ni la base ni le serveur. Un refus de message ne fait pas échouer la commande (code 0, motif au journal et dans
     `refuses` en JSON) ; une connexion ou une authentification qui échoue rend le code 1.
+- **Entre utilisateurs de la machine** : Alain peut envoyer une idée à Pierre par une simple commande, sans courrier ni serveur. Un script de root, lancé
+  avec les droits de Pierre grâce à `sudo`, appelle `todo inbox add` : la capture arrive tout de suite dans la boîte de Pierre, avec la mention « (de alain) »
+  tirée du nom que donne `sudo` (donc non falsifiable par Alain), qui ne peut qu'ajouter : ni lire, ni modifier, ni supprimer.
+
+  ```bash
+  sudo install -m 755 -o root -g root examples/capture/capture-pour.sh /usr/local/bin/capture-pierre   # en root : jamais modifiable par Alain
+  sudo visudo -f /etc/sudoers.d/capture-pierre      # y mettre la ligne de examples/capture/sudoers-capture
+  alias pour-pierre='sudo -u pierre /usr/local/bin/capture-pierre'                                     # dans le ~/.bashrc d'Alain
+
+  pour-pierre "Appeler le plombier demain"          # chez Pierre : todo inbox list → « Appeler le plombier demain (de alain) »
+  echo "Arroser les plantes" | pour-pierre
+  ```
+
+  Le texte est pris tel quel (`--literal`), sur sa première ligne, 300 caractères au plus. Les hooks de Pierre (`on_add`, webhook) se déclenchent comme
+  pour n'importe quel ajout : c'est le bon point d'accroche pour le prévenir. Ne mettez jamais `todo` lui-même dans la règle sudoers (ses options
+  permettraient autre chose que capturer), ni un script que d'autres peuvent modifier. Pour toute une équipe, la règle accepte un groupe Unix (`%famille`).
+  Fichiers : `examples/capture/capture-pour.sh` et `sudoers-capture`.
 - **Trier : `todo inbox triage`** passe en revue la boîte, la plus ancienne d'abord, une tâche à la fois, au clavier (lignes de texte : ça marche en SSH).
   On prépare des changements, puis Entrée les applique **et** retire la tâche de la boîte :
 
