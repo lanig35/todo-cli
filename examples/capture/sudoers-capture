@@ -1,0 +1,9 @@
+# /etc/sudoers.d/capture-pierre — à créer avec : sudo visudo -f /etc/sudoers.d/capture-pierre
+# (puis vérifier : sudo visudo -c)
+#
+# Alain peut lancer UNIQUEMENT ce script, UNIQUEMENT en tant que pierre, sans mot de passe.
+# Ne mettez jamais `todo` lui-même ici : avec ses options, Alain pourrait faire autre chose que capturer.
+alain ALL=(pierre) NOPASSWD: /usr/local/bin/capture-pierre
+
+# Toute une famille ou une équipe : un groupe Unix (préfixe %)
+# %famille ALL=(pierre) NOPASSWD: /usr/local/bin/capture-pierre

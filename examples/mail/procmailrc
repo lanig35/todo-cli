@@ -1,3 +1,6 @@
+# CAS AVANCÉ. Pour une boîte IMAP (IONOS, Gmail…), préférez `todo inbox fetch` : aucun serveur ni procmail à installer.
+# procmail ne REÇOIT rien : il trie un courrier que quelque chose (serveur de messagerie local, getmail, fetchmail) a déjà livré.
+#
 # Extrait de ~/.procmailrc : les courriels envoyés à vous+todo@example.org deviennent des tâches de la boîte `inbox`.
 #
 # Réglages conseillés (~/.config/todo/config.ini, section [inbox]) :
