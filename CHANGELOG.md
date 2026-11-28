@@ -3,6 +3,16 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.22.0] - 2026-11-28
+
+### Ajouté
+
+- **`todo inbox triage`** : tri interactif de la boîte, la plus ancienne d'abord, une tâche à la fois (lignes de texte, utilisable en SSH). On
+  prépare `d` échéance, `p` priorité, `g` tags, `e` titre, `n` note ; Entrée applique le tout en un seul `task edit` et retire la tâche de la boîte.
+  `m PROJET` la déplace, `f` la termine, `x` la supprime (confirmation), `s` la laisse dans la boîte, `r` annule les changements préparés,
+  `q` quitte. Chaque action est une vraie commande `todo` lancée dans un sous-processus (hooks, webhook, journal, verrous, sauvegarde et `undo` comme
+  d'habitude) ; aucun verrou n'est tenu pendant la saisie. `--max N`, `-p`, `[inbox] project`.
+
 ## [3.21.0] - 2026-11-28
 
 ### Ajouté
@@ -700,6 +710,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.22.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.22.0
 [3.21.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.21.0
 [3.20.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.20.0
 [3.19.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.19.0

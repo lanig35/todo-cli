@@ -86,7 +86,7 @@ plus courantes ont un **raccourci** de premier niveau.
 |---|---|
 | `task` | `add`, `list`, `show`, `edit`, `done`, `start`, `unstart`, `undone`, `remove`, `move`, `postpone`, `next` |
 | `note` | `add`, `list`, `edit`, `delete` |
-| `inbox` | `add`, `file`, `mail`, `fetch`, `list`, `clear` |
+| `inbox` | `add`, `file`, `mail`, `fetch`, `triage`, `list`, `clear` |
 | `attachment` | `add`, `list`, `check`, `open`, `save`, `remove`, `gc` |
 | `archive` | `add`, `list`, `purge`, `restore` |
 | `reminder` | `check`, `enable`, `disable`, `status` |
@@ -311,6 +311,7 @@ todo inbox add < courses.txt                        # (ou `todo inbox add -`)
 todo inbox file ~/Sync/inbox.txt                    # importe un fichier, puis le vide (--keep : le garde)
 todo inbox mail < message.eml                       # UN courriel sur l'entrée standard (procmail, Sieve…)
 todo inbox fetch                                    # relève une boîte IMAP : un message non lu = une tâche
+todo inbox triage                                   # trier la boîte une tâche à la fois (échéance, priorité, tags, projet…)
 ti() { todo inbox add "$*"; }                       # alias de shell : ti acheter des piles
 
 todo inbox list                                     # les tâches à trier, la plus ancienne d'abord
@@ -375,6 +376,23 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
   - **Limite** : `--max N` (défaut `[inbox] max_per_run`) messages par passage ; les autres restent non lus. `--dry-run` n'ouvre le dossier qu'en
     lecture seule et ne modifie ni la base ni le serveur. Un refus de message ne fait pas échouer la commande (code 0, motif au journal et dans
     `refuses` en JSON) ; une connexion ou une authentification qui échoue rend le code 1.
+- **Trier : `todo inbox triage`** passe en revue la boîte, la plus ancienne d'abord, une tâche à la fois, au clavier (lignes de texte : ça marche en SSH).
+  On prépare des changements, puis Entrée les applique **et** retire la tâche de la boîte :
+
+  | Réponse | Effet |
+  |---|---|
+  | `Entrée` ou `t` | c'est trié : applique les changements préparés et retire le tag de la boîte |
+  | `d DATE` · `p PRIO` · `g TAGS` · `e TITRE` · `n NOTE` | prépare une échéance (`demain`, `+3d`, `none`…), une priorité (`l`, `m`, `h`), des tags à ajouter, un nouveau titre, une note ; sans argument, la commande le demande ; `r` annule ce qui est préparé |
+  | `m PROJET` | range la tâche dans ce projet (les changements préparés sont appliqués d'abord ; le tag de la boîte ne la suit pas) |
+  | `f` | terminée tout de suite (« fait en deux minutes ») |
+  | `x` | supprimée, après confirmation (corbeille : `todo undo` la rend) |
+  | `s` | passer : elle reste dans la boîte pour la prochaine fois |
+  | `?` · `q` | aide · quitter (rien n'est perdu : ce qui reste est repris au prochain `triage`) |
+
+  Chaque action est **une vraie commande** (`task edit`, `done`, `task move`, `task remove`, `inbox clear`) lancée dans un sous-processus : hooks,
+  webhook, journal, verrous et sauvegarde sont ceux de cette commande, et `todo undo` annule la dernière action. Aucun verrou n'est tenu pendant que
+  la commande attend la frappe : on peut continuer à utiliser `todo` ailleurs. `--max N` limite le nombre de tâches examinées ; `-p` et
+  `[inbox] project` choisissent le projet comme pour les autres commandes `inbox`. Code de sortie 1 si une action a échoué (date invalide…).
 - **Projet** : le projet courant, ou `[inbox] project` (`-p` l'emporte) ; il doit exister.
 - **Web et TUI** : un champ de capture dans l'interface web (et la page *Boîte*), les touches `i` / `I` / `v` dans `todo tui` (voir *Interface web* et *Interface texte*).
 - **API REST** : `POST /api/v1/inbox` fait la même chose depuis un raccourci de téléphone, un script ou un autre service (voir *API REST*), avec `GET /inbox` et `POST /inbox/ID/clear`.
@@ -384,7 +402,7 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
   (3 jours), avec la clé JSON `inbox` et `📥 N` dans le résumé d'invite.
 - **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run`, `allowed_senders`, `require_dkim`, `max_mail_size`, `mail_attachments`, `imap_*` (voir *Configuration*).
 
-Pas encore : `inbox triage` interactif.
+
 
 ### Notes
 
@@ -1931,6 +1949,7 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `serveur.py` | API REST Flask (`todo serve`) : sous-processus du CLI, jeton, `ETag`, erreurs |
 | `webhook.py` | webhook HTTP : envoi, signature HMAC, file d'attente et renvoi |
 | `boite.py` | capture rapide : groupe `inbox` (add, file, mail, fetch, list, clear), tâches non triées |
+| `triage.py` | `inbox triage` : tri interactif de la boîte (chaque action est une vraie commande `todo` lancée dans un sous-processus) |
 | `releve_imap.py` | relève IMAP pour `inbox fetch` (`imaplib`) : connexion, mot de passe, lecture, marquage, suppression, déplacement |
 | `courriel.py` | lecture d'un courriel pour `inbox mail` (module `email`) : corps, pièces jointes, expéditeur, Message-ID |
 | `pieces_jointes.py` | pièces jointes : copie ou lien, vérification, corbeille, groupe `attachment` |
