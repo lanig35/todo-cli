@@ -23,8 +23,9 @@ def test_page_protegee(web):
 def test_capture_depuis_la_page(web):
     r = web.post("/inbox", {"texte": "Appeler Paul demain !high\n  à propos du devis\nIdée B #lecture"})
     assert r.status_code == 302 and r.headers["Location"].endswith("/inbox")
-    un, deux = boite(web)
-    assert un["titre"] == "Appeler Paul" and un["priorite"] == "high" and un["description"] == "à propos du devis"
+    par_titre = {t["titre"]: t for t in boite(web)}                            # même minute : l'ordre entre elles n'est pas garanti
+    un, deux = par_titre["Appeler Paul"], par_titre["Idée B"]
+    assert un["priorite"] == "high" and un["description"] == "à propos du devis"
     assert deux["tags"] == ["inbox", "lecture"]
     page = web.get("/inbox").text
     assert "2 tâches ajoutées à la boîte" in page and "Appeler Paul" in page and "Idée B" in page
