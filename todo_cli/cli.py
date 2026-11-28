@@ -28,6 +28,7 @@ from .seed import peupler_fausses_taches
 from .echange import exporter, importer
 from .formats import FORMATS, colonnes_tache, resoudre as resoudre_format
 from .notes import commande_note
+from . import boite
 from . import ecriture_json, hooks, pieces_jointes, vues, webhook
 from .taches import ajouter_tache, annuler_demarrage, demarrer_taches, marquer_terminee, modifier_tache, reporter_taches, rouvrir_tache, supprimer_tache
 
@@ -759,6 +760,34 @@ def _args_note_supprimer(p):
     p.add_argument('delete', type=int, metavar='N', help="Numéro de la note à supprimer (numérotées de 1, la plus ancienne)")
     p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : compatible jq)")
 
+# --- Groupe ``inbox`` : capture rapide (tâches à trier) -------------------------------------------------------------
+def _options_capture(p):
+    p.add_argument('--literal', action='store_true', help="Garde les lignes telles quelles : désactive la saisie rapide (dates, !priorité, #tags, ~récurrence)")
+    p.add_argument('--keep-duplicates', dest='doublons', action='store_true',
+                   help="Crée aussi les lignes identiques à une tâche encore dans la boîte (par défaut elles sont ignorées)")
+    p.add_argument('--max', dest='maximum', type=int, default=None, metavar='N',
+                   help="Nombre maximal de tâches créées (défaut : [inbox] max_per_run) ; au-delà, rien n'est créé")
+    p.add_argument('--dry-run', action='store_true', help="Montre les tâches qui seraient créées sans rien modifier")
+    p.add_argument('--format', choices=FORMATS, default=None,
+                   help="json : un objet JSON (tâches créées) sur stdout à la place des messages ; avec --dry-run, l'aperçu en JSON")
+
+def _args_inbox_ajouter(p):
+    p.add_argument('texte', nargs='*', help="Texte de la tâche (saisie rapide comme `add`) ; sans texte ou avec '-' : une tâche par ligne de l'entrée standard")
+    p.add_argument('--desc', type=str, default="", help="Description (avec un texte en argument)")
+    _options_capture(p)
+
+def _args_inbox_fichier(p):
+    p.add_argument('fichier', type=str, metavar='FICHIER', help="Fichier texte : une ligne = une tâche, une ligne indentée complète la précédente")
+    p.add_argument('--keep', action='store_true', help="Garde le fichier tel quel (par défaut il est vidé après l'import)")
+    _options_capture(p)
+
+def _args_inbox_lister(p):
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : compatible jq)")
+
+def _args_inbox_vider(p):
+    p.add_argument('ids', nargs='+', metavar='ID', help="Tâche(s) triée(s) : identifiants ou préfixes uniques")
+    p.add_argument('--format', choices=FORMATS, default=None, help="json : un objet JSON (tâches touchées) sur stdout à la place des messages")
+
 # --- Groupe ``attachment`` : fichiers joints aux tâches ------------------------------------------------------------
 def _args_pj_ajouter(p):
     p.add_argument('id', type=str, help="UUID cible (préfixe unique accepté)")
@@ -881,6 +910,12 @@ _GROUPES = [
         ('list', 'note', _args_note_lister, "Lister les notes d'une tâche", dict(texte=[], edit=None, delete=None)),
         ('edit', 'note', _args_note_modifier, "Remplacer le texte d'une note", dict(delete=None, format=None)),
         ('delete', 'note', _args_note_supprimer, 'Supprimer une note', dict(texte=[], edit=None, format=None)),
+    ]),
+    ('inbox', "Capture rapide : tâches à trier (tag inbox)", [
+        ('add', 'inbox_add', _args_inbox_ajouter, 'Capturer une tâche (ou une par ligne depuis l\'entrée standard)', {}),
+        ('file', 'inbox_file', _args_inbox_fichier, 'Importer un fichier texte (une ligne = une tâche), puis le vider', {}),
+        ('list', 'inbox_list', _args_inbox_lister, 'Lister les tâches à trier, la plus ancienne d\'abord', {}),
+        ('clear', 'inbox_clear', _args_inbox_vider, "Marquer des tâches comme triées (retire le tag)", {}),
     ]),
     ('attachment', "Pièces jointes des tâches (fichiers copiés dans le stockage)", [
         ('add', 'attachment_add', _args_pj_ajouter, 'Joindre un ou plusieurs fichiers à une tâche', {}),
@@ -1078,7 +1113,9 @@ def _mode_verrou(args):
     if c in ('project_rename', 'project_delete'):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
-             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_review', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
+             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
+        return verrou.PARTAGE
+    if c in ('inbox_add', 'inbox_file') and args.dry_run:
         return verrou.PARTAGE
     if c == 'doctor':
         return verrou.EXCLUSIF if args.fix and not args.dry_run else verrou.PARTAGE
@@ -1117,6 +1154,13 @@ def _choisir_projet(args):
     Seul le groupe `project` s'accommode d'un projet courant inexistant (il sert justement à le créer ou à en changer).
     """
     option = getattr(args, 'projet', None)
+    if option is None and str(args.commande).startswith('inbox_') and reglages.obtenir('inbox', 'project').strip():
+        try:                                       # [inbox] project : option -p > réglage > projet courant
+            config.definir_projet(config.valider_nom(reglages.obtenir('inbox', 'project').strip()), "réglage [inbox] project")
+        except ValueError as e:
+            journal.echec("invalid_project_name", projet=reglages.obtenir('inbox', 'project'))
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} {e} (réglage [inbox] project).", file=sys.stderr)
+            sys.exit(1)
     if option is not None:
         try:
             config.definir_projet(config.valider_nom(option), "option")
@@ -1315,6 +1359,14 @@ def main():
                                 apres=args.after, tags_ajout=args.add_tag, tags_retrait=args.remove_tag) if ids is not None else True
     elif args.commande == 'note':
         succes = commande_note(args.id, args.texte, args.format, args.edit, args.delete)
+    elif args.commande == 'inbox_add':
+        succes = boite.commande_ajouter(args.texte, args.desc, args.literal, args.dry_run, args.doublons, args.maximum, args.format)
+    elif args.commande == 'inbox_file':
+        succes = boite.commande_fichier(args.fichier, args.keep, args.literal, args.dry_run, args.doublons, args.maximum, args.format)
+    elif args.commande == 'inbox_list':
+        succes = boite.commande_lister(args.format)
+    elif args.commande == 'inbox_clear':
+        succes = boite.commande_vider(args.ids)
     elif args.commande == 'attachment_add':
         succes = pieces_jointes.ajouter(args.id, args.fichiers, args.comment, args.format, args.link)
     elif args.commande == 'attachment_list':

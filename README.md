@@ -22,6 +22,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Projets : plusieurs listes indépendantes (perso, travail…), chacune avec son archive, ses sauvegardes et son `undo` (`project`, `-p`)
 - Journal des actions et des erreurs, lisible avec `journalctl -t todo`
 - Configuration par fichier INI, variables d'environnement et options (`todo config`)
+- Capture rapide (`todo inbox`) : des tâches à trier arrivent par arguments, entrée standard ou fichier (téléphone synchronisé), avec un tag `inbox` ; complète la revue hebdomadaire
 - `admin doctor` : diagnostic de la base, du stockage et de la configuration, avec réparations sûres (`--fix`)
 - `report review` : revue hebdomadaire en lecture seule, avec rappel (`reminder`) et envoi par cron
 - `remind` : rappel des tâches en retard (terminal, `cron`, invite du shell)
@@ -85,6 +86,7 @@ plus courantes ont un **raccourci** de premier niveau.
 |---|---|
 | `task` | `add`, `list`, `show`, `edit`, `done`, `start`, `unstart`, `undone`, `remove`, `move`, `postpone`, `next` |
 | `note` | `add`, `list`, `edit`, `delete` |
+| `inbox` | `add`, `file`, `list`, `clear` |
 | `attachment` | `add`, `list`, `check`, `open`, `save`, `remove`, `gc` |
 | `archive` | `add`, `list`, `purge`, `restore` |
 | `reminder` | `check`, `enable`, `disable`, `status` |
@@ -295,6 +297,48 @@ todo task undone --all                       # rouvre toutes les tâches termin�
 - **`edit` en lot** : `--title` est refusé (un même titre pour toutes les tâches n'a pas de sens). `--add-tag TAGS` et
   `--remove-tag TAGS` ajoutent ou retirent des tags sans remplacer la liste (ils servent aussi sur une seule
   tâche) ; ils ne se combinent pas avec `--tags`, qui la remplace.
+
+### Capture rapide (`todo inbox`)
+
+Pour noter une idée sans réfléchir : tout ce qui arrive par `todo inbox` devient une tâche ordinaire avec un tag `inbox` ; on la **trie plus
+tard**, en un seul moment (la revue hebdomadaire les liste).
+
+```bash
+todo inbox add "Appeler Paul demain !high #pro"    # saisie rapide habituelle (dates, !priorité, #tags, ~récurrence)
+todo inbox add "Idée" --desc "à creuser"
+echo "idée : article sur DBM" | todo inbox add      # entrée standard : une tâche par ligne
+todo inbox add < courses.txt                        # (ou `todo inbox add -`)
+todo inbox file ~/Sync/inbox.txt                    # importe un fichier, puis le vide (--keep : le garde)
+ti() { todo inbox add "$*"; }                       # alias de shell : ti acheter des piles
+
+todo inbox list                                     # les tâches à trier, la plus ancienne d'abord
+todo task edit 3f9a --due vendredi --prio high      # trier : échéance, priorité…
+todo task move 3f9a --to travail                  # …ou changer de projet
+todo inbox clear 3f9a 8c21                          # « c'est trié » : retire le tag, sans autre changement
+```
+
+- **Format des lignes** (entrée standard, fichier) : une ligne = une tâche ; les lignes vides sont ignorées ; une ligne **indentée** complète la
+  tâche précédente (description) ; un titre de plus de 200 caractères est coupé (le texte complet passe en description). `--literal` désactive la
+  saisie rapide.
+- **Un lot = une opération** : une seule sauvegarde (`todo undo` annule tout le lot), un hook `on_add` et un événement de webhook par tâche créée,
+  `before_add` consulté pour chacune (une tâche refusée n'empêche pas les autres, code de sortie 1). `--dry-run` montre ce qui serait créé ;
+  `--format json` décrit les tâches créées comme `add`.
+- **Pas de doublon** : une ligne identique (titre et description) à une tâche encore dans la boîte, ou répétée dans le même lot, est ignorée
+  (`--keep-duplicates` pour la créer quand même). Une tâche triée (`inbox clear`) ne compte plus. Aucun fichier d'état.
+- **Limite** : `[inbox] max_per_run` (100) ; un lot plus grand (ou `--max N`) ne crée **rien**.
+- **Depuis un téléphone, sans application** : un fichier texte synchronisé (Syncthing, Nextcloud…) où le téléphone ajoute une ligne, et une tâche cron
+  qui lance `todo inbox file ~/Sync/inbox.txt` toutes les 5 minutes. Le fichier est d'abord renommé en `inbox.txt.processing` (renommage atomique) :
+  une ligne ajoutée pendant l'import va dans un nouveau fichier et n'est pas perdue ; en cas d'échec, il est remis en place (avec ce qui a été
+  ajouté entre-temps) ; après l'import, `inbox.txt` reste en place, vide, avec les mêmes droits. Un `.processing` oublié (import interrompu) est
+  signalé et bloque l'import suivant tant qu'il existe. Les tâches importées d'un fichier portent aussi le tag `file`.
+- **Projet** : le projet courant, ou `[inbox] project` (`-p` l'emporte) ; il doit exister.
+- **`todo next`** ne propose pas les tâches non triées (`[inbox] hide_from_next`, vrai par défaut) et indique combien sont masquées ; `todo next --tag inbox` les montre.
+- **Revue et rappel** : la revue hebdomadaire a une section « À trier » (clé JSON `a_trier`, section `a_trier` en `plain`/`table`) et n'y compte plus ces
+  tâches parmi celles qui traînent ; `todo reminder check` ajoute « N tâche(s) à trier » quand elles attendent depuis plus de `[inbox] warn_after`
+  (3 jours), avec la clé JSON `inbox` et `📥 N` dans le résumé d'invite.
+- **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run` (voir *Configuration*).
+
+Pas encore : courriel (`inbox mail`, IMAP), API REST (`POST /api/v1/inbox`), champ de capture web et TUI, `inbox triage` interactif.
 
 ### Notes
 
@@ -946,6 +990,9 @@ plus anciens), puis tâches du jour. L'en-tête compte tout, même au-delà de `
 quelque chose à signaler. S'il n'y a rien, la journée n'est pas « consommée » : un retard qui
 apparaît plus tard dans la journée sera affiché au terminal suivant.
 
+Le rappel signale aussi les tâches de la boîte `inbox` (voir *Capture rapide*) en attente de tri depuis plus de `[inbox] warn_after` (3 jours) :
+ligne « 📥 N tâche(s) à trier », `📥 N` dans le résumé de `--write-status`, clé `inbox` en JSON.
+
 #### À l'ouverture du terminal
 
 Ajoutez à `~/.bashrc`, en gardant le test d'interactivité pour ne rien afficher dans `scp`, `rsync`
@@ -1028,7 +1075,8 @@ todo next --format json
 
 Classement des tâches à faire : d'abord celles **en retard**, puis celles **du jour**, puis les
 autres ; dans chaque groupe, la priorité haute d'abord, puis l'échéance la plus proche (les tâches
-sans échéance en dernier), puis la date de création. Les tâches terminées sont ignorées.
+sans échéance en dernier), puis la date de création. Les tâches terminées sont ignorées. Les tâches non triées de la boîte `inbox` ne sont pas
+proposées (`[inbox] hide_from_next`) : `next` indique combien sont masquées, et `todo next --tag inbox` les montre.
 
 ### Agenda
 
@@ -1273,10 +1321,11 @@ au format de `list --format json`, plus `attend` pour `blocked`, `jours_retard` 
 
 #### Revue hebdomadaire
 
-`todo report review` est un rapport **en lecture seule** (il ne modifie rien) à lire une fois par semaine. Il tient en six sections :
+`todo report review` est un rapport **en lecture seule** (il ne modifie rien) à lire une fois par semaine. Il tient en sept sections :
 
 | Section | Contenu |
 |---|---|
+| À trier | tâches de la boîte `inbox` (voir *Capture rapide*), la plus ancienne d'abord ; elles ne figurent pas dans « Qui traînent » |
 | Terminées cette semaine | tâches terminées pendant les `--days` derniers jours (7 par défaut, aujourd'hui compris), archive comprise |
 | En retard | échéance dépassée, les plus en retard d'abord |
 | En cours | démarrées (`task start`) et pas terminées, avec le temps écoulé |
@@ -1285,9 +1334,9 @@ au format de `list --format json`, plus `attend` pour `blocked`, `jours_retard` 
 | Semaine à venir | échéances des `--days` prochains jours, jour par jour ; le reste est compté (« plus tard », « sans échéance ») |
 
 L'en-tête donne le bilan (terminées, créées, à faire, en retard). En format `text`, chaque section est limitée à `--limit` tâches (10 par
-défaut) et indique la commande qui donne la suite. `plain` et `table` : une ligne par tâche, colonnes `section` (`terminee`, `retard`,
+défaut) et indique la commande qui donne la suite. `plain` et `table` : une ligne par tâche, colonnes `section` (`a_trier`, `terminee`, `retard`,
 `en_cours`, `bloquee`, `traine`, `a_venir`), `id`, `priorite`, `date`, `titre`. `json` : `{"date", "depuis", "jusqu_a", "jours", "bilan",
-"terminees", "en_retard", "en_cours", "bloquees", "qui_trainent", "a_venir"}` (chaque section `{"total", "taches": [...]}` ; `a_venir`
+"a_trier", "terminees", "en_retard", "en_cours", "bloquees", "qui_trainent", "a_venir"}` (chaque section `{"total", "taches": [...]}` ; `a_venir`
 regroupe les tâches par `jours` et ajoute `plus_tard` et `sans_echeance`). Réglages `[review]` : `days`, `stale`, `limit`, `day`.
 Comme les autres rapports, elle peut être enregistrée comme vue (`todo view save revue report review --days 14`).
 
@@ -1531,6 +1580,11 @@ soon = 0
 | `general` | `lock_timeout` | `10` (secondes, 0 = pas d'attente) | `TODO_LOCK_TIMEOUT` | — |
 | `general` | `batch_confirm` | `5` (0 = jamais de confirmation) | `TODO_BATCH_CONFIRM` | `-y` |
 | `attachments` | `max_size` | `10` (Mo ; 0 = pas de limite) | `TODO_ATTACHMENTS_MAX_SIZE` | — |
+| `inbox` | `tag` | `inbox` | `TODO_INBOX_TAG` | — |
+| `inbox` | `project` | *(vide : le projet courant)* | `TODO_INBOX_PROJECT` | `-p` |
+| `inbox` | `warn_after` | `3d` | `TODO_INBOX_WARN_AFTER` | — |
+| `inbox` | `hide_from_next` | `true` | `TODO_INBOX_HIDE_FROM_NEXT` | — |
+| `inbox` | `max_per_run` | `100` (minimum 1) | `TODO_INBOX_MAX_PER_RUN` | `--max` |
 | `attachments` | `dir` | *(vide : `<dossier du projet>/attachments`)* | `TODO_ATTACHMENTS_DIR` | — |
 | `attachments` | `opener` | *(vide : `xdg-open` en session graphique, sinon affiche le chemin)* | `TODO_ATTACHMENTS_OPENER` | — |
 | `hooks` | `enabled` | `true` | `TODO_HOOKS_ENABLED` | — |
@@ -1808,6 +1862,7 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `web.py` + `templates/`, `static/` | Interface web (pages Jinja, Bootstrap, session, CSRF) |
 | `serveur.py` | API REST Flask (`todo serve`) : sous-processus du CLI, jeton, `ETag`, erreurs |
 | `webhook.py` | webhook HTTP : envoi, signature HMAC, file d'attente et renvoi |
+| `boite.py` | capture rapide : groupe `inbox` (add, file, list, clear), tâches non triées |
 | `pieces_jointes.py` | pièces jointes : copie ou lien, vérification, corbeille, groupe `attachment` |
 | `archive.py` | archivage, consultation de l'archive, récupération |
 | `journal.py` | journal des actions et erreurs (journald, syslog, fichier) |

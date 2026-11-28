@@ -91,6 +91,7 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
             print(f"    {couleurs.CLR_DIM}🔒 Après : {', '.join(d[:8] for d in dependances_ids)}{couleurs.CLR_RESET}")
     if sauvegarder:
         sauvegarder_base()
+    return id_tache
 
 def _creer_occurrence_suivante(db, t):
     """Crée l'occurrence suivante d'une tâche récurrente qui vient d'être terminée.

@@ -10,7 +10,7 @@ import json
 import statistics
 from datetime import datetime, timedelta
 
-from . import couleurs, dependances
+from . import boite, couleurs, dependances
 from .affichage import _afficher_texte
 from .agenda import _libelle_jour, _ligne_tache, _ordre
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
@@ -289,11 +289,12 @@ def rapport_delais(depuis, jusqu_a, avec_archive=False, par=None, fmt="text", pa
 
 
 # ---------------------------------------------------------------------------------------------- revue hebdomadaire
-def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=None):
+def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=None, tag_boite=None):
     """Données de la revue : la semaine écoulée (`jours` jours, aujourd'hui compris) et la semaine à venir.
 
     Fonction pure (testable) : `taches` et `archivees` sont les listes lues dans la base ; `avant` est la date au plus tard
-    de création des tâches « qui traînent ». Les durées (en cours) sont calendaires.
+    de création des tâches « qui traînent ». Les durées (en cours) sont calendaires. `tag_boite` : tag de la boîte `inbox` ;
+    ses tâches à faire forment la section « à trier » (la plus ancienne d'abord) et ne comptent pas parmi celles qui traînent.
     """
     maintenant = maintenant or datetime.now()
     depuis = aujourdhui - timedelta(days=jours - 1)
@@ -331,9 +332,18 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
             bloquees.append({**t, "attend": [{"id": d, "titre": par_id[d]['titre']} for d in t['bloquee_par'] if d in par_id]})
     bloquees.sort(key=lambda t: (t['date_echeance'] or "9999-12-31",) + _ordre(t))
 
+    a_trier = []
+    for t in a_faire:
+        if tag_boite and tag_boite in t['tags']:
+            creation = _jour(t.get('date_creation'))
+            a_trier.append({**t, "age_jours": (aujourdhui - creation).days if creation else 0})
+    a_trier.sort(key=lambda t: (t.get('date_creation') or "", t['id']))
+
     trainent = []
     for t in a_faire:
         creation = _jour(t.get('date_creation'))
+        if tag_boite and tag_boite in t['tags']:
+            continue                                   # non triée : listée dans « à trier », pas deux fois
         if not t['date_echeance'] and creation is not None and creation <= avant:
             trainent.append({**t, "age_jours": (aujourdhui - creation).days})
     trainent.sort(key=lambda t: (-t["age_jours"], -PRIORITES.index(t['priorite']), t['id']))
@@ -354,12 +364,13 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
     return {
         "date": aujourdhui.isoformat(), "depuis": depuis.isoformat(), "jusqu_a": aujourdhui.isoformat(), "jours": jours,
         "bilan": {"terminees": len(terminees), "creees": len(creees), "a_faire": len(a_faire), "en_retard": len(retards),
-                  "en_cours": len(en_cours), "bloquees": len(bloquees), "qui_trainent": len(trainent),
+                  "en_cours": len(en_cours), "bloquees": len(bloquees), "a_trier": len(a_trier), "qui_trainent": len(trainent),
                   "a_venir": sum(len(j["taches"]) for j in jours_avenir)},
         "terminees": {"total": len(terminees), "taches": terminees},
         "en_retard": {"total": len(retards), "taches": retards},
         "en_cours": {"total": len(en_cours), "taches": en_cours},
         "bloquees": {"total": len(bloquees), "taches": bloquees},
+        "a_trier": {"tag": tag_boite, "total": len(a_trier), "taches": a_trier},
         "qui_trainent": {"avant": avant.isoformat(), "total": len(trainent), "taches": trainent},
         "a_venir": {"debut": aujourdhui.isoformat(), "fin": fin.isoformat(), "total": sum(len(j["taches"]) for j in jours_avenir),
                     "jours": jours_avenir, "plus_tard": plus_tard, "sans_echeance": sans_echeance},
@@ -370,7 +381,7 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
     """Revue hebdomadaire en lecture seule : bilan de la semaine écoulée, ce qui demande une décision, semaine à venir."""
     aujourdhui = datetime.now().date()
     avant = avant or aujourdhui - timedelta(days=30)
-    revue = construire_revue(_lire_taches(), _lire_archive(), aujourdhui, jours, avant)
+    revue = construire_revue(_lire_taches(), _lire_archive(), aujourdhui, jours, avant, tag_boite=boite.tag())
     if fmt == "json":
         _en_json(revue)
         return
@@ -379,6 +390,8 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
     rangees = []
     for t in revue["terminees"]["taches"]:
         rangees.append(["terminee", t['id'], t['priorite'], t['date_terminee'], t['titre']])
+    for t in revue["a_trier"]["taches"]:
+        rangees.append(["a_trier", t['id'], t['priorite'], t['date_creation'][:10], t['titre']])
     for t in revue["en_retard"]["taches"]:
         rangees.append(["retard", t['id'], t['priorite'], t['date_echeance'], t['titre']])
     for t in revue["en_cours"]["taches"]:
@@ -410,6 +423,8 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
              f"  {couleurs.CLR_BOLD}{b['terminees']}{couleurs.CLR_RESET} terminée(s) · {couleurs.CLR_BOLD}{b['creees']}{couleurs.CLR_RESET} créée(s) · "
              f"{couleurs.CLR_BOLD}{b['a_faire']}{couleurs.CLR_RESET} à faire"
              + (f" · {couleurs.CLR_DEL}{b['en_retard']} en retard{couleurs.CLR_RESET}" if b['en_retard'] else "")]
+    texte += bloc(f"📥 À TRIER (boîte #{boite.tag()})", revue["a_trier"]["taches"],
+                  lambda t: f" {couleurs.CLR_DIM}[capturée il y a {t['age_jours']} j.]{couleurs.CLR_RESET}", "todo inbox list")
     texte += bloc("✅ TERMINÉES CETTE SEMAINE", revue["terminees"]["taches"], lambda t: f" {couleurs.CLR_DIM}[{t['date_terminee'][:10]}]{couleurs.CLR_RESET}",
                   f"todo report done --since {jours}d")
     texte += bloc("⏰ EN RETARD", revue["en_retard"]["taches"], lambda t: f" {couleurs.CLR_DEL}[{t['jours_retard']} j.]{couleurs.CLR_RESET}",

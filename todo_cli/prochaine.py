@@ -1,7 +1,7 @@
 """Commande `next` : la ou les tâches à traiter en premier."""
 import json
 from datetime import datetime
-from . import couleurs, dependances
+from . import boite, couleurs, dependances, reglages
 from .formats import sortie_taches
 from .config import PRIORITES, STATUT_A_FAIRE
 from .dates import _jours_restants, _libelle_echeance, _libelle_recurrence
@@ -17,12 +17,13 @@ def _rang(t, aujourdhui):
             t.get('date_creation') or "", t['id'])
 
 
-def choisir_prochaines(taches, nombre, aujourdhui, tag=None, prio=None):
+def choisir_prochaines(taches, nombre, aujourdhui, tag=None, prio=None, exclure=None):
     """Les `nombre` premières tâches à faire (filtrables par tag / priorité) et le nombre total candidates.
 
-    Les tâches bloquées par une dépendance non terminée (`--after`) ne sont jamais proposées."""
+    Les tâches bloquées par une dépendance non terminée (`--after`) ne sont jamais proposées ; `exclure` écarte les tâches
+    qui portent ce tag (la boîte `inbox`, tant qu'elles ne sont pas triées)."""
     dependances.annoter(taches)
-    candidates = [t for t in taches if t['statut'] == STATUT_A_FAIRE and not t['bloquee_par']
+    candidates = [t for t in taches if t['statut'] == STATUT_A_FAIRE and not t['bloquee_par'] and not (exclure and exclure in t['tags'])
                   and (not tag or tag.lower() in t['tags']) and (not prio or t['priorite'] == prio)]
     candidates.sort(key=lambda t: _rang(t, aujourdhui))
     return candidates[:nombre], len(candidates)
@@ -32,7 +33,11 @@ def afficher_prochaines(nombre=1, tag=None, prio=None, fmt="text", colonnes=None
     """Affiche les prochaines tâches à traiter."""
     aujourdhui = datetime.now().date()
     toutes = _lire_taches()
-    choisies, total = choisir_prochaines(toutes, nombre, aujourdhui, tag, prio)
+    # Les tâches non triées de la boîte ne sont pas proposées ([inbox] hide_from_next), sauf si on les demande par leur tag
+    masque = boite.tag() if reglages.obtenir('inbox', 'hide_from_next') and (tag or "").lower() != boite.tag() else None
+    choisies, total = choisir_prochaines(toutes, nombre, aujourdhui, tag, prio, exclure=masque)
+    cachees = len(boite.a_trier(toutes)) if masque else 0
+    note_boite = (f" {couleurs.CLR_DIM}📥 {cachees} tâche(s) à trier, non proposée(s) ici → todo inbox list{couleurs.CLR_RESET}" if cachees else "")
 
     if fmt == "json":
         print(json.dumps(choisies, indent=2, ensure_ascii=False))
@@ -45,8 +50,10 @@ def afficher_prochaines(nombre=1, tag=None, prio=None, fmt="text", colonnes=None
         bloquees = sum(1 for t in toutes if t['statut'] == STATUT_A_FAIRE and t['bloquee_par'])
         if bloquees and not filtre:
             print(f" 🔒 {couleurs.CLR_DIM}Rien à faire pour l'instant : {bloquees} tâche(s) en attente d'une dépendance.{couleurs.CLR_RESET}")
-            return
-        print(f" 🎉 {couleurs.CLR_DIM}Rien à faire : aucune tâche en attente{filtre}.{couleurs.CLR_RESET}")
+        else:
+            print(f" 🎉 {couleurs.CLR_DIM}Rien à faire : aucune tâche en attente{filtre}.{couleurs.CLR_RESET}")
+        if note_boite:
+            print(note_boite)
         return
 
     lignes = [f"\n {couleurs.CLR_CYAN}─── 🎯 À FAIRE ENSUITE ───{couleurs.CLR_RESET}"]
@@ -63,5 +70,7 @@ def afficher_prochaines(nombre=1, tag=None, prio=None, fmt="text", colonnes=None
     lignes.append(f" {couleurs.CLR_CYAN}──────────────────────────────────────{couleurs.CLR_RESET}")
     reste = total - len(choisies)
     suite = f"{reste} autre(s) tâche(s) en attente · " if reste else ""
-    lignes.append(f" {couleurs.CLR_DIM}{suite}terminer : todo done {choisies[0]['id'][:8]}{couleurs.CLR_RESET}\n")
+    lignes.append(f" {couleurs.CLR_DIM}{suite}terminer : todo done {choisies[0]['id'][:8]}{couleurs.CLR_RESET}" + ("" if note_boite else "\n"))
+    if note_boite:
+        lignes.append(note_boite + "\n")
     print("\n".join(lignes))

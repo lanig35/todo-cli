@@ -9,7 +9,7 @@ crontab. Trois fichiers d'état vivent dans le dossier de stockage, hors de la b
 import json
 import os
 from datetime import datetime
-from . import couleurs, reglages, journal
+from . import boite, couleurs, reglages, journal
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
 from .dates import _jours_restants, _libelle_echeance
@@ -142,6 +142,11 @@ def _ligne_revue():
     return f" {couleurs.CLR_BOLD}📋 Jour de la revue hebdomadaire{couleurs.CLR_RESET} {couleurs.CLR_DIM}→ todo report review{couleurs.CLR_RESET}"
 
 
+def _ligne_boite(nombre):
+    return (f" {couleurs.CLR_BOLD}📥 {nombre} tâche(s) à trier{couleurs.CLR_RESET} "
+            f"{couleurs.CLR_DIM}(depuis {boite.delai_alerte_jours()} j ou plus) → todo inbox list{couleurs.CLR_RESET}")
+
+
 def _ordre(t):
     """Priorité haute d'abord, puis échéance la plus ancienne, puis création, id (déterministe)."""
     return (-PRIORITES.index(t['priorite']), t['date_echeance'], t.get('date_creation') or "", t['id'])
@@ -179,7 +184,7 @@ def _compteurs(retards, du_jour, a_venir):
     return morceaux
 
 
-def resume_une_ligne(retards, du_jour, a_venir, revue=False):
+def resume_une_ligne(retards, du_jour, a_venir, revue=False, a_trier=0):
     """Résumé court, sans couleur, pour l'invite du shell ; chaîne vide s'il n'y a rien."""
     morceaux = []
     if retards:
@@ -188,11 +193,13 @@ def resume_une_ligne(retards, du_jour, a_venir, revue=False):
         morceaux.append(f"{len(du_jour)} aujourd'hui")
     if a_venir:
         morceaux.append(f"{len(a_venir)} à venir")
-    if not (morceaux or revue):
+    if not (morceaux or revue or a_trier):
         return ""
     texte = ("⚠ " + " · ".join(morceaux)) if morceaux else ""
+    if a_trier:
+        texte += (" · " if texte else "") + f"📥 {a_trier}"
     if revue:
-        texte += (" · " if morceaux else "") + "📋 revue"
+        texte += (" · " if texte else "") + "📋 revue"
     return texte + " "
 
 
@@ -202,13 +209,14 @@ def _ligne(t, aujourdhui):
             f"{_libelle_echeance(t, aujourdhui)}{etiquette_projet(t)} {couleurs.CLR_DIM}(id: {t['id'][:8]}){couleurs.CLR_RESET}")
 
 
-def texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, revue=False):
+def texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, revue=False, a_trier=0):
     """Le rappel complet (en-tête, `limite` tâches au plus, pied de page), ou '' s'il n'y a rien.
 
-    `revue` ajoute l'invitation à la revue hebdomadaire (seule, s'il n'y a pas de tâche à signaler).
+    `revue` ajoute l'invitation à la revue hebdomadaire (seule, s'il n'y a pas de tâche à signaler) ; `a_trier` : nombre de
+    tâches de la boîte `inbox` en attente depuis trop longtemps.
     """
     if not (retards or du_jour or a_venir):
-        return _ligne_revue() if revue else ""
+        return "\n".join(l for l in ((_ligne_boite(a_trier) if a_trier else ""), (_ligne_revue() if revue else "")) if l)
     couleur = couleurs.CLR_DEL if retards else couleurs.CLR_P_HIGH
     lignes = [f" {couleur}{couleurs.CLR_BOLD}⚠️  {' · '.join(_compteurs(retards, du_jour, a_venir))}{couleurs.CLR_RESET}"]
     toutes = retards + du_jour + a_venir
@@ -217,6 +225,8 @@ def texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, revue=False):
         lignes.append(f"   {couleurs.CLR_DIM}… et {len(toutes) - limite} autre(s){couleurs.CLR_RESET}")
     suite = "todo next" if not retards else "todo list --overdue"
     lignes.append(f" {couleurs.CLR_DIM}→ {suite}{couleurs.CLR_RESET}")
+    if a_trier:
+        lignes.append(_ligne_boite(a_trier))
     if revue:
         lignes.append(_ligne_revue())
     return "\n".join(lignes)
@@ -237,13 +247,17 @@ def rappel_json(bientot=0):
     """
     aujourdhui = datetime.now().date()
     etat = etat_rappels()
-    retards, du_jour, a_venir = construire_rappel(_lire_taches(), aujourdhui, bientot) if etat["actif"] else ([], [], [])
+    taches = _lire_taches() if etat["actif"] else []
+    retards, du_jour, a_venir = construire_rappel(taches, aujourdhui, bientot)
+    non_tries = boite.anciennes(taches, aujourdhui)
     return {
         "date": aujourdhui.isoformat(),
         "actif": etat["actif"],
         "desactive_par": etat["desactive_par"],
         "bientot_jours": bientot,
         "revue": {"jour": reglages.obtenir("review", "day") or None, "aujourdhui": bool(etat["actif"] and jour_de_revue(aujourdhui))},
+        "inbox": {"tag": boite.tag(), "depuis_jours": boite.delai_alerte_jours(), "total": len(non_tries),
+                  "taches": _taches_json(non_tries, aujourdhui)},
         "compteurs": {"retards": len(retards), "aujourdhui": len(du_jour), "a_venir": len(a_venir),
                       "total": len(retards) + len(du_jour) + len(a_venir)},
         "retards": _taches_json(retards, aujourdhui),
@@ -278,13 +292,15 @@ def rappeler(limite=5, bientot=0, une_fois_par_jour=False, ecrire_statut=False, 
         return
 
     aujourdhui = datetime.now().date()
-    retards, du_jour, a_venir = construire_rappel(_lire_taches(), aujourdhui, bientot)
+    taches = _lire_taches()
+    retards, du_jour, a_venir = construire_rappel(taches, aujourdhui, bientot)
+    non_tries = len(boite.anciennes(taches, aujourdhui))
 
     if ecrire_statut:
-        _ecrire(config.REMIND_STATUS, resume_une_ligne(retards, du_jour, a_venir, jour_de_revue(aujourdhui)))
+        _ecrire(config.REMIND_STATUS, resume_une_ligne(retards, du_jour, a_venir, jour_de_revue(aujourdhui), non_tries))
         return
 
-    texte = texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, jour_de_revue(aujourdhui))
+    texte = texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, jour_de_revue(aujourdhui), non_tries)
     if not texte:
         return
     if une_fois_par_jour:
