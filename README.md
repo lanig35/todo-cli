@@ -945,7 +945,14 @@ todo tui --url https://todo.example.org -p perso
 Les appels réseau tournent dans un fil : l'écran reste vivant pendant que le serveur répond. Les modifications faites depuis une
 fiche envoient `If-Match` : si la tâche a changé ailleurs entre-temps, elle est relue au lieu d'être écrasée. Réglages
 `[client]` : `url`, `token`, `timeout`. Le jeton ne se passe jamais en argument (visible dans `ps`) ; `config show` le masque.
-Le client Python (`todo_cli.client.Client`) peut aussi s'utiliser seul dans un script.
+Le client Python qui sert à la TUI s'utilise aussi seul dans un script : voir [Client Python](#client-python).
+
+### Client Python
+
+`todo_cli.client.Client` (module `todo_cli/client.py`, nécessite `requests`) est le client de l'API REST utilisé par la TUI ; il sert aussi
+dans vos scripts : `Client(url, jeton).ajouter({...})`, `.taches(status="todo")`, `.capturer("texte")`, avec ETag (`If-Match`) et
+`ErreurClient`. Référence complète : [docs/client-python.md](docs/client-python.md). Exemples (client Python, script `urllib` sans
+dépendance, `curl` sur `/inbox`) : [`examples/api/`](examples/api/).
 
 ### Suivi du temps
 
