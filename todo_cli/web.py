@@ -23,11 +23,19 @@ _ACTIONS = ("done", "undone", "start", "unstart", "postpone", "move")
 _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start": "Tâche démarrée.",
              "unstart": "Démarrage annulé.", "postpone": "Échéance reportée.", "move": "Tâche déplacée.",
              "delete": "Tâche supprimée.", "edit": "Tâche modifiée.", "add": "Tâche ajoutée.", "note": "Note ajoutée.",
-             "clear": "Tâche marquée comme triée."}
+             "clear": "Tâche marquée comme triée.", "step_add": "Étape(s) ajoutée(s).", "step_done": "Étape cochée.",
+             "step_undone": "Étape décochée.", "step_edit": "Étape modifiée.", "step_move": "Étape déplacée.",
+             "step_remove": "Étape supprimée."}
+_GESTES_ETAPE = {"done": "step_done", "undone": "step_undone", "edit": "step_edit", "move": "step_move", "remove": "step_remove"}
 _CSP = ("default-src 'none'; style-src 'self' https://cdn.jsdelivr.net; script-src 'self' https://cdn.jsdelivr.net; "
         "img-src 'self' data:; font-src https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; "
         "frame-ancestors 'none'; base-uri 'none'")
 _RE_VUE = re.compile(r"^[\w.-]{1,64}$")
+
+
+def _lignes(texte):
+    """Une étape par ligne (lignes vides ignorées)."""
+    return [ligne.strip() for ligne in (texte or "").splitlines() if ligne.strip()]
 
 
 def _csv(texte):
@@ -241,6 +249,8 @@ def enregistrer(app, moteur, token):
             corps["tags"] = _csv(f["tags"])
         if f.get("saisie_rapide"):
             corps["saisie_rapide"] = True
+        if _lignes(f.get("etapes")):
+            corps["etapes"] = [re.sub(r"^[-*]\s+(\[[ xX]\]\s+)?", "", ligne) for ligne in _lignes(f["etapes"])]
 
         def faire():
             titre, options = options_ajout(corps)
@@ -293,6 +303,53 @@ def enregistrer(app, moteur, token):
         id_ = identifiant(id_)
         return tenter("delete", lambda: ecrire(["task", "remove"], ["-y"], [id_], id_, request.form.get("etag")),
                       url_for("accueil"))
+
+    # ------------------------------------------------------------------ étapes (checklist)
+    def tenter_etape(geste, id_, faire):
+        """Écriture d'étape : mêmes messages que `tenter`, plus l'avis « tâche terminée » (`[steps] auto_done`)."""
+        defaut = url_for("detail", id_=id_) + "#etapes"
+        try:
+            resultat = faire()
+        except ErreurApi as e:
+            flash(e.message, "danger")
+            return retour(defaut)
+        if isinstance(resultat, dict) and (resultat.get("count") == 0 or resultat.get("changees") == []):    # déjà cochée / décochée
+            flash("Rien à faire (déjà dans cet état ?).", "info")
+        else:
+            flash(_MESSAGES[_GESTES_ETAPE.get(geste, "step_add")], "success")
+            if isinstance(resultat, dict) and resultat.get("terminee"):
+                flash("Toutes les étapes sont cochées : la tâche est terminée.", "success")
+        return retour(defaut)
+
+    @app.post("/tasks/<id_>/steps")
+    def form_ajouter_etapes(id_):
+        id_ = identifiant(id_)
+        lignes = _lignes(request.form.get("etapes"))
+        if not lignes:
+            flash("Saisissez au moins une étape (une par ligne).", "info")
+            return retour(url_for("detail", id_=id_) + "#etapes")
+        return tenter_etape("add", id_, lambda: ecrire(["step", "add"], ["--from-file=-"], [id_], id_, request.form.get("etag"),
+                                                       entree="\n".join(lignes) + "\n"))
+
+    @app.post("/tasks/<id_>/steps/<int:numero>/<geste>")
+    def form_etape(id_, numero, geste):
+        if geste not in _GESTES_ETAPE:
+            raise ErreurApi(404, "not_found", "Action inconnue.")
+        id_ = identifiant(id_)
+        f = request.form
+        options, positionnels = [], [id_, str(numero)]
+        if geste == "edit":
+            texte = f.get("texte", "").strip()
+            if not texte:
+                flash("Le texte de l'étape est vide.", "info")
+                return retour(url_for("detail", id_=id_) + "#etapes")
+            positionnels.append(texte)
+        elif geste == "move":
+            if not f.get("to", "").isdigit():
+                flash("Position invalide.", "danger")
+                return retour(url_for("detail", id_=id_) + "#etapes")
+            options.append(f"--to={int(f['to'])}")
+        return tenter_etape(geste, id_, lambda: ecrire(["step", geste], options, positionnels, id_, f.get("etag")))
 
     @app.post("/tasks/<id_>/<action>")
     def form_agir(id_, action):

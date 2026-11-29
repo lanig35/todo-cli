@@ -19,6 +19,8 @@ class Etat:
         self.boite = False                     # vrai : la liste est la boîte de capture (tâches à trier), pas les filtres habituels
         self.projets, self.courant = [], ""
         self.fiche = self.etag = None
+        self.etape = 0                         # étape sélectionnée dans la fiche (index dans `fiche["etapes"]`)
+        self.refus_etapes = False              # `done` refusé à cause d'étapes ouvertes : l'écran peut proposer de forcer
         self.message = ("", "")
 
     # ------------------------------------------------------------------ outils
@@ -120,10 +122,12 @@ class Etat:
         resultat, ok = self._essayer(lambda: self.client.tache(id_, self.projet))
         if ok:
             self.fiche, self.etag = resultat
+            self.etape = max(0, min(self.etape, len(self.fiche.get("etapes") or []) - 1))
         return ok
 
     def fermer_fiche(self):
         self.fiche = self.etag = None
+        self.etape = 0
 
     def _recharger_apres(self, ferme=False):
         self.charger(garder=(self.fiche or {}).get("id"))
@@ -161,12 +165,21 @@ class Etat:
         return self._ecrire(lambda: self.client.action(id_, nom, corps, self.projet, etag), LIBELLES_ACTION[nom],
                             ferme=(nom == "move"))
 
-    def basculer_termine(self):
+    def basculer_termine(self, forcer=False):
+        """Termine / rouvre. Étapes encore ouvertes et refus du serveur (`[steps] on_done`) : `refus_etapes` passe à vrai,
+        et `forcer=True` (après confirmation de l'utilisateur) termine quand même."""
         t = self.fiche or self.courante()
         if not t:
             self.dire("Aucune tâche sélectionnée.", "info")
             return False
-        return self.action("undone" if t["statut"] != "A FAIRE" else "done")
+        self.refus_etapes = False
+        if t["statut"] != "A FAIRE":
+            return self.action("undone")
+        ok = self.action("done", {"force": True} if forcer else None)
+        erreur = getattr(self, "derniere_erreur", None)
+        if not ok and erreur is not None and erreur.code in ("open_steps", "confirmation_required"):
+            self.refus_etapes = True
+        return ok
 
     def basculer_demarrage(self):
         t = self.fiche or self.courante()
@@ -245,6 +258,74 @@ class Etat:
             return False
         return self._ecrire(lambda: self.client.supprimer(id_, self.projet, etag), "Tâche supprimée (annulable : todo undo).",
                             ferme=True)
+
+    # ------------------------------------------------------------------ étapes (checklist de la fiche ouverte)
+    def etapes(self):
+        return (self.fiche or {}).get("etapes") or []
+
+    def bouger_etape(self, delta):
+        n = len(self.etapes())
+        if n:
+            self.etape = max(0, min(n - 1, self.etape + delta))
+
+    def _etape_ciblee(self):
+        """(id de la tâche, étape sélectionnée) ; None si aucune fiche ou aucune étape."""
+        if not self.fiche or not self.etapes():
+            self.dire("Aucune étape sélectionnée (+ pour en ajouter).", "info")
+            return None
+        return self.fiche["id"], self.etapes()[self.etape]
+
+    def ajouter_etape(self, texte):
+        if not self.fiche:
+            return False
+        if not texte.strip():
+            self.dire("Étape vide.", "info")
+            return False
+        n = len(self.etapes())
+        ok = self._ecrire(lambda: self.client.ajouter_etapes(self.fiche["id"], texte.strip(), self.projet, self.etag), "Étape ajoutée.")
+        if ok and self.etapes():
+            self.etape = len(self.etapes()) - 1 if len(self.etapes()) > n else self.etape
+        return ok
+
+    def basculer_etape(self):
+        cible = self._etape_ciblee()
+        if not cible:
+            return False
+        id_, e = cible
+        if e["fait"]:
+            return self._ecrire(lambda: self.client.decocher_etape(id_, e["id"], self.projet, self.etag), "Étape décochée.")
+        return self._ecrire(lambda: self.client.cocher_etape(id_, e["id"], self.projet, self.etag), "Étape cochée.")
+
+    def modifier_etape(self, texte):
+        cible = self._etape_ciblee()
+        if not cible:
+            return False
+        if not texte.strip():
+            self.dire("Étape vide.", "info")
+            return False
+        id_, e = cible
+        return self._ecrire(lambda: self.client.modifier_etape(id_, e["id"], texte.strip(), self.projet, self.etag), "Étape modifiée.")
+
+    def deplacer_etape(self, delta):
+        cible = self._etape_ciblee()
+        if not cible:
+            return False
+        id_, e = cible
+        vers = self.etape + 1 + delta                       # positions 1…n
+        if not 1 <= vers <= len(self.etapes()):
+            self.dire("Déjà en " + ("première" if delta < 0 else "dernière") + " position.", "info")
+            return False
+        ok = self._ecrire(lambda: self.client.deplacer_etape(id_, e["id"], vers, self.projet, self.etag), "Étape déplacée.")
+        if ok:
+            self.etape = vers - 1                           # la sélection suit l'étape
+        return ok
+
+    def supprimer_etape(self):
+        cible = self._etape_ciblee()
+        if not cible:
+            return False
+        id_, e = cible
+        return self._ecrire(lambda: self.client.supprimer_etape(id_, e["id"], self.projet, self.etag), "Étape supprimée.")
 
     # ------------------------------------------------------------------ autres vues
     def agenda(self, jours=7):

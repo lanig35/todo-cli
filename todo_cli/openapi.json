@@ -1926,7 +1926,7 @@
         ],
         "operationId": "doneStep",
         "summary": "Cocher une étape",
-        "description": "Comme `todo step done`. Sans effet si déjà cochée (`200`, `count: 0`). Avec `[steps] auto_done`, cocher la dernière étape termine la tâche (`terminee: true`).",
+        "description": "Comme `todo step done`. Sans effet si déjà cochée (`200`, `changees` vide). Avec `[steps] auto_done`, cocher la dernière étape termine la tâche (`terminee: true`).",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"

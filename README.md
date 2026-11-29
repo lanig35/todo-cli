@@ -959,6 +959,12 @@ description ; case « texte tel quel » pour désactiver la saisie rapide) et la
 « ✓ Trié » (retire le tag, voir *Capture rapide*). L'affichage suit le thème clair ou sombre du
 système et s'adapte au téléphone.
 
+**Étapes (checklist).** La fiche d'une tâche a une section **Étapes** : barre de progression (`<progress>`, sans JavaScript ni style en ligne),
+une case ☐ / ☑ par étape (un clic coche ou décoche), le texte modifiable en place (✎), les boutons ↑ ↓ pour l'ordre, ✕ pour supprimer, et une zone
+« Ajouter des étapes » (une par ligne, une puce `- ` en tête est retirée ; 20 étapes au plus). Le formulaire d'ajout d'une tâche a aussi un champ
+« Étapes ». Dans les listes (accueil, agenda, vues), un badge `☑ 2/5` renvoie vers la checklist. Un clic sur une fiche modifiée ailleurs est refusé (ETag), comme
+pour les autres formulaires ; `[steps] auto_done` et `[steps] on_done` s'appliquent (message « la tâche est terminée », ou refus expliqué).
+
 Comme l'API, l'interface ne touche pas à la base : chaque action lance le CLI (hooks, journal, verrous et `todo undo` inclus ;
 un hook « avant » qui refuse s'affiche comme un message d'erreur). Une fiche modifiée ailleurs entre l'ouverture du formulaire
 et l'enregistrement n'est pas écrasée : un message demande de la relire.
@@ -1012,6 +1018,8 @@ todo tui --url https://todo.example.org -p perso
 | `Entrée` | fiche de la tâche (`Échap` pour revenir) |
 | `a` | ajouter, en saisie rapide (`Appeler Paul demain !high #pro`) |
 | `i` `I` `v` | capturer dans la boîte (une idée à trier plus tard) · afficher la boîte, ou revenir aux tâches · « c'est trié » (liste ou fiche) |
+| `[` `]` `Espace` | dans la fiche : étape précédente / suivante · cocher ou décocher l'étape sélectionnée (▸) |
+| `+` `E` `X` `<` `>` | dans la fiche : ajouter une étape · modifier son texte · la supprimer · la monter ou la descendre |
 | `d` `s` `p` `m` `x` | terminer ou rouvrir · démarrer ou arrêter · reporter · déplacer · supprimer |
 | `e` `n` `!` | modifier le titre · ajouter une note · changer la priorité (dans la fiche aussi : `D` description, `w` échéance, `t` tags) |
 | `/` `t` `f` `F` `o` `c` | rechercher · tag · statut · priorité · tri · réinitialiser les filtres |
@@ -1019,6 +1027,7 @@ todo tui --url https://todo.example.org -p perso
 | `g` `S` | agenda · statistiques |
 | `r` `?` `q` | recharger · aide · quitter |
 
+La liste affiche la progression des étapes (`[2/5]`) et la fiche les détaille. `d` sur une tâche dont des étapes restent à cocher et que `[steps] on_done` refuse propose « Terminer quand même ? » (`done` avec `force`).
 Les appels réseau tournent dans un fil : l'écran reste vivant pendant que le serveur répond. Les modifications faites depuis une
 fiche envoient `If-Match` : si la tâche a changé ailleurs entre-temps, elle est relue au lieu d'être écrasée. Réglages
 `[client]` : `url`, `token`, `timeout`. Le jeton ne se passe jamais en argument (visible dans `ps`) ; `config show` le masque.

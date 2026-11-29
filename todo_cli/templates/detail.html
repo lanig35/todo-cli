@@ -3,6 +3,7 @@
 {% block titre %}{{ t.titre }}{% endblock %}
 {% block contenu %}
 {% set suivant = url_for('detail', id_=t.id) %}
+{% set faits = t.etapes|selectattr('fait')|list|length %}
 <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ url_for('accueil') }}">Tâches</a></li>
   <li class="breadcrumb-item active" aria-current="page">{{ t.id[:8] }}</li></ol></nav>
 
@@ -81,6 +82,51 @@
     </div>
     {% endif %}
   </div>
+</div>
+
+<h2 class="h5 mt-4" id="etapes">Étapes{% if t.etapes %} <span class="badge text-bg-light border">{{ faits }}/{{ t.etapes|length }}</span>{% endif %}</h2>
+<div class="card shadow-sm mb-4">
+  {% if t.etapes %}
+  <div class="card-body pb-0"><progress class="w-100" value="{{ faits }}" max="{{ t.etapes|length }}" aria-label="Progression des étapes">{{ faits }}/{{ t.etapes|length }}</progress></div>
+  {% endif %}
+  <ul class="list-group list-group-flush">
+    {% for e in t.etapes %}{% set n = loop.index %}
+    <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+      <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='undone' if e.fait else 'done') }}" class="d-inline">
+        {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
+        <button class="btn btn-sm {{ 'btn-success' if e.fait else 'btn-outline-secondary' }}" title="{{ 'Décocher' if e.fait else 'Cocher' }}"
+                aria-label="{{ 'Décocher' if e.fait else 'Cocher' }} l'étape {{ n }}">{{ '☑' if e.fait else '☐' }}</button>
+      </form>
+      <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='edit') }}" class="d-flex flex-grow-1 gap-1">
+        {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
+        <input class="form-control form-control-sm{% if e.fait %} text-decoration-line-through text-body-secondary{% endif %}" name="texte" value="{{ e.texte }}" maxlength="200" aria-label="Texte de l'étape {{ n }}" required>
+        <button class="btn btn-sm btn-outline-primary" title="Enregistrer le texte" aria-label="Enregistrer l'étape {{ n }}">✎</button>
+      </form>
+      <div class="d-flex gap-1">
+        {% if not loop.first %}
+        <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='move') }}" class="d-inline">
+          {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}"><input type="hidden" name="to" value="{{ n - 1 }}">
+          <button class="btn btn-sm btn-outline-secondary" title="Monter" aria-label="Monter l'étape {{ n }}">↑</button></form>
+        {% endif %}
+        {% if not loop.last %}
+        <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='move') }}" class="d-inline">
+          {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}"><input type="hidden" name="to" value="{{ n + 1 }}">
+          <button class="btn btn-sm btn-outline-secondary" title="Descendre" aria-label="Descendre l'étape {{ n }}">↓</button></form>
+        {% endif %}
+        <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='remove') }}" class="d-inline">
+          {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
+          <button class="btn btn-sm btn-outline-danger" title="Supprimer" aria-label="Supprimer l'étape {{ n }}">✕</button></form>
+      </div>
+    </li>
+    {% else %}<li class="list-group-item text-body-secondary">Aucune étape.</li>{% endfor %}
+  </ul>
+  {% if t.etapes|length < 20 %}
+  <form method="post" action="{{ url_for('form_ajouter_etapes', id_=t.id) }}" class="card-body border-top row g-2">
+    {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
+    <div class="col"><textarea class="form-control" name="etapes" rows="2" placeholder="Ajouter des étapes (une par ligne)…" aria-label="Nouvelles étapes" required></textarea></div>
+    <div class="col-auto"><button class="btn btn-outline-primary">Ajouter</button></div>
+  </form>
+  {% else %}<div class="card-body border-top text-body-secondary small">Limite atteinte : 20 étapes par tâche.</div>{% endif %}
 </div>
 
 <h2 class="h5 mt-4">Notes</h2>

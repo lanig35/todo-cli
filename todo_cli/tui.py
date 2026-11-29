@@ -17,7 +17,8 @@ from .tui_modele import Etat
 
 AIDE_LISTE = ("j/k ↑↓ naviguer · Entrée fiche · a ajouter · i capturer · I boîte · v trié · d terminer · s démarrer · p reporter · m déplacer · x supprimer · "
               "/ chercher · P projet · ? aide · q quitter")
-AIDE_FICHE = "j/k défiler · e titre · D description · w échéance · t tags · ! priorité · n note · v trié · d s p m x · Esc retour"
+AIDE_FICHE = ("j/k défiler · [ ] étape · Espace cocher · + ajouter · E texte · < > ordre · X suppr. étape · "
+              "e D w t ! n · d s p m x v · Esc retour")
 TEXTE_AIDE = [
     ("Liste", ""),
     ("  j k ↑ ↓ PgUp PgDn Home End", "naviguer"),
@@ -42,7 +43,11 @@ TEXTE_AIDE = [
     ("  q", "quitter"),
     ("Fiche", ""),
     ("  e D w t ! n", "titre · description · échéance · tags · priorité · note"),
-    ("  d s p m x v", "comme dans la liste"),
+    ("  d s p m x v", "comme dans la liste (d : si des étapes restent à cocher, propose de terminer quand même)"),
+    ("  [  ]", "étape précédente / suivante (la liste d'étapes est dans la fiche, avec sa progression [2/5])"),
+    ("  Espace", "cocher / décocher l'étape sélectionnée"),
+    ("  +  E  X", "ajouter une étape · modifier son texte · supprimer l'étape (20 au plus par tâche)"),
+    ("  <  >", "monter / descendre l'étape"),
     ("  Esc / q / h", "retour à la liste"),
 ]
 
@@ -97,7 +102,9 @@ def ligne_tache(t, n, aujourdhui):
     tags = " ".join("#" + x for x in t.get("tags", []))
     age = t.get("age_jours")                                      # présent dans la boîte de capture
     fixe = 2 + 2 + 9 + 11 + (4 if age is not None else 0)         # marque, priorité, id, échéance, âge
-    reste = max(n - fixe, 0)
+    etapes = t.get("etapes") or []
+    suffixe = f" [{sum(1 for e in etapes if e['fait'])}/{len(etapes)}]" if etapes else ""
+    reste = max(n - fixe - len(suffixe), 0)
     largeur_tags = min(largeur(tags), reste // 3) if tags else 0
     largeur_titre = max(reste - largeur_tags - (1 if largeur_tags else 0), 0)
     segments = [(marque + " ", "vert" if fait else "cyan" if marque == "▶" else "jaune" if marque == "!" else "normal"),
@@ -106,6 +113,8 @@ def ligne_tache(t, n, aujourdhui):
     if age is not None:
         segments.append((ajuster(f"{age}j", 3) + " ", "jaune" if age >= 3 else "dim"))
     segments.append((ajuster(t["titre"], largeur_titre), "dim" if fait else "normal"))
+    if suffixe:
+        segments.append((suffixe, "vert" if all(e["fait"] for e in etapes) else "cyan"))
     if largeur_tags:
         segments.append((" " + ajuster(tags, largeur_tags), "cyan"))
     return segments
@@ -118,8 +127,21 @@ def _paragraphe(texte, n, prefixe=""):
     return sortie
 
 
-def lignes_fiche(t, n):
-    """[(texte, style)] de la fiche d'une tâche."""
+def lignes_etapes(t, n, sel=None):
+    """[(texte, style)] de la checklist : `sel` = index de l'étape sélectionnée (marquée ▸), None = aucune."""
+    etapes = t.get("etapes") or []
+    if not etapes:
+        return []
+    faits = sum(1 for e in etapes if e["fait"])
+    L = [("", "normal"), (f"Étapes ({faits}/{len(etapes)})", "gras")]
+    for i, e in enumerate(etapes):
+        L.append((("▸ " if i == sel else "  ") + ("☑" if e["fait"] else "☐") + f" {i + 1:>2}  " + tronquer(e["texte"], max(n - 10, 10)),
+                  "dim" if e["fait"] else "gras" if i == sel else "normal"))
+    return L
+
+
+def lignes_fiche(t, n, sel=None):
+    """[(texte, style)] de la fiche d'une tâche ; `sel` : étape sélectionnée (voir `lignes_etapes`)."""
     L = [(x, "gras") for x in _paragraphe(t["titre"], n)] + [("", "normal")]
     fait = t["statut"] != "A FAIRE"
     L.append((f"Statut      {'terminée' if fait else 'à faire'}" + (" · en cours depuis " + t["demarree"] if t.get("demarree") and not fait else ""),
@@ -138,6 +160,7 @@ def lignes_fiche(t, n):
     if t.get("suivante"):
         L.append((f"Suivante    {t['suivante'][:8]}", "dim"))
     L.append((f"Identifiant {t['id']}", "dim"))
+    L += lignes_etapes(t, n, sel)
     if t.get("description"):
         L += [("", "normal"), ("Description", "gras")] + [(x, "normal") for x in _paragraphe(t["description"], n, "  ")]
     if t.get("notes"):
@@ -188,6 +211,7 @@ class Ecran:
         self.page = []                                       # lignes (texte, style) d'une page agenda / stats / aide
         self.titre_page = ""
         self.attente = ""
+        self.suivre_etape = False                            # fiche : faire défiler jusqu'à l'étape sélectionnée
         self.styles = {}
         self.demarrer_curses()
 
@@ -271,8 +295,13 @@ class Ecran:
         if self.mode == "liste":
             self.dessiner_liste(h, w)
         else:
-            lignes = lignes_fiche(e.fiche, w - 2) if self.mode == "fiche" and e.fiche else self.page
+            lignes = lignes_fiche(e.fiche, w - 2, e.etape) if self.mode == "fiche" and e.fiche else self.page
             visibles = h - 3
+            if self.suivre_etape and self.mode == "fiche":      # garde l'étape sélectionnée à l'écran
+                self.suivre_etape = False
+                y = next((i for i, (texte, _) in enumerate(lignes) if texte.startswith("▸")), None)
+                if y is not None:
+                    self.defilement = min(max(self.defilement, y - visibles + 1), y)
             self.defilement = max(0, min(self.defilement, max(len(lignes) - visibles, 0)))
             for i, (texte, style) in enumerate(lignes[self.defilement:self.defilement + visibles]):
                 self.ecrire(1 + i, 1, texte, self.styles.get(style, 0))
@@ -396,7 +425,8 @@ class Ecran:
         e = self.etat
         t = self.tache_cible()
         if c == "d":
-            self.faire(e.basculer_termine)
+            if not self.faire(e.basculer_termine) and e.refus_etapes and self.confirmer("Des étapes restent à cocher. Terminer quand même ?"):
+                self.faire(e.basculer_termine, True)
         elif c == "s":
             self.faire(e.basculer_demarrage)
         elif c == "p" and t:
@@ -529,6 +559,30 @@ class Ecran:
                 self.faire(e.modifier, {"tags": [x.strip() for x in texte.split(",") if x.strip()]})
         elif c == "r":
             self.faire(e.ouvrir_fiche, t["id"])
+        elif c in ("[", "]"):
+            e.bouger_etape(-1 if c == "[" else 1)
+            self.suivre_etape = True
+        elif c == " ":
+            self.faire(e.basculer_etape)
+            self.suivre_etape = True
+        elif c == "+":
+            if len(e.etapes()) >= 20:
+                e.dire("Limite atteinte : 20 étapes par tâche.", "info")
+            else:
+                texte = self.saisir("Nouvelle étape : ")
+                if texte is not None:
+                    self.faire(e.ajouter_etape, texte)
+                    self.suivre_etape = True
+        elif c == "E" and e.etapes():
+            texte = self.saisir("Texte de l'étape : ", e.etapes()[e.etape]["texte"])
+            if texte is not None and texte != e.etapes()[e.etape]["texte"]:
+                self.faire(e.modifier_etape, texte)
+        elif c in ("<", ">"):
+            self.faire(e.deplacer_etape, -1 if c == "<" else 1)
+            self.suivre_etape = True
+        elif c == "X" and e.etapes():
+            if self.confirmer(f"Supprimer l'étape « {tronquer(e.etapes()[e.etape]['texte'], 40)} » ?"):
+                self.faire(e.supprimer_etape)
         else:
             self.commande_commune(c)
         if self.mode == "fiche" and not e.fiche:             # fiche fermée par un déplacement ou une suppression
