@@ -1,7 +1,7 @@
 """Hooks : une commande de votre choix lancée après une modification (notification, synchro, journal perso…).
 
 Réglages ([hooks] du fichier de configuration, ou variables TODO_HOOKS_ON_DONE…) :
-  on_add, on_done, on_undone, on_start, on_unstart, on_edit, on_postpone, on_remove, on_move
+  on_add, on_done, on_undone, on_start, on_unstart, on_edit, on_postpone, on_remove, on_move, on_step_add, on_step_done, on_step_undone
       commande lancée pour CHAQUE tâche touchée par la commande correspondante ;
   on_change
       commande lancée après toute commande qui modifie quelque chose (en plus de la précédente), une seule fois
@@ -29,7 +29,7 @@ import sys
 from . import config, couleurs, journal, reglages, verrou, webhook
 from .stockage import _normaliser_tache
 
-EVENEMENTS = ("add", "done", "undone", "start", "unstart", "edit", "postpone", "remove", "move")
+EVENEMENTS = ("add", "done", "undone", "start", "unstart", "edit", "postpone", "remove", "move", "step_add", "step_done", "step_undone")
 MAX_EXECUTIONS = 20
 
 

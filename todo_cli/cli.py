@@ -533,6 +533,8 @@ def _args_restore(p):
 def _args_done(p):
     p.add_argument('ids', nargs='*', metavar='id', type=str, help="UUID cible, un ou plusieurs (préfixe unique accepté) ; ou un filtre (voir plus bas)")
     p.add_argument('-m', '--note', type=str, default=None, help="Ajoute une note à chaque tâche clôturée")
+    p.add_argument('--force', action='store_true',
+                   help="Termine même si des étapes restent à cocher, sans rien demander (voir [steps] on_done)")
     _args_lot(p)
 
 
@@ -1492,7 +1494,7 @@ def main():
         restaurer_base(args.backup, confirmer=not args.yes)
     elif args.commande == 'done':
         ids = _ids_ou_lot(args, 'todo', "valider", "validées")
-        succes = marquer_terminee(ids, args.note) if ids else True
+        succes = marquer_terminee(ids, args.note, args.force) if ids else True
     elif args.commande == 'remove':
         ids = _ids_ou_lot(args, None, "supprimer", "supprimées")
         succes = supprimer_tache(ids, args.note) if ids else True

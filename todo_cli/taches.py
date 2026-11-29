@@ -131,16 +131,19 @@ def _creer_occurrence_suivante(db, t):
         "recurrence": t['recurrence'],
         "ancre": t['ancre'] or t['date_echeance'],   # l'échéance d'origine de la série se transmet d'occurrence en occurrence
     }
+    if t['etapes']:
+        nouvelle["etapes"] = etapes.copie_decochee(t['etapes'])        # la checklist recommence à chaque occurrence
     id_nouvelle = str(uuid.uuid4())
     db[id_nouvelle] = json.dumps(nouvelle)
     t['suivante'] = id_nouvelle
     return id_nouvelle, nouvelle['date_echeance']
 
-def marquer_terminee(ids, note=None):
+def marquer_terminee(ids, note=None, forcer=False):
     """Bascule le statut d'une ou plusieurs tâches vers 'TERMINE' via préfixes d'ID (uniques).
 
     Si une tâche est récurrente, l'occurrence suivante est créée dans la foulée.
-    `note` (optionnel) est ajoutée à chaque tâche effectivement terminée.
+    `note` (optionnel) est ajoutée à chaque tâche effectivement terminée. Les étapes encore à cocher sont traitées selon
+    `[steps] on_done` (voir etapes.avant_terminer) ; `forcer` termine quand même, sans rien demander.
     Retourne True si aucun identifiant n'a posé problème (introuvable, ambigu, entrée corrompue).
     """
     note = carnet.valider_note(note) if note is not None else None
@@ -162,6 +165,10 @@ def marquer_terminee(ids, note=None):
             if t['statut'] == STATUT_TERMINE:
                 print(f" {couleurs.CLR_DIM}ℹ️  La tâche '{t['titre']}' est déjà terminée.{couleurs.CLR_RESET}")
                 continue
+            autorisee, remarque_etapes = etapes.avant_terminer(t, forcer)
+            if not autorisee:
+                echecs += 1
+                continue
             if not hooks.avant("done", key, {**t, "id": key}, nombre=len(cles), ids=cles):
                 echecs += 1
                 continue
@@ -173,6 +180,8 @@ def marquer_terminee(ids, note=None):
                 carnet.ajouter_a(t, note, "done")  # la note reste sur l'occurrence terminée, pas sur la suivante
             db[key] = json.dumps(t)
             print(f" {couleurs.CLR_DONE}🎉{couleurs.CLR_RESET} Tâche '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' validée !")
+            if remarque_etapes:
+                print(f"    {remarque_etapes}")
             if attendues:
                 liste_attendues = ", ".join("{} ({})".format(dep['titre'], d[:8]) for d, dep in attendues)
                 print(f"    {couleurs.CLR_DEL}⚠️ Elle attendait encore : {liste_attendues}.{couleurs.CLR_RESET}")
