@@ -10,7 +10,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - **Étapes : affichage et filtre** (suite de 3.23.0). `list`, `next` et `agenda` montrent la progression à côté du titre (`Courses [2/5]`,
   en vert quand tout est coché ; rien sans étape). `show` détaille la checklist (☑ / ☐ ; en `plain`, une ligne `etape` par étape).
   `--format json` ajoute `progression` (`{"faits", "total"}`, calculée à la lecture et jamais écrite dans la base) à chaque tâche de
-  `list`, `show`, `next` et `agenda`.
+  `list`, `show`, `next` et `agenda`, ainsi qu'aux tâches rendues par les écritures (`--format json` / API : l'ETag reste le même en lecture et après écriture).
 - Colonne `steps` pour `--columns` (`2/5`, vide sans étape ; hors des colonnes par défaut).
 - Filtre `--steps open|done|none` (étapes restant à cocher, toutes cochées, aucune étape) sur `list`, `archive list` et les actions en lot
   (`done`, `undone`, `postpone`, `remove`, `edit`).

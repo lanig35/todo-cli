@@ -19,7 +19,7 @@ import json
 import os
 import sys
 
-from . import config, dependances, journal
+from . import config, dependances, etapes, journal
 from .stockage import _normaliser_tache
 
 COMMANDES = ("add", "edit", "done", "undone", "start", "unstart", "remove", "move", "postpone", "inbox_add", "inbox_file", "inbox_mail", "inbox_clear")
@@ -59,7 +59,7 @@ def _taches(ids, titres, supprimees):
                         t = _normaliser_tache(brut)
                         t['id'] = cle
                         t['bloquee_par'] = [d for d, _ in dependances.en_attente(db, t)] if t['statut'] == "A FAIRE" else []
-                        trouvees[cle] = t
+                        trouvees[cle] = etapes.avec_progression(t)      # comme `show --format json` : même empreinte (ETag) en lecture et après écriture
         except Exception:
             pass
     alignes = len(titres) == len(ids)
