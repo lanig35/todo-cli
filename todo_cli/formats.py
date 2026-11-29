@@ -18,6 +18,11 @@ FORMATS = ('auto', 'text', 'table', 'plain', 'json')
 
 # Champs disponibles pour les listes de tâches (list, next, archive list) : nom -> (en-tête de table, valeur).
 # La valeur reçoit la tâche et `court` (table : id réduit à 8 caractères ; plain : id complet).
+def _progression_texte(t):
+    etapes = t.get('etapes') or []
+    return f"{sum(1 for e in etapes if e['fait'])}/{len(etapes)}" if etapes else ""
+
+
 CHAMPS_TACHES = {
     'id': ('ID', lambda t, court: t['id'][:8] if court else t['id']),
     'status': ('STATUT', lambda t, court: 'done' if t['statut'] == "TERMINE" else 'todo'),
@@ -27,6 +32,7 @@ CHAMPS_TACHES = {
     'title': ('TITRE', lambda t, court: t['titre']),
     'notes': ('NOTES', lambda t, court: len(t.get('notes') or [])),
     'started': ('DÉMARRÉE', lambda t, court: t.get('demarree') or ""),
+    'steps': ('ÉTAPES', lambda t, court: _progression_texte(t)),
     'files': ('FICHIERS', lambda t, court: len(t.get('pieces_jointes') or [])),
     'created': ('CRÉÉE', lambda t, court: (t.get('date_creation') or "")[:10]),
     'done': ('TERMINÉE', lambda t, court: (t.get('date_terminee') or "")[:10]),

@@ -3,6 +3,19 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.24.0] - 2026-11-29
+
+### Ajouté
+
+- **Étapes : affichage et filtre** (suite de 3.23.0). `list`, `next` et `agenda` montrent la progression à côté du titre (`Courses [2/5]`,
+  en vert quand tout est coché ; rien sans étape). `show` détaille la checklist (☑ / ☐ ; en `plain`, une ligne `etape` par étape).
+  `--format json` ajoute `progression` (`{"faits", "total"}`, calculée à la lecture et jamais écrite dans la base) à chaque tâche de
+  `list`, `show`, `next` et `agenda`.
+- Colonne `steps` pour `--columns` (`2/5`, vide sans étape ; hors des colonnes par défaut).
+- Filtre `--steps open|done|none` (étapes restant à cocher, toutes cochées, aucune étape) sur `list`, `archive list` et les actions en lot
+  (`done`, `undone`, `postpone`, `remove`, `edit`).
+- Pas encore : réglages `[steps]`, récurrence, archive, export, `doctor`, hooks (3.25.0) ; API, web, TUI.
+
 ## [3.23.0] - 2026-11-29
 
 ### Ajouté
@@ -725,6 +738,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.24.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.24.0
 [3.23.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.23.0
 [3.22.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.22.0
 [3.21.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.21.0

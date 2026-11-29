@@ -1,7 +1,7 @@
 """Commande `next` : la ou les tâches à traiter en premier."""
 import json
 from datetime import datetime
-from . import boite, couleurs, dependances, reglages
+from . import boite, couleurs, dependances, etapes, reglages
 from .formats import sortie_taches
 from .config import PRIORITES, STATUT_A_FAIRE
 from .dates import _jours_restants, _libelle_echeance, _libelle_recurrence
@@ -40,7 +40,7 @@ def afficher_prochaines(nombre=1, tag=None, prio=None, fmt="text", colonnes=None
     note_boite = (f" {couleurs.CLR_DIM}📥 {cachees} tâche(s) à trier, non proposée(s) ici → todo inbox list{couleurs.CLR_RESET}" if cachees else "")
 
     if fmt == "json":
-        print(json.dumps(choisies, indent=2, ensure_ascii=False))
+        print(json.dumps([etapes.avec_progression(t) for t in choisies], indent=2, ensure_ascii=False))
         return
     if fmt == "plain" or (fmt == "table" and choisies):
         sortie_taches(fmt, choisies, colonnes)
@@ -64,7 +64,7 @@ def afficher_prochaines(nombre=1, tag=None, prio=None, fmt="text", colonnes=None
         rec = f" {couleurs.CLR_DIM}↻ {_libelle_recurrence(t['recurrence'])}{couleurs.CLR_RESET}" if t['recurrence'] else ""
         numero = f"{couleurs.CLR_DIM}{rang:>{largeur}}.{couleurs.CLR_RESET} " if nombre > 1 else ""
         lignes.append(f"  {numero}{prio_clr}[{t['priorite'].upper()}]{couleurs.CLR_RESET} {couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}"
-                      f"{_libelle_echeance(t, aujourdhui)}{rec}{tags}{etiquette_projet(t)} {couleurs.CLR_DIM}(id: {t['id'][:8]}){couleurs.CLR_RESET}")
+                      f"{etapes.etiquette(t)}{_libelle_echeance(t, aujourdhui)}{rec}{tags}{etiquette_projet(t)} {couleurs.CLR_DIM}(id: {t['id'][:8]}){couleurs.CLR_RESET}")
         if t['description']:
             lignes.append(f"      {' ' * (largeur + 1) if nombre > 1 else ''}{couleurs.CLR_DIM}↳ {t['description']}{couleurs.CLR_RESET}")
     lignes.append(f" {couleurs.CLR_CYAN}──────────────────────────────────────{couleurs.CLR_RESET}")

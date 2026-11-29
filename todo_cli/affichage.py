@@ -14,6 +14,7 @@ from . import couleurs, dependances, journal
 from .dates import _jours_restants, _libelle_echeance, _libelle_recurrence, _parse_date, _sans_accents, duree_lisible, duree_minutes, lire_instant
 from .filtres import garder
 from .formats import imprimer_plain, sortie_taches, tableau
+from . import etapes
 from .notes import lignes_notes
 from .pieces_jointes import lignes_pieces
 from .stockage import etiquette_projet, _base_existe, _lire_archive, _lire_taches, _normaliser_tache, _resoudre_id
@@ -40,6 +41,8 @@ def champs_tache(t, id_complet):
         champs.append(("apres", "Après", ",".join(t['apres'])))
     champs.append(("tags", "Tags", ",".join(t['tags'])))
     champs.append(("description", "Description", t['description'] or ""))
+    for i, e in enumerate(t['etapes'], start=1):
+        champs.append(("etape", f"Étape {i}", ("x" if e['fait'] else "-", e['texte'])))
     for i, n in enumerate(t['notes'], start=1):
         champs.append(("note", f"Note {i}", (n['date'], n['texte'])))
     for i, p in enumerate(t['pieces_jointes'], start=1):
@@ -78,7 +81,7 @@ def afficher_tache(id_recherche, fmt="text"):
 
     if fmt == "json":
         t['id'] = id_complet
-        print(json.dumps(t, indent=2, ensure_ascii=False))
+        print(json.dumps(etapes.avec_progression(t), indent=2, ensure_ascii=False))
         return True
 
     if fmt in ("plain", "table"):
@@ -132,6 +135,10 @@ def afficher_tache(id_recherche, fmt="text"):
         print(f"  {couleurs.CLR_BOLD}{'Après' if i == 0 else '':<12}:{couleurs.CLR_RESET} {d[:8]} {etat}")
     print(f"  {couleurs.CLR_BOLD}Tags        :{couleurs.CLR_RESET} {tags}")
     print(f"  {couleurs.CLR_BOLD}Description :{couleurs.CLR_RESET} {description}")
+    if t['etapes']:
+        p = etapes.progression(t['etapes'])
+        print(f"  {couleurs.CLR_BOLD}Étapes ({p['faits']}/{p['total']}){couleurs.CLR_RESET}")
+        print("\n".join(etapes.lignes_etapes(t['etapes'], "    ")))
     if t['notes']:
         print(f"  {couleurs.CLR_BOLD}Notes ({len(t['notes'])}){couleurs.CLR_RESET}")
         print("\n".join(lignes_notes(t['notes'])))
@@ -316,7 +323,7 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
 
     # --- MODE SORTIE FLUX JSON (COMPATIBLE JQ) : tranche seule, sans numérotation ni pied de page ---
     if fmt == "json":
-        print(json.dumps(page, indent=2, ensure_ascii=False))
+        print(json.dumps([etapes.avec_progression(t) for t in page], indent=2, ensure_ascii=False))
         return
 
     # --- plain (une ligne par tâche, pour les pipes) et table (tableau aligné, sans couleur) ---
@@ -345,7 +352,7 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
         if t.get('bloquee_par'):
             nb_notes += f" {couleurs.CLR_DEL}🔒{couleurs.CLR_RESET}{couleurs.CLR_DIM} après {', '.join(d[:8] for d in t['bloquee_par'])}{couleurs.CLR_RESET}"
         numero = f"{couleurs.CLR_DIM}{position:>{largeur}}.{couleurs.CLR_RESET}"
-        lignes.append(f"  {numero} {prefixe} {prio_color} {texte_titre}{echeance_str}{rec_str}{display_tags}{etiquette_projet(t)}{nb_notes} {couleurs.CLR_DIM}(id: {t['id'][:8]}){couleurs.CLR_RESET}")
+        lignes.append(f"  {numero} {prefixe} {prio_color} {texte_titre}{etapes.etiquette(t)}{echeance_str}{rec_str}{display_tags}{etiquette_projet(t)}{nb_notes} {couleurs.CLR_DIM}(id: {t['id'][:8]}){couleurs.CLR_RESET}")
         if t['description']:
             lignes.append(f"      {' ' * (largeur + 2)}{couleurs.CLR_DIM if not a_faire else ''}↳ {t['description']}{couleurs.CLR_RESET}")
     lignes.append(f" {couleurs.CLR_CYAN}──────────────────────────────────────{couleurs.CLR_RESET}")

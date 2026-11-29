@@ -1,7 +1,7 @@
 """Vue agenda : les tâches à faire regroupées par jour d'échéance."""
 import json
 from datetime import datetime, timedelta
-from . import couleurs
+from . import couleurs, etapes
 from .affichage import _afficher_texte
 from .config import PRIORITES, STATUT_A_FAIRE
 from .dates import _libelle_recurrence, _parse_date
@@ -56,7 +56,7 @@ def _ligne_tache(t):
     tags = f" {couleurs.CLR_TAG}" + " ".join(f"#{tg}" for tg in t['tags']) + couleurs.CLR_RESET if t['tags'] else ""
     rec = f" {couleurs.CLR_DIM}↻ {_libelle_recurrence(t['recurrence'])}{couleurs.CLR_RESET}" if t['recurrence'] else ""
     return (f"    {prio}[{t['priorite'].upper()}]{couleurs.CLR_RESET} {couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}"
-            f"{rec}{tags}{etiquette_projet(t)} {couleurs.CLR_DIM}(id: {t['id'][:8]}){couleurs.CLR_RESET}")
+            f"{etapes.etiquette(t)}{rec}{tags}{etiquette_projet(t)} {couleurs.CLR_DIM}(id: {t['id'][:8]}){couleurs.CLR_RESET}")
 
 
 def afficher_agenda(debut=None, nb_jours=7, fmt="text", pager=True):
@@ -69,8 +69,8 @@ def afficher_agenda(debut=None, nb_jours=7, fmt="text", pager=True):
     if fmt == "json":
         print(json.dumps({
             "debut": debut.isoformat(), "fin": fin.isoformat(),
-            "en_retard": retards,
-            "jours": [{"date": j.isoformat(), "taches": ts} for j, ts in jours.items()],
+            "en_retard": [etapes.avec_progression(t) for t in retards],
+            "jours": [{"date": j.isoformat(), "taches": [etapes.avec_progression(t) for t in ts]} for j, ts in jours.items()],
             "plus_tard": len(plus_tard), "sans_echeance": len(sans),
         }, indent=2, ensure_ascii=False))
         return

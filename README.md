@@ -28,7 +28,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - `remind` : rappel des tâches en retard (terminal, `cron`, invite du shell)
 - `next` : la prochaine tâche à traiter ; `undo` : annuler la dernière modification
 - Notes datées sur les tâches (`note`, ou `-m` sur `done`, `undone`, `postpone`, `edit`, `remove`)
-- Étapes à cocher sur une tâche (`step`, ou `--step` à la création) : une checklist de 20 étapes au plus, numérotées, annulable avec `undo`
+- Étapes à cocher sur une tâche (`step`, ou `--step` à la création) : une checklist de 20 étapes au plus, numérotées, avec progression `[2/5]` et filtre `--steps`
 - Vues enregistrées : une commande de lecture et ses filtres mémorisés sous un nom, par projet (`view save`, `view run`)
 - Hooks : une commande de votre choix lancée après chaque modification (`[hooks] on_done`, `on_change`…), ou un webhook HTTP intégré (`webhook_url`)
 - Interface texte `todo tui` (curses), cliente de l'API : utilisable en SSH
@@ -207,6 +207,7 @@ Options de `list` :
 | `--no-due` | tâches sans échéance (ne se combine pas avec `--due-before` / `--due-after`) |
 | `--has-notes`, `--no-notes` | tâches qui ont au moins une note, ou aucune |
 | `--has-files`, `--no-files` | tâches qui ont au moins une pièce jointe, ou aucune |
+| `--steps open\|done\|none` | checklist : étapes restant à cocher, toutes cochées, ou aucune étape (voir « Étapes ») |
 | `--started`, `--not-started` | tâches démarrées (`task start`), ou jamais démarrées ; avec `--status todo` : les tâches en cours |
 | `--done-after DATE`, `--done-before DATE` | terminées à partir de / au plus tard à cette date, **incluse** (voir ci-dessous) |
 | `--sort alpha\|status\|priority\|due` | critère de tri |
@@ -282,7 +283,7 @@ todo task undone --all                       # rouvre toutes les tâches termin�
 - **Filtres** : ceux de `list` (`--tag`, `--any-tag`, `--no-tag`, `--not-tag`, `--prio`, `--not-prio`,
   `--recurring`, `--created-after` / `--created-before`, `--id`, `--search` / `--search-in`, `--overdue`, `--today`,
   `--due-before` / `--due-after`, `--no-due`, `--blocked` / `--ready`, `--has-notes` / `--no-notes`,
-  `--done-after` / `--done-before`), combinés par ET. Sur `remove` et `edit`, `--status todo|done` choisit les tâches
+  `--steps`, `--done-after` / `--done-before`), combinés par ET. Sur `remove` et `edit`, `--status todo|done` choisit les tâches
   à faire ou terminées ; `done` et `postpone` ne visent que les tâches à faire, `undone` que les terminées.
   Sur `edit`, `--prio` est la **nouvelle** priorité (pas un filtre) : `--not-prio` reste disponible.
 - **Garde-fous** : sans identifiant ni filtre, la commande refuse (code 2) ; `--all` vise toutes les tâches
@@ -493,8 +494,13 @@ todo step list a1b2c3 --format json | jq '.progression'    # {"faits": 1, "total
 - Avec `--from-file`, une puce `- ` ou `* ` est retirée, et `- [x] texte` crée une étape déjà cochée ; les lignes vides sont ignorées.
 - Chaque modification crée une sauvegarde (`undo` l'annule) ; cocher ce qui l'est déjà ne change rien. Elle est tracée au journal
   (`step_add`, `step_done`, `step_undone`, `step_edit`, `step_move`, `step_remove`, sans le texte de l'étape) et déclenche le hook `on_change`.
-- À venir : la progression `[2/5]` dans `list`, `show` et `agenda` et les filtres (3.24.0) ; le comportement à la fin de la tâche, la récurrence
-  et l'archive (3.25.0) ; l'API, le web et la TUI ensuite.
+- **Affichage** : `list`, `next` et `agenda` montrent la progression à côté du titre (`Courses [2/5]`, en vert quand tout est coché ; rien
+  pour une tâche sans étape) ; `show` détaille la checklist (☑ / ☐). En `--format json`, chaque tâche a `etapes` et `progression`
+  (`{"faits": 2, "total": 5}`, calculée à la lecture, jamais stockée). En `show --format plain`, une ligne `etape` par étape (`x` ou `-`, puis
+  le texte). La colonne `steps` de `--columns` donne `2/5` (vide sans étape) ; elle n'est pas dans les colonnes par défaut.
+- **Filtre `--steps`**, avec `list`, `archive list` et les actions en lot : `open` (au moins une étape à cocher), `done` (des étapes, toutes
+  cochées), `none` (aucune étape). Exemple : `todo list --steps open --due-before 3d`.
+- À venir : le comportement à la fin de la tâche, la récurrence et l'archive (3.25.0) ; l'API, le web et la TUI ensuite.
 
 ### Pièces jointes
 
@@ -1257,7 +1263,7 @@ todo list --format plain --columns id,title | grep -i budget
 
 **Choisir les colonnes** (`--columns`, sur `list`, `next` et `archive list`, pour `table` et `plain`) : noms
 séparés par des virgules, affichés dans l'ordre indiqué. Colonnes disponibles : `id`, `status`, `prio`,
-`due`, `tags`, `title`, `notes`, `files` (nombre de pièces jointes), `started` (instant de démarrage, `AAAA-MM-JJ HH:MM`), `created`, `done`, `archived`, `recurrence`, `description`, `after`, `blocked`, `project` (vide hors `--all-projects` ; les trois
+`due`, `tags`, `title`, `notes`, `steps` (progression de la checklist, `2/5`), `files` (nombre de pièces jointes), `started` (instant de démarrage, `AAAA-MM-JJ HH:MM`), `created`, `done`, `archived`, `recurrence`, `description`, `after`, `blocked`, `project` (vide hors `--all-projects` ; les trois
 dates s'affichent `AAAA-MM-JJ`, vides si absentes). L'`id` est obligatoire : il est ajouté en tête s'il
 manque. Sans `--format`, `--columns` donne un tableau dans un terminal et du `plain` dans un pipe ;
 avec `--format text` ou `json`, il est refusé (le JSON contient déjà tous les champs).
@@ -1362,7 +1368,7 @@ todo report stats --with-archive         # statistiques incluant l'historique ar
 - **Filtres de `archive list`** (et de `archive --list`) : `--search` / `--search-in`, les filtres de sélection de
   `list` (`--tag`, `--any-tag`, `--no-tag`, `--not-tag`, `--prio`, `--not-prio`, `--recurring`, `--no-recurring`,
   `--created-after` / `--created-before`, `--id`),
-  `--has-notes` / `--no-notes`, `--done-after` / `--done-before` (date de fin), `--archived-after` /
+  `--has-notes` / `--no-notes`, `--steps`, `--done-after` / `--done-before` (date de fin), `--archived-after` /
   `--archived-before` (date d'archivage, mêmes formats), `--older-than` (terminées depuis au moins cette
   durée, comme pour `archive add`), `--sort done|archived|alpha|priority` (défaut `done`, la plus récemment
   terminée d'abord) et `--limit` / `--start`. Ils se combinent (ET).

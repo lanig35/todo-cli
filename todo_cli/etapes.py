@@ -62,6 +62,26 @@ def progression(etapes):
     return {"faits": sum(1 for e in etapes if e['fait']), "total": len(etapes)}
 
 
+def avec_progression(t):
+    """Copie de la tâche avec sa `progression` calculée (pour les sorties JSON ; elle n'est jamais écrite dans la base)."""
+    return {**t, "progression": progression(t.get('etapes') or [])}
+
+
+def etiquette(t):
+    """` [2/5]` à côté d'un titre (vert quand tout est coché), ou rien si la tâche n'a pas d'étape."""
+    p = progression(t.get('etapes') or [])
+    if not p['total']:
+        return ""
+    couleur = couleurs.CLR_DONE if p['faits'] == p['total'] else couleurs.CLR_DIM
+    return f" {couleur}[{p['faits']}/{p['total']}]{couleurs.CLR_RESET}"
+
+
+def etat(t):
+    """`none` (aucune étape), `done` (toutes cochées) ou `open` (au moins une à faire) : valeurs de `--steps`."""
+    etapes = t.get('etapes') or []
+    return "none" if not etapes else "open" if any(not e['fait'] for e in etapes) else "done"
+
+
 def valider(texte):
     """Texte d'étape nettoyé (espaces et retours à la ligne réduits à un espace) ; ErreurEtape s'il est vide ou trop long."""
     nettoye = " ".join((texte or "").split())
