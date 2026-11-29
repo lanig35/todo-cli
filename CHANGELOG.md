@@ -3,6 +3,22 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.27.0] - 2026-11-29
+
+### Ajouté
+
+- **Étapes : interface web.** La fiche d'une tâche affiche la checklist avec une barre de progression ; chaque étape se coche, se décoche, se
+  modifie, se monte, se descend et se supprime par un formulaire (aucun JavaScript, aucun style en ligne : la politique CSP est inchangée), et une
+  zone permet d'ajouter plusieurs étapes d'un coup (20 au plus). Le formulaire d'ajout d'une tâche accepte des étapes, et les listes (accueil,
+  agenda, vues) montrent un badge `☑ 2/5`. Les écritures vérifient l'ETag ; `[steps] on_done` et `auto_done` sont respectés.
+- **Étapes : TUI.** La liste montre `[2/5]` ; la fiche détaille les étapes, avec une étape sélectionnée (`[` `]`), `Espace` pour cocher, `+` pour
+  ajouter, `E` pour modifier, `<` `>` pour réordonner, `X` pour supprimer. `d` sur une tâche aux étapes ouvertes refusée par `[steps] on_done`
+  propose « Terminer quand même ? ».
+
+### Corrigé
+
+- Contrat OpenAPI : cocher une étape déjà cochée rend `200` avec `changees` vide (la documentation annonçait à tort `count: 0`).
+
 ## [3.26.0] - 2026-11-29
 
 ### Ajouté
@@ -774,6 +790,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.27.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.27.0
 [3.26.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.26.0
 [3.25.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.25.0
 [3.24.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.24.0

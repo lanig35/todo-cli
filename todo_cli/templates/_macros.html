@@ -31,6 +31,7 @@
       <a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none{% if t.statut != 'A FAIRE' %} text-decoration-line-through{% endif %}">{{ t.titre }}</a>
       {% if t.demarree %}<span class="badge text-bg-primary ms-1" title="Démarrée {{ t.demarree }}">en cours</span>{% endif %}
       {% if t.bloquee_par %}<span class="badge text-bg-warning ms-1" title="Bloquée par {{ t.bloquee_par|length }} tâche(s)">bloquée</span>{% endif %}
+      {% if t.etapes %}<a href="{{ url_for('detail', id_=t.id) }}#etapes" class="badge text-bg-light border ms-1 text-decoration-none" title="Étapes cochées">☑ {{ t.etapes|selectattr('fait')|list|length }}/{{ t.etapes|length }}</a>{% endif %}
       {% if t.recurrence %}<span class="badge text-bg-light border ms-1" title="Récurrence">↻ {{ t.recurrence }}</span>{% endif %}
     </td>
     <td>{{ priorite(t.priorite) }}</td>
