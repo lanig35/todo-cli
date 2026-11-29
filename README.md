@@ -327,6 +327,17 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
 - **Format des lignes** (entrée standard, fichier) : une ligne = une tâche ; les lignes vides sont ignorées ; une ligne **indentée** complète la
   tâche précédente (description) ; un titre de plus de 200 caractères est coupé (le texte complet passe en description). `--literal` désactive la
   saisie rapide.
+- **Étapes** (`[inbox] steps`, activé par défaut) : sous une tâche, une ligne à puce (`- texte`, `* texte`, `- [x] texte` pour une étape déjà
+  cochée) devient une **étape** de sa checklist, et les autres lignes restent la description. Même règle pour le corps d'un courriel
+  (`inbox mail`, `inbox fetch`), où les puces sont retirées de la description ; `--literal` (ou `"saisie_rapide": false` en API) et
+  `[inbox] steps = false` laissent tout dans la description. Au-delà de 20 puces, ou pour une puce de plus de 200 caractères, la ligne reste
+  dans la description : rien n'est perdu. Une ligne n'est un doublon que si ses étapes sont aussi les mêmes.
+  ```
+  Préparer le voyage
+    - Réserver le train
+    - [x] Renouveler le passeport
+    Penser aux horaires de Paul
+  ```
 - **Un lot = une opération** : une seule sauvegarde (`todo undo` annule tout le lot), un hook `on_add` et un événement de webhook par tâche créée,
   `before_add` consulté pour chacune (une tâche refusée n'empêche pas les autres, code de sortie 1). `--dry-run` montre ce qui serait créé ;
   `--format json` décrit les tâches créées comme `add`.
@@ -425,7 +436,7 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
 - **Revue et rappel** : la revue hebdomadaire a une section « À trier » (clé JSON `a_trier`, section `a_trier` en `plain`/`table`) et n'y compte plus ces
   tâches parmi celles qui traînent ; `todo reminder check` ajoute « N tâche(s) à trier » quand elles attendent depuis plus de `[inbox] warn_after`
   (3 jours), avec la clé JSON `inbox` et `📥 N` dans le résumé d'invite.
-- **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run`, `allowed_senders`, `require_dkim`, `max_mail_size`, `mail_attachments`, `imap_*` (voir *Configuration*).
+- **Réglages `[inbox]`** : `tag`, `project`, `warn_after`, `hide_from_next`, `max_per_run`, `allowed_senders`, `require_dkim`, `max_mail_size`, `mail_attachments`, `steps`, `imap_*` (voir *Configuration*).
 
 
 
@@ -500,7 +511,32 @@ todo step list a1b2c3 --format json | jq '.progression'    # {"faits": 1, "total
   le texte). La colonne `steps` de `--columns` donne `2/5` (vide sans étape) ; elle n'est pas dans les colonnes par défaut.
 - **Filtre `--steps`**, avec `list`, `archive list` et les actions en lot : `open` (au moins une étape à cocher), `done` (des étapes, toutes
   cochées), `none` (aucune étape). Exemple : `todo list --steps open --due-before 3d`.
-- À venir : le comportement à la fin de la tâche, la récurrence et l'archive (3.25.0) ; l'API, le web et la TUI ensuite.
+
+**Terminer une tâche qui a des étapes à cocher** (`[steps] on_done`) :
+
+| Valeur | Effet de `todo done` |
+|---|---|
+| `warn` (défaut) | la tâche est terminée, et un message rappelle les étapes restantes |
+| `ask` | demande confirmation ; sans terminal (script, cron, API), refuse |
+| `complete` | coche toutes les étapes restantes, puis termine |
+| `refuse` | refuse (code 1, `open_steps` au journal) tant qu'il reste une étape à cocher |
+
+`todo done --force` termine quand même, sans rien demander ni cocher. Dans un lot (`done --tag courses`), une tâche refusée n'empêche pas
+les autres. Avec `[steps] auto_done = true` (désactivé par défaut : cocher n'est pas toujours terminer), `step done` qui coche la
+dernière étape termine aussi la tâche (`undo` annule la fin de la tâche sans décocher l'étape ; `--format json` ajoute `"terminee": true`).
+
+- **Récurrence** : l'occurrence suivante d'une tâche récurrente reçoit la même checklist, **décochée** ; l'occurrence terminée garde
+  ses étapes telles qu'elles étaient.
+- **Archive, `task move`, `data export` / `data import`** : les étapes suivent la tâche (champ `etapes`, facultatif : les anciens
+  exports restent importables, et `--update` les remplace). Un fichier d'import avec plus de 20 étapes, ou des étapes qui ne sont pas
+  une liste d'objets, est refusé.
+- **Hooks** : `on_step_add`, `on_step_done` et `on_step_undone` (une exécution par commande, `TODO_EVENT` = `step_add`…), valables aussi
+  pour `webhook_events` ; les autres commandes `step` ne déclenchent que `on_change`. Avec `auto_done`, la fin de la tâche passe par le
+  hook `before_done`, mais pas par `on_done` (l'événement de la commande est `step_done`).
+- **`admin doctor`** : `invalid_steps` (étapes illisibles retirées, textes trop longs coupés, identifiants recréés : **réparable** par
+  `--fix`) et `too_many_steps` (plus de 20 étapes : signalé, rien n'est supprimé).
+- **Dans la boîte de capture** : sous une tâche, une ligne à puce devient une étape (voir « Capture rapide »).
+- À venir : l'API, le web et la TUI.
 
 ### Pièces jointes
 
@@ -601,7 +637,8 @@ on_add = sh -c 'echo "$TODO_PROJECT: $TODO_TITLE" >> ~/todo-ajouts.log'
 on_change = rsync -a ~/.local/share/todo/ serveur:todo/
 ```
 
-- **Événements** : `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_remove`, `on_move`
+- **Événements** : `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_remove`, `on_move`,
+  `on_step_add`, `on_step_done`, `on_step_undone`
   (une exécution par tâche touchée) et `on_change` (après toute commande qui modifie quelque chose, y compris `undo`, `import`
   ou `archive` ; une seule exécution si la commande ne vise aucune tâche). Le hook propre à la commande passe avant `on_change`.
 - **Pas de shell** : la commande est découpée comme le fait un shell, puis lancée directement. Pour des variables, des pipes ou
@@ -1679,7 +1716,7 @@ opener =                # commande d'ouverture (less, evince…) ; vide = xdg-op
 enabled = true          # false : aucun hook n'est lancé
 timeout = 10            # secondes accordées à un hook
 on_add =                # commande lancée pour chaque tâche ajoutée (idem on_done, on_undone, on_start, on_unstart,
-                        # on_edit, on_postpone, on_remove, on_move) ; vide = rien
+                        # on_edit, on_postpone, on_remove, on_move, on_step_add, on_step_done, on_step_undone) ; vide = rien
 before_add =            # commande lancée AVANT add ; un code de sortie non nul refuse l'ajout
 before_done =           # commande lancée AVANT done, pour chaque tâche ; un code non nul refuse
 on_change =             # commande lancée après toute commande qui modifie quelque chose
@@ -1739,6 +1776,9 @@ soon = 0
 | `inbox` | `imap_timeout` | `30` (secondes, 1 à 600) | `TODO_INBOX_IMAP_TIMEOUT` | — |
 | `attachments` | `dir` | *(vide : `<dossier du projet>/attachments`)* | `TODO_ATTACHMENTS_DIR` | — |
 | `attachments` | `opener` | *(vide : `xdg-open` en session graphique, sinon affiche le chemin)* | `TODO_ATTACHMENTS_OPENER` | — |
+| `steps` | `on_done` | `warn` (ou `ask`, `complete`, `refuse`) | `TODO_STEPS_ON_DONE` | `done --force` |
+| `steps` | `auto_done` | `false` | `TODO_STEPS_AUTO_DONE` | — |
+| `inbox` | `steps` | `true` | `TODO_INBOX_STEPS` | — |
 | `hooks` | `enabled` | `true` | `TODO_HOOKS_ENABLED` | — |
 | `hooks` | `timeout` | `10` (secondes) | `TODO_HOOKS_TIMEOUT` | — |
 | `hooks` | `webhook_url` | *(vide : désactivé)* | `TODO_HOOKS_WEBHOOK_URL` | — |
@@ -1749,7 +1789,7 @@ soon = 0
 | `hooks` | `webhook_queue_max` | `500` | `TODO_HOOKS_WEBHOOK_QUEUE_MAX` | — |
 | `hooks` | `webhook_retention` | `7` (jours) | `TODO_HOOKS_WEBHOOK_RETENTION` | — |
 | `hooks` | `before_add`, `before_done` | *(vide)* | `TODO_HOOKS_BEFORE_ADD`, `TODO_HOOKS_BEFORE_DONE` | — |
-| `hooks` | `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_remove`, `on_move`, `on_change` | *(vide)* | `TODO_HOOKS_ON_DONE`… | — |
+| `hooks` | `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_remove`, `on_move`, `on_step_add`, `on_step_done`, `on_step_undone`, `on_change` | *(vide)* | `TODO_HOOKS_ON_DONE`… | — |
 | `list` | `limit` | `0` (illimité) | `TODO_LIST_LIMIT` | `--limit` |
 | `list` | `overdue_first` | `true` | `TODO_LIST_OVERDUE_FIRST` | `--overdue-first`, `--no-overdue-first` |
 | `add` | `priority` | `medium` | `TODO_ADD_PRIORITY` | `--prio` (et `+`/`!priorité` dans le titre) |
@@ -1959,8 +1999,9 @@ l'identifiant de la tâche concernée et un indicateur `reparable`. Le code de s
 | erreur | `dependency_cycle`, `self_dependency` | dépendances circulaires, tâche qui s'attend elle-même |
 | erreur | `unknown_db_format`, `views_file_invalid` | base DBM illisible ou format inconnu ; fichier des vues illisible |
 | erreur | `attachment_missing` | pièce jointe dont le fichier (copie ou lien) est introuvable |
-| avertissement | `invalid_priority`, `invalid_started`, `todo_with_done_date`, `invalid_tags`, `invalid_dependencies` | valeurs incorrectes, **réparables** |
+| avertissement | `invalid_priority`, `invalid_started`, `todo_with_done_date`, `invalid_tags`, `invalid_dependencies`, `invalid_steps` | valeurs incorrectes, **réparables** |
 | avertissement | `missing_title`, `invalid_due`, `invalid_recurrence`, `recurrence_without_due`, `invalid_dates` | titre, échéance, récurrence ou dates incorrects (à corriger avec `task edit`) |
+| avertissement | `too_many_steps` | plus de 20 étapes sur une tâche (signalé, jamais supprimé) |
 | avertissement | `duplicate_in_archive`, `archived_not_done` | tâche à la fois dans la liste et l'archive ; tâche archivée non terminée |
 | avertissement | `attachment_modified`, `attachment_orphan` | pièce dont le contenu a changé ; fichier du stockage que rien ne référence (`attachment gc`) |
 | avertissement | `config_warning`, `unknown_env_var`, `hook_command_not_found`, `invalid_webhook_url` | réglage inconnu ou invalide ; variable `TODO_…` inconnue (avec suggestion) ; commande de hook introuvable ; adresse de webhook invalide |

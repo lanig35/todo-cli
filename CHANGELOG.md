@@ -3,6 +3,24 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.25.0] - 2026-11-29
+
+### Ajouté
+
+- **Étapes : comportement** (suite de 3.24.0). Réglage `[steps] on_done` pour `todo done` sur une tâche qui a encore des étapes à cocher :
+  `warn` (défaut : on termine et on prévient), `ask` (confirmation ; refus sans terminal), `complete` (coche tout) ou `refuse`
+  (`open_steps` au journal) ; `done --force` passe outre. `[steps] auto_done` (désactivé par défaut) termine la tâche quand `step done`
+  coche la dernière étape (`--format json` : `"terminee": true`).
+- **Récurrence** : l'occurrence suivante reçoit la même checklist, décochée. Archive, `task move` et `data export` / `data import` gardent
+  les étapes (champ `etapes`, facultatif ; plus de 20 étapes, ou autre chose qu'une liste d'objets : entrée refusée).
+- **Hooks** : `on_step_add`, `on_step_done`, `on_step_undone` (et ces noms pour `webhook_events`).
+- **`admin doctor`** : `invalid_steps` (réparable par `--fix`) et `too_many_steps` (signalé seulement).
+- **Boîte de capture** : sous une tâche, une ligne à puce (`- texte`, `- [x] texte`) devient une étape, en capture directe (`inbox add`,
+  `inbox file`, `POST /inbox`, web, TUI) comme dans le corps d'un courriel (`inbox mail`, `inbox fetch`). `[inbox] steps = false` ou
+  `--literal` la désactivent ; au-delà de 20 puces, ou pour une puce trop longue, la ligne reste dans la description. La détection des
+  doublons tient compte des étapes.
+- Pas encore : l'API (routes `/steps`, OpenAPI), l'interface web et la TUI.
+
 ## [3.24.0] - 2026-11-29
 
 ### Ajouté
@@ -738,6 +756,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.25.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.25.0
 [3.24.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.24.0
 [3.23.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.23.0
 [3.22.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.22.0

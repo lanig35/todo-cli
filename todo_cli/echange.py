@@ -18,7 +18,7 @@ from datetime import datetime
 from . import __version__
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import couleurs, journal
+from . import couleurs, etapes, journal
 from .dates import _parser_recurrence, lire_instant
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_notes
@@ -26,7 +26,7 @@ from .stockage import _lire_archive, _lire_taches, _normaliser_notes
 FORMAT = "todo-cli"
 VERSION = 1
 CHAMPS = ("titre", "description", "priorite", "statut", "date_creation", "date_echeance", "date_terminee",
-          "tags", "recurrence", "suivante", "ancre", "apres", "notes", "demarree")
+          "tags", "recurrence", "suivante", "ancre", "apres", "notes", "demarree", "etapes")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DATE_HEURE = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?")
 
@@ -177,6 +177,13 @@ def _valider(entree, archive):
     demarree = entree.get("demarree") or None
     if demarree is not None and not (isinstance(demarree, str) and lire_instant(demarree)):
         return None, f"demarree invalide : {demarree!r} (AAAA-MM-JJ HH:MM attendu)"
+    liste_etapes = entree.get("etapes")
+    if liste_etapes is not None:
+        if not isinstance(liste_etapes, list) or not all(isinstance(e, dict) for e in liste_etapes):
+            return None, "etapes : liste d'objets attendue"
+        liste_etapes = etapes.normaliser(liste_etapes)
+        if len(liste_etapes) > etapes.LIMITE:
+            return None, f"etapes : {etapes.LIMITE} au plus ({len(liste_etapes)} dans le fichier)"
     identifiant = entree.get("id")
     if identifiant is None or identifiant == "":
         identifiant = str(uuid.uuid4())
@@ -191,6 +198,8 @@ def _valider(entree, archive):
         "suivante": entree.get("suivante") or None, "ancre": ancre, "apres": list(dict.fromkeys(apres)), "notes": _normaliser_notes(entree.get("notes")),
         "demarree": demarree[:16] if demarree else None,
     }
+    if liste_etapes:
+        enregistrement["etapes"] = liste_etapes
     if archive:
         enregistrement["date_archivage"] = entree.get("date_archivage") or _maintenant()
     return identifiant, enregistrement

@@ -164,6 +164,15 @@ REGLAGES = (
             "Derrière un proxy HTTPS de confiance (nginx, Caddy…) : lit X-Forwarded-For/Proto/Host et marque le cookie de session « Secure »."),
     Reglage("server", "timeout", "int", 30, "Secondes accordées à une requête avant de l'interrompre (erreur 504).", minimum=1),
     Reglage("server", "max_body", "int", 65536, "Taille maximale du corps d'une requête, en octets.", minimum=1024),
+    Reglage("steps", "on_done", "choix", "warn",
+            "Terminer (`done`) une tâche qui a encore des étapes à cocher : warn (on la termine et on prévient), ask (confirmation ; "
+            "refus sans terminal), complete (coche toutes les étapes) ou refuse. `done --force` passe outre.",
+            choix=("warn", "ask", "complete", "refuse")),
+    Reglage("steps", "auto_done", "bool", False,
+            "Terminer automatiquement la tâche quand `step done` coche sa dernière étape (cocher n'est pas toujours terminer : désactivé par défaut)."),
+    Reglage("inbox", "steps", "bool", True,
+            "Captures et courriels : une ligne à puce (`- texte`, `- [x] texte`) sous une tâche devient une de ses étapes ; "
+            "false = la ligne reste dans la description."),
     Reglage("hooks", "enabled", "bool", True,
             "Activer les hooks (commandes lancées après une modification) ; désactive tout sans effacer les réglages."),
     Reglage("hooks", "timeout", "int", 10,
@@ -173,7 +182,8 @@ REGLAGES = (
               "standard ; pas de shell, utiliser `sh -c '…'` pour des variables ou des pipes).")
       for evt, cmd in (("add", "add"), ("done", "done"), ("undone", "task undone"), ("start", "task start"),
                        ("unstart", "task unstart"), ("edit", "task edit"), ("postpone", "postpone"),
-                       ("remove", "task remove"), ("move", "task move"))),
+                       ("remove", "task remove"), ("move", "task move"), ("step_add", "step add"),
+                       ("step_done", "step done"), ("step_undone", "step undone"))),
     Reglage("hooks", "before_add", "texte", "",
             "Commande lancée AVANT `add` : un code de sortie non nul refuse l'ajout (la tâche à créer est sur l'entrée standard)."),
     Reglage("hooks", "before_done", "texte", "",
@@ -185,7 +195,7 @@ REGLAGES = (
             "Adresse http(s) qui reçoit un POST JSON après chaque modification (ex. http://localhost:8080/todo) ; vide = désactivé."),
     Reglage("hooks", "webhook_events", "texte", "",
             "Événements envoyés au webhook, séparés par des virgules (add, done, undone, start, unstart, edit, postpone, remove, "
-            "move ; `change` = tout) ; vide = tout."),
+            "move, step_add, step_done, step_undone ; `change` = tout) ; vide = tout."),
     Reglage("hooks", "webhook_token", "texte", "",
             "Jeton envoyé dans l'en-tête `Authorization: Bearer …` du webhook ; vide = aucun en-tête."),
     Reglage("hooks", "webhook_secret", "texte", "",

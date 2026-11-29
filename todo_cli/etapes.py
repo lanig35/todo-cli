@@ -108,6 +108,23 @@ def lire_lignes(texte):
     return resultat
 
 
+def extraire_puces(texte):
+    """(texte sans les puces, [(étape, fait)]) : les lignes `- texte`, `* texte` et `- [x] texte` d'un texte deviennent des étapes.
+
+    Les lignes qui ne sont pas des puces (ou dont le texte dépasse la longueur permise) restent dans le texte, comme tout ce qui dépasse
+    la limite d'étapes par tâche : rien n'est jamais perdu.
+    """
+    reste, trouvees = [], []
+    for ligne in (texte or "").split("\n"):
+        m = _PUCE.match(ligne)
+        propre = " ".join(m.group(2).split()) if m else ""
+        if m and propre and len(propre) <= LONGUEUR_MAX and len(trouvees) < LIMITE:
+            trouvees.append((propre, m.group(1) in ("x", "X")))
+        else:
+            reste.append(ligne)
+    return "\n".join(reste).strip("\n"), trouvees
+
+
 def ajouter_a(t, textes):
     """Ajoute à la tâche `t` (en mémoire) des étapes `[(texte, fait)]` déjà validées ; ErreurEtape si la limite est dépassée. Retourne les étapes créées."""
     if len(t['etapes']) + len(textes) > LIMITE:
@@ -122,6 +139,54 @@ def ajouter_a(t, textes):
         t['etapes'].append(e)
         creees.append(e)
     return creees
+
+
+def ouvertes(t):
+    """Étapes de la tâche encore à cocher."""
+    return [e for e in t.get('etapes') or [] if not e['fait']]
+
+
+def copie_decochee(etapes):
+    """Les étapes d'une tâche récurrente pour son occurrence suivante : mêmes textes et identifiants, toutes à cocher."""
+    return [{**e, "fait": False, "date_fait": None} for e in etapes]
+
+
+def avant_terminer(t, forcer=False):
+    """Applique `[steps] on_done` à une tâche qu'on va terminer ; ne modifie `t` que pour `complete`.
+
+    Retourne (autorisee, remarque) : `remarque` est une phrase à afficher après « validée », ou None. Les refus (`refuse`, ou `ask` sans
+    réponse positive) sont déjà expliqués à l'utilisateur et notés au journal.
+    """
+    restantes = ouvertes(t)
+    if not restantes:
+        return True, None
+    from . import reglages
+    regle = "warn" if forcer else reglages.obtenir('steps', 'on_done')
+    liste = ", ".join(f"« {e['texte']} »" for e in restantes[:3]) + (" …" if len(restantes) > 3 else "")
+    if regle == "complete":
+        maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
+        for e in restantes:
+            e['fait'], e['date_fait'] = True, maintenant
+        return True, f"{couleurs.CLR_DONE}☑{couleurs.CLR_RESET} {len(restantes)} étape(s) cochée(s) en même temps : {liste}."
+    if regle == "refuse":
+        _erreur("open_steps", f"'{t['titre']}' a encore {len(restantes)} étape(s) à cocher ({liste}) : `step done`, ou `done --force` pour "
+                f"terminer quand même ([steps] on_done = {regle}).", count=len(restantes))
+        return False, None
+    if regle == "ask":
+        if not sys.stdin.isatty():
+            _erreur("confirmation_required", f"'{t['titre']}' a encore {len(restantes)} étape(s) à cocher ({liste}) : `done --force` pour "
+                    f"terminer quand même (aucun terminal pour poser la question).", count=len(restantes))
+            return False, None
+        try:
+            reponse = input(f" {couleurs.CLR_DEL}⚠️{couleurs.CLR_RESET} '{t['titre']}' a encore {len(restantes)} étape(s) à cocher ({liste}). "
+                            f"La terminer quand même ? (y/N) : ").strip().lower()
+        except EOFError:
+            reponse = ""
+        if reponse != "y":
+            print(" ❌ Tâche laissée en l'état.")
+            journal.echec("declined", count=len(restantes))
+            return False, None
+    return True, f"{couleurs.CLR_DEL}⚠️ Il restait {len(restantes)} étape(s) à cocher : {liste}.{couleurs.CLR_RESET}"
 
 
 def textes_valides(textes):
@@ -211,14 +276,32 @@ def _modifier(id_recherche, appliquer, fmt):
         from .sauvegardes import sauvegarder_base        # import tardif : sauvegardes dépend de stockage, qui dépend de ce module
         journal.noter(ids=[cle], titres=[t['titre']], modifie=True, **resultat.get("journal", {}))
         sauvegarder_base()
+    terminee = None
+    if resultat.get("terminer"):                              # `[steps] auto_done` : la dernière étape cochée termine la tâche
+        import contextlib
+        import io
+        from .taches import marquer_terminee
+        identifiant = cle.decode('utf-8', errors='replace')
+        if fmt == "json":
+            with contextlib.redirect_stdout(io.StringIO()):
+                terminee = marquer_terminee([identifiant], forcer=True)
+        else:
+            _afficher_progression(t, resultat)
+            print(f" {couleurs.CLR_CYAN}⚡ Toutes les étapes sont cochées : la tâche est terminée ([steps] auto_done).{couleurs.CLR_RESET}")
+            return marquer_terminee([identifiant], forcer=True)
     if fmt == "json":
-        print(json.dumps({"id": cle.decode('utf-8', errors='replace'), "titre": t['titre'], **resultat["json"],
+        extra = {} if terminee is None else {"terminee": bool(terminee)}
+        print(json.dumps({"id": cle.decode('utf-8', errors='replace'), "titre": t['titre'], **resultat["json"], **extra,
                           "progression": progression(t['etapes'])}, indent=2, ensure_ascii=False))
     else:
-        p = progression(t['etapes'])
-        print(f" {resultat['texte'].replace('{titre}', couleurs.CLR_BOLD + t['titre'] + couleurs.CLR_RESET)} "
-              f"{couleurs.CLR_DIM}({p['faits']}/{p['total']}){couleurs.CLR_RESET}")
-    return True
+        _afficher_progression(t, resultat)
+    return True if terminee is None else bool(terminee)
+
+
+def _afficher_progression(t, resultat):
+    p = progression(t['etapes'])
+    print(f" {resultat['texte'].replace('{titre}', couleurs.CLR_BOLD + t['titre'] + couleurs.CLR_RESET)} "
+          f"{couleurs.CLR_DIM}({p['faits']}/{p['total']}){couleurs.CLR_RESET}")
 
 
 # ------------------------------------------------------------------------------------------- commandes
@@ -268,11 +351,14 @@ def commande_cocher(id_recherche, numeros, fait, fmt="text"):
                 e['fait'], e['date_fait'] = fait, (maintenant if fait else None)
                 changees.append(numero)
         quoi = "cochée(s)" if fait else "décochée(s)"
+        from . import reglages
+        from .config import STATUT_A_FAIRE
+        a_terminer = bool(changees and fait and t['statut'] == STATUT_A_FAIRE and not ouvertes(t) and reglages.obtenir('steps', 'auto_done'))
         if changees:
             texte = f"{couleurs.CLR_DONE}{case(fait)}{couleurs.CLR_RESET} Étape(s) n°{', '.join(map(str, changees))} {quoi} sur '{{titre}}'."
         else:
             texte = f"{couleurs.CLR_DIM}Rien à changer : déjà {'cochée' if fait else 'décochée'}(s).{couleurs.CLR_RESET}"
-        return {"modifie": bool(changees), "texte": texte, "journal": {"steps_changed": len(changees)},
+        return {"modifie": bool(changees), "texte": texte, "terminer": a_terminer, "journal": {"steps_changed": len(changees)},
                 "json": {"changees": [{"numero": n, **t['etapes'][n - 1]} for n in changees]}}
     return _modifier(id_recherche, appliquer, fmt)
 

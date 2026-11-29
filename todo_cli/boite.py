@@ -20,7 +20,7 @@ import os
 import sys
 from datetime import datetime
 
-from . import config, couleurs, journal, reglages
+from . import config, couleurs, etapes, journal, reglages
 from .config import STATUT_A_FAIRE
 from .formats import sortie_taches
 from .saisie import analyser_titre
@@ -91,13 +91,15 @@ def _preparer(item, litteral, origine):
         if analyse["trouve"]:
             titre, due, prio = analyse["titre"], analyse["due"], analyse["prio"]
             tags, repeter = list(analyse["tags"]), analyse["repeat"]
-    description = item["description"]
+    description, liste_etapes = item["description"], []
+    if not litteral and reglages.obtenir('inbox', 'steps'):          # `- texte` sous la tâche : une étape (pas avec --literal)
+        description, liste_etapes = etapes.extraire_puces(description)
     if len(titre) > TITRE_MAX:
         description = titre + ("\n" + description if description else "")
         titre = titre[:TITRE_MAX].rstrip() + "…"
     marques = [tag()] + ([origine] if origine else []) + tags
     return {"titre": titre, "description": description, "prio": prio or reglages.obtenir('add', 'priority'),
-            "due": due, "tags": list(dict.fromkeys(marques)), "repeat": repeter}
+            "due": due, "tags": list(dict.fromkeys(marques)), "repeat": repeter, "etapes": liste_etapes}
 
 
 def _erreur(raison, message, **champs):
@@ -124,10 +126,11 @@ def capturer(items, litteral=False, origine=None, dry_run=False, doublons=False,
                        f"([inbox] max_per_run, ou --max). Rien n'a été créé.", count=len(items), max=limite)
     preparees = [_preparer(i, litteral, origine) for i in items]
 
-    vues = set() if doublons else {(t['titre'], t.get('description') or "") for t in a_trier(_lire_taches())}
+    vues = set() if doublons else {(t['titre'], t.get('description') or "", tuple((e['texte'], e['fait']) for e in t['etapes']))
+                                   for t in a_trier(_lire_taches())}
     a_creer, ignorees = [], 0
     for p in preparees:
-        cle = (p["titre"], p["description"])
+        cle = (p["titre"], p["description"], tuple(p["etapes"]))
         if not doublons and cle in vues:
             ignorees += 1
             continue
@@ -137,12 +140,14 @@ def capturer(items, litteral=False, origine=None, dry_run=False, doublons=False,
     if dry_run:
         if fmt == "json":
             print(json.dumps({"dry_run": True, "tag": tag(), "count": len(a_creer), "ignorees": ignorees,
-                              "taches": [{k: p[k] for k in ("titre", "description", "prio", "due", "tags", "repeat")} for p in a_creer]},
+                              "taches": [{**{k: p[k] for k in ("titre", "description", "prio", "due", "tags", "repeat")},
+                                         "etapes": [{"texte": texte, "fait": fait} for texte, fait in p["etapes"]]} for p in a_creer]},
                              indent=2, ensure_ascii=False))
         else:
             print(f" 🔍 Simulation : {len(a_creer)} tâche(s) seraient ajoutée(s) à la boîte (#{tag()}), rien n'est modifié.")
             for p in a_creer:
-                print(f"    {couleurs.CLR_DIM}•{couleurs.CLR_RESET} {p['titre']}")
+                print(f"    {couleurs.CLR_DIM}•{couleurs.CLR_RESET} {p['titre']}"
+                      + (f" {couleurs.CLR_DIM}(+ {len(p['etapes'])} étape(s)){couleurs.CLR_RESET}" if p["etapes"] else ""))
             if ignorees:
                 print(f"    {couleurs.CLR_DIM}{ignorees} doublon(s) ignoré(s).{couleurs.CLR_RESET}")
         return True
@@ -151,7 +156,7 @@ def capturer(items, litteral=False, origine=None, dry_run=False, doublons=False,
     for p in a_creer:
         try:
             identifiant = ajouter_tache(p["titre"], p["description"], p["prio"], p["due"], ",".join(p["tags"]), silencieux=True,
-                                        sauvegarder=False, repeter=p["repeat"])
+                                        sauvegarder=False, repeter=p["repeat"], etapes_texte=p["etapes"])
         except SystemExit:                       # un hook before_add a refusé cette tâche : les autres continuent
             refusees += 1
             continue

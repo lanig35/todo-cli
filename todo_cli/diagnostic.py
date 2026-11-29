@@ -24,7 +24,7 @@ import sys
 import urllib.parse
 from datetime import datetime
 
-from . import config, couleurs, journal, reglages, vues
+from . import config, couleurs, etapes, journal, reglages, vues
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from .dates import _parse_date, _parser_recurrence, lire_instant
 from .echange import _DATE, _DATE_HEURE
@@ -80,6 +80,13 @@ def corrections(r, ids_connus):
             nouveau["apres"] = [x for x in valides if x in ids_connus]
             changements.append(("missing_dependency", "dépend de " + ", ".join(x[:8] for x in absentes)
                                 + " qui n'existe plus (ne bloque plus) : dépendance retirée"))
+    brutes = r.get("etapes")
+    if brutes is not None:
+        valides = etapes.normaliser(brutes)
+        if valides != brutes:
+            nouveau["etapes"] = valides
+            changements.append(("invalid_steps", "etapes : étapes illisibles retirées, textes ramenés à "
+                                f"{etapes.LONGUEUR_MAX} caractères, identifiants manquants ou en double recréés"))
     return nouveau, changements
 
 
@@ -106,6 +113,8 @@ def verifications(r, archive):
             res.append(("avertissement", "invalid_dates", f"{champ} invalide : {valeur!r}"))
     if statut == STATUT_TERMINE and not r.get("date_terminee"):
         res.append(("info", "done_without_date", "tâche terminée sans date de fin (anciennes versions)"))
+    if isinstance(r.get("etapes"), list) and len(r["etapes"]) > etapes.LIMITE:
+        res.append(("avertissement", "too_many_steps", f"{len(r['etapes'])} étapes (maximum conseillé : {etapes.LIMITE}) ; `step remove` en retire"))
     if archive and statut != STATUT_TERMINE:
         res.append(("avertissement", "archived_not_done", "tâche archivée qui n'est pas terminée"))
     return res
