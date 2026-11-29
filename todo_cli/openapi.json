@@ -437,7 +437,8 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "tasks"
+                    "tasks",
+                    "total"
                   ],
                   "properties": {
                     "tasks": {
@@ -445,6 +446,11 @@
                       "items": {
                         "$ref": "#/components/schemas/Tache"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Nombre de tâches correspondant aux filtres, avant application de `start` et `limit` (sert à paginer)."
                     }
                   }
                 }

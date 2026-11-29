@@ -2,7 +2,7 @@
 {% from '_macros.html' import csrf, tableau with context %}
 {% block contenu %}
 <div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h3 mb-0">{{ nav().courant }} <small class="text-body-secondary fs-6">{{ taches|length }} tâche{{ 's' if taches|length > 1 }}</small></h1>
+  <h1 class="h3 mb-0">{{ nav().courant }} <small class="text-body-secondary fs-6">{{ pagination.total }} tâche{{ 's' if pagination.total > 1 }}{% if pagination.pages > 1 %} · {{ pagination.premiere }}–{{ pagination.derniere }}{% endif %}</small></h1>
   <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#nouvelle" aria-expanded="false" aria-controls="nouvelle">+ Nouvelle tâche</button>
 </div>
 
@@ -68,4 +68,13 @@
 </form>
 
 <div class="card shadow-sm"><div class="card-body p-2 p-md-3">{{ tableau(taches, chemin) }}</div></div>
+{% if pagination.pages > 1 %}
+<nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Pagination">
+  {% if pagination.page > 1 %}<a class="btn btn-outline-secondary btn-sm" rel="prev" href="{{ url_for('accueil', page=pagination.page - 1, **pagination.params) }}">← Précédent</a>
+  {% else %}<span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">← Précédent</span>{% endif %}
+  <span class="text-body-secondary small">Page {{ pagination.page }} sur {{ pagination.pages }} · tâches {{ pagination.premiere }}–{{ pagination.derniere }} sur {{ pagination.total }}</span>
+  {% if pagination.page < pagination.pages %}<a class="btn btn-outline-secondary btn-sm" rel="next" href="{{ url_for('accueil', page=pagination.page + 1, **pagination.params) }}">Suivant →</a>
+  {% else %}<span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Suivant →</span>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

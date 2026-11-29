@@ -3,6 +3,21 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.31.0] - 2026-11-29
+
+### Ajouté
+
+- **Pagination de l'interface web.** La liste des tâches est découpée en pages de `[web] page_size` tâches (50 par défaut, `0` = tout sur une page) avec des liens
+  *Précédent* / *Suivant* sans JavaScript, qui conservent les filtres. L'en-tête indique le total et la plage affichée ; une page hors limites ramène à la dernière.
+- **Chargement par blocs dans la TUI**, taille réglable par `[tui] chunk` (200 par défaut, `0` = tout d'un coup). Le bloc suivant est chargé en approchant de la fin de la liste,
+  `End` charge tout le reste, l'en-tête affiche « n sur N tâches », un rechargement garde le nombre de tâches déjà chargées et un changement de filtre repart du premier bloc.
+- `todo list --format json --with-total` : émet `{"total", "start", "tasks"}` ; `total` compte les tâches après filtres et avant `--start`/`--limit`.
+- API : `GET /tasks` renvoie maintenant aussi `total` (OpenAPI mis à jour) ; `Client.taches_page()` rend `(tâches, total)`.
+
+### Modifié
+
+- Réglages `[web] page_size` et `[tui] chunk`. La liste web de plus de `page_size` tâches n'est plus affichée en une seule page.
+
 ## [3.30.0] - 2026-11-29
 
 ### Corrigé
@@ -831,6 +846,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.31.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.31.0
 [3.30.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.30.0
 [3.29.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.29.0
 [3.28.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.28.0

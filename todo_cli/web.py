@@ -203,9 +203,26 @@ def enregistrer(app, moteur, token):
             options.append(f"--sort={tri}")
         if priorite in _PRIORITES:
             options.append(f"--prio={priorite}")
-        taches = moteur.json(["list"], projet_actif(), options)
-        return render_template("index.html", taches=taches, filtres={"status": statut, "sort": tri, "prio": priorite,
-                               "q": request.args.get("q", ""), "tag": request.args.get("tag", "")})
+        from . import reglages
+        taille = reglages.obtenir("web", "page_size")
+        page = request.args.get("page", "1")
+        page = int(page) if page.isdigit() and int(page) >= 1 else 1
+        if taille:
+            for _ in range(2):                         # 2e passage : page demandée au-delà de la fin -> dernière page
+                debut = (page - 1) * taille + 1
+                r = moteur.json(["list"], projet_actif(), [*options, f"--limit={taille}", f"--start={debut}", "--with-total"])
+                if r["tasks"] or r["total"] == 0:
+                    break
+                page = (r["total"] - 1) // taille + 1
+        else:
+            r = moteur.json(["list"], projet_actif(), [*options, "--with-total"])
+        total = r["total"]
+        pages = (total - 1) // taille + 1 if taille and total else 1
+        filtres = {"status": statut, "sort": tri, "prio": priorite, "q": request.args.get("q", ""), "tag": request.args.get("tag", "")}
+        pagination = {"page": page, "pages": pages, "total": total, "premiere": (page - 1) * taille + 1 if taille else 1,
+                      "derniere": (page - 1) * taille + len(r["tasks"]) if taille else total,
+                      "params": {k: v for k, v in filtres.items() if v}}
+        return render_template("index.html", taches=r["tasks"], filtres=filtres, pagination=pagination)
 
     @app.get("/tasks/<id_>")
     def detail(id_):

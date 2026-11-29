@@ -77,6 +77,11 @@ class Client:
     def taches(self, projet=None, **filtres):
         return self._appel("GET", "/tasks", projet, {k: v for k, v in filtres.items() if v not in (None, "")})[0]["tasks"]
 
+    def taches_page(self, projet=None, **filtres):
+        """(tâches de la tranche demandée, total des tâches correspondant aux filtres)."""
+        d = self._appel("GET", "/tasks", projet, {k: v for k, v in filtres.items() if v not in (None, "")})[0]
+        return d["tasks"], d.get("total", len(d["tasks"]))
+
     def tache(self, id_, projet=None):
         """(tâche, etag)."""
         donnees, h = self._appel("GET", f"/tasks/{id_}", projet)

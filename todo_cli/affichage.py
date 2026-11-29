@@ -241,7 +241,8 @@ def selectionner(taches, statut_filtre=None, recherche_filtre=None, champs=CHAMP
 
 def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text",
                   retard=False, aujourdhui=False, retards_en_premier=True,
-                  limite=None, debut=None, pager=True, avant=None, apres=None, champs=CHAMPS_RECHERCHE, filtres=None, colonnes=None):
+                  limite=None, debut=None, pager=True, avant=None, apres=None, champs=CHAMPS_RECHERCHE, filtres=None, colonnes=None,
+                  avec_total=False):
     """Extrait, filtre, trie et met en forme l'ensemble des enregistrements actifs.
 
     retard / aujourdhui ne retiennent que les tâches À FAIRE dont l'échéance est
@@ -254,13 +255,20 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
 
     limite / debut : n'affichent qu'une tranche de la liste triée (debut commence à 1,
     comme la numérotation affichée). pager : autorise l'usage d'un pager en mode table.
+
+    avec_total (format json) : émet `{"total": N, "start": D, "tasks": [...]}` au lieu du tableau nu ;
+    `total` est le nombre de tâches APRÈS filtres et AVANT découpage (pour paginer).
     """
     maintenant = datetime.now().date()
+
+    def _json_vide(total=0):
+        print(json.dumps({"total": total, "start": debut or 1, "tasks": []}) if avec_total else "[]")
+
     toutes = dependances.annoter(_lire_taches())
 
     if not toutes:
         if fmt == "json":
-            print("[]")
+            _json_vide()
         elif fmt != "plain":
             print(f" 📋 {couleurs.CLR_DIM}La liste est vide !{couleurs.CLR_RESET}")
         return
@@ -270,7 +278,7 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
 
     if not liste_taches:
         if fmt == "json":
-            print("[]")
+            _json_vide()
         elif fmt != "plain":
             print(f" {couleurs.CLR_DIM}Aucune tâche ne correspond à vos critères.{couleurs.CLR_RESET}")
         return
@@ -316,14 +324,17 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
 
     if not page:
         if fmt == "json":
-            print("[]")
+            _json_vide(total)
         elif fmt != "plain":
             print(f" {couleurs.CLR_DIM}Aucune tâche à partir de la position {indice_debut + 1} : la liste n'en compte que {total}.{couleurs.CLR_RESET}")
         return
 
     # --- MODE SORTIE FLUX JSON (COMPATIBLE JQ) : tranche seule, sans numérotation ni pied de page ---
     if fmt == "json":
-        print(json.dumps([etapes.avec_progression(t) for t in page], indent=2, ensure_ascii=False))
+        taches_json = [etapes.avec_progression(t) for t in page]
+        if avec_total:
+            taches_json = {"total": total, "start": indice_debut + 1, "tasks": taches_json}
+        print(json.dumps(taches_json, indent=2, ensure_ascii=False))
         return
 
     # --- plain (une ligne par tâche, pour les pipes) et table (tableau aligné, sans couleur) ---
