@@ -29,7 +29,7 @@ from .echange import exporter, importer
 from .formats import FORMATS, colonnes_tache, resoudre as resoudre_format
 from .notes import commande_note
 from . import boite
-from . import ecriture_json, hooks, pieces_jointes, vues, webhook
+from . import ecriture_json, etapes, hooks, pieces_jointes, vues, webhook
 from .taches import ajouter_tache, annuler_demarrage, demarrer_taches, marquer_terminee, modifier_tache, reporter_taches, rouvrir_tache, supprimer_tache
 
 
@@ -399,6 +399,8 @@ def _args_add(p):
     p.add_argument('--repeat', type=str, default=None,
                             help="Tâche récurrente : daily, weekly, monthly, yearly ou 3d/2w/1m/1y (échéance = aujourd'hui si --due absent)")
 
+    p.add_argument('--step', dest='etapes', action='append', default=[], metavar='TEXTE',
+                   help=f"Ajoute une étape à la checklist de la tâche (répétable ; {etapes.LIMITE} au plus, {etapes.LONGUEUR_MAX} caractères chacune)")
     p.add_argument('--format', choices=FORMATS, default=None,
                    help="json : écrit sur stdout un objet JSON (la tâche créée) à la place du message ; les autres valeurs sont ignorées")
     p.add_argument('--literal', action='store_true',
@@ -739,6 +741,48 @@ def _args_projet_supprimer(p):
     p.add_argument('-y', '--yes', action='store_true', help="Ne pas demander de confirmation")
 
 
+# --- Groupe ``step`` : checklist d'une tâche ----------------------------------------------------------------------
+def _args_step_id(p):
+    p.add_argument('id', type=str, help="UUID cible (préfixe unique accepté)")
+
+
+def _args_step_format(p):
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : compatible jq)")
+
+
+def _args_step_ajouter(p):
+    _args_step_id(p)
+    p.add_argument('texte', nargs='*', help=f"Texte de l'étape ({etapes.LONGUEUR_MAX} caractères au plus)")
+    p.add_argument('--from-file', dest='fichier', type=str, default=None, metavar='FICHIER',
+                   help="Une étape par ligne (- : entrée standard) ; `- ` retire la puce, `- [x] ` coche l'étape")
+    _args_step_format(p)
+
+
+def _args_step_lister(p):
+    _args_step_id(p)
+    _args_step_format(p)
+
+
+def _args_step_numeros(p):
+    _args_step_id(p)
+    p.add_argument('numeros', type=int, nargs='+', metavar='N', help="Numéro(s) des étapes (voir `todo step list ID`)")
+    _args_step_format(p)
+
+
+def _args_step_modifier(p):
+    _args_step_id(p)
+    p.add_argument('numero', type=int, metavar='N', help="Numéro de l'étape (voir `todo step list ID`)")
+    p.add_argument('texte', nargs='+', help="Nouveau texte (l'état fait / pas fait est conservé)")
+    _args_step_format(p)
+
+
+def _args_step_deplacer(p):
+    _args_step_id(p)
+    p.add_argument('numero', type=int, metavar='N', help="Numéro de l'étape à déplacer")
+    p.add_argument('--to', dest='vers', type=int, required=True, metavar='M', help="Nouvelle position (1 = en tête)")
+    _args_step_format(p)
+
+
 # --- Groupes ``note``, ``archive`` et ``reminder`` : une feuille par action -------------------------------------
 def _args_note_ajouter(p):
     p.add_argument('id', type=str, help="UUID cible (préfixe unique accepté)")
@@ -926,6 +970,15 @@ _GROUPES = [
         ('list', 'note', _args_note_lister, "Lister les notes d'une tâche", dict(texte=[], edit=None, delete=None)),
         ('edit', 'note', _args_note_modifier, "Remplacer le texte d'une note", dict(delete=None, format=None)),
         ('delete', 'note', _args_note_supprimer, 'Supprimer une note', dict(texte=[], edit=None, format=None)),
+    ]),
+    ('step', "Étapes (checklist) des tâches", [
+        ('add', 'step_add', _args_step_ajouter, 'Ajouter une étape à une tâche (ou une par ligne avec --from-file)', {}),
+        ('list', 'step_list', _args_step_lister, "Lister les étapes d'une tâche", {}),
+        ('done', 'step_done', _args_step_numeros, 'Cocher une ou plusieurs étapes', {}),
+        ('undone', 'step_undone', _args_step_numeros, 'Décocher une ou plusieurs étapes', {}),
+        ('edit', 'step_edit', _args_step_modifier, "Remplacer le texte d'une étape", {}),
+        ('move', 'step_move', _args_step_deplacer, 'Changer la position d\'une étape', {}),
+        ('remove', 'step_remove', _args_step_numeros, 'Supprimer une ou plusieurs étapes', {}),
     ]),
     ('inbox', "Capture rapide : tâches à trier (tag inbox)", [
         ('add', 'inbox_add', _args_inbox_ajouter, 'Capturer une tâche (ou une par ligne depuis l\'entrée standard)', {}),
@@ -1132,7 +1185,7 @@ def _mode_verrou(args):
     if c in ('project_rename', 'project_delete'):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
-             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
+             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
         return verrou.PARTAGE
     if c in ('inbox_add', 'inbox_file', 'inbox_mail', 'inbox_fetch') and args.dry_run:
         return verrou.PARTAGE
@@ -1327,7 +1380,7 @@ def main():
             else:
                 analyse = None
         prio = prio or reglages.obtenir('add', 'priority')   # option > titre > variable > fichier > défaut
-        ajouter_tache(titre, args.desc, prio, due, tags, repeter=repeter, apres=args.after)
+        ajouter_tache(titre, args.desc, prio, due, tags, repeter=repeter, apres=args.after, etapes_texte=args.etapes)
         if analyse:
             compris = []
             if analyse["due"]:
@@ -1402,6 +1455,18 @@ def main():
         succes = pieces_jointes.ouvrir(args.id, args.numero, args.format)
     elif args.commande == 'attachment_save':
         succes = pieces_jointes.extraire(args.id, args.numero, args.vers, args.force, args.format)
+    elif args.commande == 'step_add':
+        succes = etapes.commande_ajouter(args.id, args.texte, args.fichier, args.format)
+    elif args.commande == 'step_list':
+        succes = etapes.commande_lister(args.id, args.format)
+    elif args.commande in ('step_done', 'step_undone'):
+        succes = etapes.commande_cocher(args.id, args.numeros, args.commande == 'step_done', args.format)
+    elif args.commande == 'step_edit':
+        succes = etapes.commande_modifier(args.id, args.numero, args.texte, args.format)
+    elif args.commande == 'step_move':
+        succes = etapes.commande_deplacer(args.id, args.numero, args.vers, args.format)
+    elif args.commande == 'step_remove':
+        succes = etapes.commande_supprimer(args.id, args.numeros, args.format)
     elif args.commande == 'attachment_remove':
         succes = pieces_jointes.detacher(args.id, args.numero, args.format)
     elif args.commande == 'attachment_gc':

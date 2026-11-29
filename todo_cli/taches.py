@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import couleurs, dependances, hooks, journal
+from . import couleurs, dependances, etapes, hooks, journal
 from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, _libelle_recurrence, _parse_date, _parser_recurrence, _prochaine_echeance, _resoudre_date, _sans_accents
 from . import notes as carnet
 from . import pieces_jointes
@@ -20,7 +20,7 @@ def _parser_tags(tags_str):
     return [t.strip().lower() for t in tags_str.split(",") if t.strip()] if tags_str else []
 
 def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silencieux=False, sauvegarder=True, repeter=None, apres=None,
-                  hook_avant=True):
+                  hook_avant=True, etapes_texte=None):
     """Insère une tâche sérialisée en JSON dans la base clé-valeur intégrée."""
     if not titre or not titre.strip():
         journal.echec("empty_title")
@@ -58,6 +58,18 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
     # Parsing et normalisation des tags optionnels
     tags = _parser_tags(tags_str)
 
+    # Étapes de la checklist (`--step`) : validées avant toute écriture
+    liste_etapes = []
+    if etapes_texte:
+        try:
+            tache_vide = {"titre": titre.strip(), "etapes": []}
+            etapes.ajouter_a(tache_vide, etapes.textes_valides(etapes_texte))
+            liste_etapes = tache_vide["etapes"]
+        except etapes.ErreurEtape as e:
+            journal.echec(e.code, **e.champs)
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} {e.message}")
+            sys.exit(1)
+
     with dbm.open(config.DB_NAME, 'c') as db:
         dependances_ids = []
         if apres:
@@ -76,6 +88,8 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
             "recurrence": recurrence,
             "apres": dependances_ids,
         }
+        if liste_etapes:
+            donnees_tache["etapes"] = liste_etapes
         if hook_avant and not hooks.avant("add", id_tache, {**donnees_tache, "id": id_tache}):
             sys.exit(1)
         # Conversion du dictionnaire en chaîne JSON exploitable par DBM
@@ -89,6 +103,8 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
             print(f"    {couleurs.CLR_DIM}↻ Répétition {_libelle_recurrence(recurrence)}{suite}{couleurs.CLR_RESET}")
         if dependances_ids:
             print(f"    {couleurs.CLR_DIM}🔒 Après : {', '.join(d[:8] for d in dependances_ids)}{couleurs.CLR_RESET}")
+        if liste_etapes:
+            print(f"    {couleurs.CLR_DIM}☐ {len(liste_etapes)} étape(s) à cocher : todo step list {id_tache[:8]}{couleurs.CLR_RESET}")
     if sauvegarder:
         sauvegarder_base()
     return id_tache

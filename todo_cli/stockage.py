@@ -6,7 +6,7 @@ import os
 import sys
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
-from . import couleurs, journal
+from . import couleurs, etapes, journal
 from .dates import _parser_recurrence, lire_instant
 
 
@@ -101,6 +101,7 @@ def _normaliser_tache(brut):
     t['apres'] = list(dict.fromkeys(x for x in apres if isinstance(x, str) and x)) if isinstance(apres, list) else []
     t['notes'] = _normaliser_notes(t.get('notes'))  # journal daté de la tâche (absent des anciennes tâches)
     t['pieces_jointes'] = _normaliser_pieces(t.get('pieces_jointes'))  # fichiers joints (absents des anciennes tâches)
+    t['etapes'] = etapes.normaliser(t.get('etapes'))  # checklist (absente des anciennes tâches ; voir etapes.py)
     return t
 
 def _charger_taches(db):
