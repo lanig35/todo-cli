@@ -28,6 +28,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - `remind` : rappel des tâches en retard (terminal, `cron`, invite du shell)
 - `next` : la prochaine tâche à traiter ; `undo` : annuler la dernière modification
 - Notes datées sur les tâches (`note`, ou `-m` sur `done`, `undone`, `postpone`, `edit`, `remove`)
+- Étapes à cocher sur une tâche (`step`, ou `--step` à la création) : une checklist de 20 étapes au plus, numérotées, annulable avec `undo`
 - Vues enregistrées : une commande de lecture et ses filtres mémorisés sous un nom, par projet (`view save`, `view run`)
 - Hooks : une commande de votre choix lancée après chaque modification (`[hooks] on_done`, `on_change`…), ou un webhook HTTP intégré (`webhook_url`)
 - Interface texte `todo tui` (curses), cliente de l'API : utilisable en SSH
@@ -86,6 +87,7 @@ plus courantes ont un **raccourci** de premier niveau.
 |---|---|
 | `task` | `add`, `list`, `show`, `edit`, `done`, `start`, `unstart`, `undone`, `remove`, `move`, `postpone`, `next` |
 | `note` | `add`, `list`, `edit`, `delete` |
+| `step` | `add`, `list`, `done`, `undone`, `edit`, `move`, `remove` |
 | `inbox` | `add`, `file`, `mail`, `fetch`, `triage`, `list`, `clear` |
 | `attachment` | `add`, `list`, `check`, `open`, `save`, `remove`, `gc` |
 | `archive` | `add`, `list`, `purge`, `restore` |
@@ -130,6 +132,7 @@ sortie, les réglages et le vocabulaire du journal sont inchangés. `TODO_NO_DEP
 todo add "Préparer la réunion"
 todo add "Rapport mensuel" --prio high --due vendredi --tags pro,rapport --desc "Chiffres de octobre"
 todo add "Sauvegarde serveur" --repeat weekly --due lundi
+todo add "Courses" --step "Lait" --step "Pain"               # avec une checklist (voir « Étapes »)
 ```
 
 #### Saisie rapide
@@ -463,6 +466,35 @@ todo task remove a1b2c3 -m "doublon de a9f8e7"
   (`journalctl -t todo`), avec le titre, seul souvenir de la suppression.
 - Journal : l'ajout d'une note est tracé sans son texte (seulement sa longueur `note_len`), sauf si
   `[log] titles = true`.
+
+### Étapes (checklist)
+
+Une tâche peut avoir des **étapes à cocher** (« courses », « avant de publier »…). Elles vivent dans la tâche, comme les notes : elles suivent
+les sauvegardes et `undo`, et une tâche qui n'en a pas n'est pas modifiée.
+
+```bash
+todo add "Courses" --step "Lait" --step "Pain"             # à la création (répétable)
+todo step add a1b2c3 "Appeler Paul"                        # ajoute à la fin (200 caractères au plus)
+todo step add a1b2c3 --from-file liste.txt                 # une étape par ligne (- : entrée standard)
+todo step list a1b2c3                                      # ☐ / ☑ et la progression (1/3)
+todo step done a1b2c3 1 3                                  # coche les étapes 1 et 3
+todo step undone a1b2c3 3                                  # décoche
+todo step edit a1b2c3 2 "Appeler Paul demain"              # change le texte (l'état est conservé)
+todo step move a1b2c3 3 --to 1                             # passe l'étape 3 en tête
+todo step remove a1b2c3 2                                  # supprime l'étape 2 (les suivantes sont renumérotées)
+todo step list a1b2c3 --format json | jq '.progression'    # {"faits": 1, "total": 3}
+```
+
+- **20 étapes au plus par tâche**, 200 caractères chacune ; un seul niveau (pas d'étapes dans les étapes). Un lot qui dépasserait la limite
+  n'ajoute rien.
+- Une étape se désigne par son **numéro** (1 = la première) dans `step list`. Chaque étape a aussi un identifiant interne stable
+  (`s1`, `s2`…), qui ne change pas quand on réordonne : c'est celui que montre `--format json` (`"etapes": [...]`, avec `numero`, `id`, `texte`,
+  `fait`, `date_fait`), et que l'API utilisera.
+- Avec `--from-file`, une puce `- ` ou `* ` est retirée, et `- [x] texte` crée une étape déjà cochée ; les lignes vides sont ignorées.
+- Chaque modification crée une sauvegarde (`undo` l'annule) ; cocher ce qui l'est déjà ne change rien. Elle est tracée au journal
+  (`step_add`, `step_done`, `step_undone`, `step_edit`, `step_move`, `step_remove`, sans le texte de l'étape) et déclenche le hook `on_change`.
+- À venir : la progression `[2/5]` dans `list`, `show` et `agenda` et les filtres (3.24.0) ; le comportement à la fin de la tâche, la récurrence
+  et l'archive (3.25.0) ; l'API, le web et la TUI ensuite.
 
 ### Pièces jointes
 

@@ -3,6 +3,21 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.23.0] - 2026-11-29
+
+### Ajouté
+
+- **Étapes (checklist) sur les tâches** — première partie. Une tâche peut avoir des étapes à cocher, rangées dans la tâche comme les notes
+  (champ `etapes` : `id`, `texte`, `fait`, `date_fait`) ; les tâches existantes n'ont rien à migrer. Nouveau groupe `step` : `add` (un texte,
+  ou `--from-file` : une étape par ligne, `-` pour l'entrée standard, puces `- ` retirées, `- [x] ` crée une étape cochée), `list`, `done`,
+  `undone` (un ou plusieurs numéros), `edit`, `move N --to M` et `remove`. `todo add --step TEXTE` (répétable) crée la tâche avec ses étapes,
+  validées avant toute écriture.
+- Limites : 20 étapes par tâche, 200 caractères par étape ; un lot qui dépasserait la limite n'ajoute rien. Une étape se désigne par son
+  numéro ; son `id` interne (`s1`, `s2`…) reste stable. Chaque modification crée une sauvegarde (`undo`), est tracée au journal
+  (`step_add`…, sans le texte) et déclenche `on_change` ; `--format json` donne `etapes` et `progression` (`{"faits", "total"}`).
+- Pas encore : l'affichage dans `list` / `show` / `agenda`, les filtres, la récurrence, l'archive, l'export, l'API, le web et la TUI
+  (versions suivantes).
+
 ## [3.22.0] - 2026-11-28
 
 ### Ajouté
