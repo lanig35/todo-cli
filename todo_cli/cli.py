@@ -117,6 +117,8 @@ def _args_filtres_notes(p):
     g = p.add_mutually_exclusive_group()
     g.add_argument('--has-files', action='store_true', help="Seulement les tâches qui ont au moins une pièce jointe")
     g.add_argument('--no-files', action='store_true', help="Seulement les tâches sans pièce jointe")
+    p.add_argument('--steps', choices=['open', 'done', 'none'], default=None,
+                   help="Selon la checklist : open (étapes restant à cocher), done (toutes cochées), none (aucune étape)")
     g = p.add_mutually_exclusive_group()
     g.add_argument('--started', action='store_true', help="Seulement les tâches démarrées (`task start` ; avec --status todo : les tâches en cours)")
     g.add_argument('--not-started', action='store_true', help="Seulement les tâches jamais démarrées")
@@ -183,6 +185,8 @@ def _filtres_communs(args, archive=False, sans_prio=False):
         f['fichiers'] = bool(args.has_files)
     if args.started or args.not_started:
         f['demarree'] = bool(args.started)
+    if args.steps:
+        f['etapes'] = args.steps
     f['fini_apres'] = _date_passee(args.done_after, '--done-after')
     f['fini_avant'] = _date_passee(args.done_before, '--done-before')
     _plage_vide(f['fini_apres'], f['fini_avant'], '--done-after', '--done-before')
@@ -216,12 +220,12 @@ def _args_archive_filtres(p):
 
 
 def _filtres_archive_actifs(args):
-    return any([*(getattr(args, a) for a in _ATTRS_SELECTION), args.has_notes, args.no_notes, args.has_files, args.no_files, args.started, args.not_started, args.done_after, args.done_before,
+    return any([*(getattr(args, a) for a in _ATTRS_SELECTION), args.has_notes, args.no_notes, args.has_files, args.no_files, args.steps, args.started, args.not_started, args.done_after, args.done_before,
                 args.archived_after, args.archived_before, args.sort, args.limit, args.start, args.columns])
 
 
 _ATTRS_LOT = ('status', 'search', 'search_in', 'overdue', 'today', 'due_before', 'due_after', 'no_due', 'blocked', 'ready',
-              'has_notes', 'no_notes', 'has_files', 'no_files', 'started', 'not_started', 'done_after', 'done_before', *_ATTRS_SELECTION)
+              'has_notes', 'no_notes', 'has_files', 'no_files', 'steps', 'started', 'not_started', 'done_after', 'done_before', *_ATTRS_SELECTION)
 
 
 def _args_lot(p, statut=False, prio=True):
@@ -946,7 +950,7 @@ def _args_vue_renommer(p):
 _RAPPEL_DEFAUTS = dict(limit=None, soon=None, once_a_day=False, write_status=False, disable=False, enable=False, status=False)
 _ARCHIVE_DEFAUTS = dict(ids=[], anciennete=None, tags_archive=None, purge=False, lister=False, search=None, search_in=None, yes=False, pager=None, format=None,
                      tag=None, any_tag=None, no_tag=False, not_tag=None, prio=None, not_prio=None, recurring=False,
-                     no_recurring=False, created_after=None, created_before=None, filtre_id=None, has_notes=False, no_notes=False, has_files=False, no_files=False, started=False, not_started=False, done_after=None, done_before=None,
+                     no_recurring=False, created_after=None, created_before=None, filtre_id=None, has_notes=False, no_notes=False, has_files=False, no_files=False, steps=None, started=False, not_started=False, done_after=None, done_before=None,
                      archived_after=None, archived_before=None, sort=None, limit=None, start=None, columns=None)
 
 # (groupe, aide, [(verbe, canon, constructeur, aide, valeurs par défaut)])

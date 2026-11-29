@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta
 from .config import STATUT_A_FAIRE
 from .dates import _decaler, _parse_date, _resoudre_date, _sans_accents
+from .etapes import etat as etat_etapes
 
 MSG_FORMATS_DATE_PASSEE = ("AAAA-MM-JJ, aujourd'hui, hier, ou une durée écoulée : 3d / 2w / 1m / 1y "
                            "(il y a 3 jours, 2 semaines, 1 mois, 1 an)")
@@ -71,7 +72,7 @@ def _jour(valeur):
 
 def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None, archive_apres=None, archive_avant=None,
            anciennete=None, tags=None, un_tag=None, sans_tag=False, pas_tags=None, prios=None, pas_prios=None,
-           recurrente=None, cree_apres=None, cree_avant=None, ids=None, bloquee=None, fichiers=None, demarree=None):
+           recurrente=None, cree_apres=None, cree_avant=None, ids=None, bloquee=None, fichiers=None, demarree=None, etapes=None):
     """Vrai si la tâche satisfait tous les filtres donnés (les filtres absents ne retiennent rien).
 
     sans_echeance : seulement les tâches sans échéance ; notes : True = au moins une note,
@@ -82,7 +83,8 @@ def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None,
     tags ; prios / pas_prios : priorité dans / hors de ces valeurs ; recurrente : True/False ; cree_* : bornes
     incluses sur la date de création ; ids : début de l'identifiant (l'un d'eux suffit) ; bloquee : True =
     à faire et en attente d'une dépendance, False = à faire et prête (voir dependances.annoter) ; fichiers : True = au moins
-    une pièce jointe, False = aucune ; demarree : True = démarrée (champ `demarree` renseigné), False = jamais démarrée.
+    une pièce jointe, False = aucune ; demarree : True = démarrée (champ `demarree` renseigné), False = jamais démarrée ;
+    etapes : `none` (aucune étape), `open` (au moins une étape à cocher), `done` (des étapes, toutes cochées).
     """
     if tags and not all(x in t['tags'] for x in tags):
         return False
@@ -113,6 +115,8 @@ def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None,
     if fichiers is not None and bool(t.get('pieces_jointes')) != fichiers:
         return False
     if demarree is not None and bool(t.get('demarree')) != demarree:
+        return False
+    if etapes is not None and etat_etapes(t) != etapes:
         return False
     for champ, apres, avant in (("date_terminee", fini_apres, fini_avant), ("date_archivage", archive_apres, archive_avant)):
         if apres is None and avant is None:
