@@ -34,6 +34,13 @@ Le constructeur est `Client(url, jeton, delai=15, session=None)` (`delai` : dél
 | `modifier(id_, champs, projet=None, etag=None)` | `(tâche, etag)` | champs de `ajouter`, plus `ajouter_tags`, `retirer_tags` et `note` |
 | `supprimer(id_, projet=None, etag=None)` | `None` | supprime la tâche |
 | `action(id_, action, corps=None, projet=None, etag=None)` | `(tâche, etag)` | `done`, `undone`, `start`, `unstart`, `postpone`, `move` ; `corps` : `{"to": "+3d"}` (postpone, move : projet cible), `{"at": "09:00"}` (start), `{"note": "…"}` (done, start, postpone) |
+| `ajouter_etapes(id_, etapes, projet=None, etag=None)` | `(tâche, etag)` | une étape (`str`) ou plusieurs (liste) à la fin de la checklist ; 20 étapes au plus par tâche |
+| `cocher_etape(id_, etape, …)` · `decocher_etape(id_, etape, …)` | `(tâche, etag)` | `etape` : numéro (1 = la première) ou identifiant stable (`"s3"`) |
+| `modifier_etape(id_, etape, texte, …)` · `deplacer_etape(id_, etape, vers, …)` · `supprimer_etape(id_, etape, …)` | `(tâche, etag)` | texte, position (1 = en tête), suppression (les suivantes sont renumérotées) |
+
+Les étapes sont aussi lisibles dans chaque tâche rendue : `tache["etapes"]` (`id`, `texte`, `fait`, `date_fait`) et
+`tache["progression"]` (`{"faits": 2, "total": 5}`) ; `ajouter` accepte `etapes` (liste de textes), `taches(steps="open")` filtre
+(`open`, `done`, `none`) et `action(id_, "done", {"force": True})` termine malgré des étapes à cocher.
 
 **Modifications concurrentes.** Chaque lecture ou écriture d'une tâche rend son ETag. Passé en `etag=`, il est envoyé en
 `If-Match` : si la tâche a changé entre-temps, le serveur refuse au lieu d'écraser. Sans `etag`, l'écriture est inconditionnelle.
@@ -55,7 +62,7 @@ Exemples complets, sur un vrai serveur, dans [`examples/api/`](../examples/api/)
 
 | Fichier | Contenu |
 |---|---|
-| `client_python.py` | visite du client : ajout, ETag, conflit 412, actions, filtres, boîte de capture, ménage final |
+| `client_python.py` | visite du client : ajout, ETag, conflit 412, actions, filtres, boîte de capture, checklist, ménage final |
 | `inbox_capturer.py` | capture dans la boîte depuis un script, **sans dépendance** (`urllib`) : texte en argument ou sur l'entrée standard |
 | `inbox-curl.sh` | l'API `/inbox` à la main avec `curl` : capture simple et multiple, doublons, lecture, « trié » |
 

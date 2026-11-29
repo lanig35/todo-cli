@@ -58,4 +58,5 @@ def test_client_python_visite(hote):
     r = lancer(hote, sys.executable, str(DOSSIER / "client_python.py"))
     assert r.returncode == 0, r.stderr
     assert "refusé comme prévu : HTTP 412 precondition_failed (conflit : True)" in r.stdout
+    assert "progression : {'faits': 1, 'total': 4}" in r.stdout
     assert hote.todo("list", "--format", "json").json() == []           # le ménage final ne laisse rien

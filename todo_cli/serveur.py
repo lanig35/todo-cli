@@ -30,7 +30,7 @@ _PROGRAMME = "from todo_cli.cli import executer; executer()"
 
 # Paramètres de filtre de GET /tasks (et de /next, /agenda pour ceux qui y existent) -> option du CLI
 _FILTRES_VALEUR = ("status", "search", "search_in", "tag", "any_tag", "not_tag", "prio", "not_prio", "created_after",
-                   "created_before", "done_after", "done_before", "due_before", "due_after", "sort", "limit", "start")
+                   "created_before", "done_after", "done_before", "due_before", "due_after", "sort", "limit", "start", "steps")
 _FILTRES_BOOLEENS = ("no_tag", "overdue", "today", "no_due", "blocked", "ready", "started", "not_started", "recurring",
                      "no_recurring", "has_notes", "no_notes", "has_files", "no_files", "all_projects")
 _ENTIERS = ("limit", "start", "days", "n")
@@ -45,10 +45,12 @@ _ACTIONS = ("done", "undone", "start", "unstart", "postpone", "move")
 _STATUT_ERREUR = {"unknown_id": 404, "unknown_project": 404, "invalid_target_project": 404, "ambiguous_id": 409, "duplicate_id": 409,
                   "db_locked": 503, "dependency_cycle": 409, "hook_refused": 409, "hook_timeout": 409,
                   "hook_unavailable": 409, "hook_invalid": 409, "hook_error": 409, "not_done": 409,
-                  "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409}
+                  "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409, "invalid_step_number": 404,
+                  "open_steps": 409, "confirmation_required": 409}
 _STATUT_422 = ("invalid_date", "invalid_priority", "invalid_repeat", "invalid_duration", "empty_title", "empty_note",
                "note_too_long", "recurrence_needs_due", "date_out_of_range", "invalid_combination",
-               "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input")
+               "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input", "empty_step", "step_too_long",
+               "too_many_steps", "invalid_step_position")
 
 
 _SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/"
@@ -186,7 +188,7 @@ def _texte(valeur, nom):
 
 def options_ajout(corps):
     """(titre, options) de `add` d'après le corps JSON."""
-    inconnus = set(corps) - {"titre", "description", "priorite", "date_echeance", "recurrence", "tags", "apres", "saisie_rapide"}
+    inconnus = set(corps) - {"titre", "description", "priorite", "date_echeance", "recurrence", "tags", "apres", "saisie_rapide", "etapes"}
     if inconnus:
         raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
     titre = corps.get("titre")
@@ -199,7 +201,17 @@ def options_ajout(corps):
     for champ, option in (("tags", "tags"), ("apres", "after")):
         if corps.get(champ):
             options.append(f"--{option}={_liste(corps[champ], champ)}")
+    options += [f"--step={texte}" for texte in _etapes(corps.get("etapes", []), "etapes")]
     return titre, options
+
+
+def _etapes(valeur, nom):
+    """Liste de textes d'étapes (une ligne chacun) d'après le corps JSON."""
+    if not isinstance(valeur, list) or not all(isinstance(v, str) for v in valeur):
+        raise ErreurApi(400, "invalid_body", f"« {nom} » doit être une liste de chaînes")
+    if any("\n" in v or "\r" in v for v in valeur):
+        raise ErreurApi(422, "invalid_combination", f"« {nom} » : une étape tient sur une seule ligne")
+    return valeur
 
 
 def options_capture(corps):
@@ -516,17 +528,101 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
             resultat = moteur.ecrire(["task", "remove"], projet, ["-y"], [id_])
         return resultat_ecriture(resultat)
 
+    def numero_etape(id_, segment, projet):
+        """Numéro (1, 2…) de l'étape désignée par son numéro ou son identifiant stable (`s3`) : à appeler sous le verrou d'écriture."""
+        if segment.isdigit():
+            return segment
+        if not re.match(r"^s\d+$", segment):
+            raise ErreurApi(404, "invalid_step_number", f"étape inconnue : {segment}")
+        etapes = moteur.json(["show"], projet, positionnels=[id_]).get("etapes") or []
+        for position, e in enumerate(etapes, 1):
+            if e.get("id") == segment:
+                return str(position)
+        raise ErreurApi(404, "invalid_step_number", f"étape inconnue : {segment}")
+
+    @app.post(PREFIXE + "/tasks/<id_>/steps")
+    def ajouter_etapes(id_):
+        id_ = identifiant(id_)
+        corps = corps_json()
+        inconnus = set(corps) - {"texte", "etapes"}
+        if inconnus:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
+        if ("texte" in corps) == ("etapes" in corps):
+            raise ErreurApi(422, "invalid_combination", "« texte » (une étape) ou « etapes » (une liste), pas les deux ni aucun")
+        projet = projet_demande()
+        if "texte" in corps:
+            texte = _etapes([corps["texte"]], "texte")[0]
+            mots, options, positionnels, entree = ["step", "add"], [], [id_, texte], None
+        else:
+            lignes = _etapes(corps["etapes"], "etapes")
+            if not lignes:
+                raise ErreurApi(422, "empty_step", "« etapes » est vide")
+            mots, options, positionnels, entree = ["step", "add"], ["--from-file=-"], [id_], "\n".join(lignes) + "\n"
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(mots, projet, options, positionnels, entree=entree)
+        return resultat_ecriture(resultat, 201, Location=f"{PREFIXE}/tasks/{id_}")
+
+    @app.post(PREFIXE + "/tasks/<id_>/steps/<etape>/<geste>")
+    def agir_sur_etape(id_, etape, geste):
+        if geste not in ("done", "undone", "move"):
+            raise ErreurApi(404, "not_found", f"action inconnue : {geste}")
+        id_ = identifiant(id_)
+        corps = corps_json(obligatoire=geste == "move")
+        if set(corps) - ({"to"} if geste == "move" else set()):
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(set(corps) - ({'to'} if geste == 'move' else set())))}")
+        projet = projet_demande()
+        with moteur.ecriture:
+            numero = numero_etape(id_, etape, projet)
+            options = []
+            if geste == "move":
+                if not isinstance(corps.get("to"), int) or isinstance(corps.get("to"), bool):
+                    raise ErreurApi(422, "invalid_step_position", "« to » (position, 1 = en tête) est obligatoire")
+                options.append(f"--to={corps['to']}")
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["step", geste], projet, options, [id_, numero])
+        return resultat_ecriture(resultat)
+
+    @app.patch(PREFIXE + "/tasks/<id_>/steps/<etape>")
+    def modifier_etape(id_, etape):
+        id_ = identifiant(id_)
+        corps = corps_json()
+        if set(corps) - {"texte"} or "texte" not in corps:
+            raise ErreurApi(400, "invalid_body", "seul « texte » est modifiable (et obligatoire)")
+        texte = _etapes([corps["texte"]], "texte")[0]
+        projet = projet_demande()
+        with moteur.ecriture:
+            numero = numero_etape(id_, etape, projet)
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["step", "edit"], projet, [], [id_, numero, texte])
+        return resultat_ecriture(resultat)
+
+    @app.delete(PREFIXE + "/tasks/<id_>/steps/<etape>")
+    def supprimer_etape(id_, etape):
+        id_ = identifiant(id_)
+        projet = projet_demande()
+        with moteur.ecriture:
+            numero = numero_etape(id_, etape, projet)
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["step", "remove"], projet, [], [id_, numero])
+        return resultat_ecriture(resultat)
+
     @app.post(PREFIXE + "/tasks/<id_>/<action>")
     def agir(id_, action):
         if action not in _ACTIONS:
             raise ErreurApi(404, "not_found", f"action inconnue : {action}")
         id_ = identifiant(id_)
         corps = corps_json(obligatoire=False)
-        autorises = {"note"} | {"done": set(), "undone": set(), "start": {"at"}, "unstart": set(),
+        autorises = {"note"} | {"done": {"force"}, "undone": set(), "start": {"at"}, "unstart": set(),
                                 "postpone": {"to"}, "move": {"to"}}[action]
         if set(corps) - autorises:
             raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(set(corps) - autorises))}")
         options = ["-y"]
+        if "force" in corps:
+            if not isinstance(corps["force"], bool):
+                raise ErreurApi(400, "invalid_body", "« force » doit être un booléen")
+            if corps["force"]:
+                options.append("--force")
         if action == "move":
             options.append(f"--to={_texte(corps.get('to', ''), 'to')}")
             if not corps.get("to"):

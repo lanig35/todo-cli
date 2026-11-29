@@ -276,25 +276,22 @@ def _modifier(id_recherche, appliquer, fmt):
         from .sauvegardes import sauvegarder_base        # import tardif : sauvegardes dépend de stockage, qui dépend de ce module
         journal.noter(ids=[cle], titres=[t['titre']], modifie=True, **resultat.get("journal", {}))
         sauvegarder_base()
+    else:
+        journal.noter(ids=[cle], titres=[t['titre']])           # rien à écrire, mais la tâche reste visée (enveloppe JSON, API)
+    from . import ecriture_json                              # import tardif : ecriture_json dépend de ce module
+    en_json = ecriture_json._etat["actif"]                    # `--format json` : stdout est réservé à l'enveloppe d'écriture (voir ecriture_json)
     terminee = None
     if resultat.get("terminer"):                              # `[steps] auto_done` : la dernière étape cochée termine la tâche
-        import contextlib
-        import io
         from .taches import marquer_terminee
         identifiant = cle.decode('utf-8', errors='replace')
-        if fmt == "json":
-            with contextlib.redirect_stdout(io.StringIO()):
-                terminee = marquer_terminee([identifiant], forcer=True)
-        else:
-            _afficher_progression(t, resultat)
-            print(f" {couleurs.CLR_CYAN}⚡ Toutes les étapes sont cochées : la tâche est terminée ([steps] auto_done).{couleurs.CLR_RESET}")
-            return marquer_terminee([identifiant], forcer=True)
-    if fmt == "json":
-        extra = {} if terminee is None else {"terminee": bool(terminee)}
-        print(json.dumps({"id": cle.decode('utf-8', errors='replace'), "titre": t['titre'], **resultat["json"], **extra,
-                          "progression": progression(t['etapes'])}, indent=2, ensure_ascii=False))
+        _afficher_progression(t, resultat)
+        print(f" {couleurs.CLR_CYAN}⚡ Toutes les étapes sont cochées : la tâche est terminée ([steps] auto_done).{couleurs.CLR_RESET}")
+        terminee = marquer_terminee([identifiant], forcer=True)
     else:
         _afficher_progression(t, resultat)
+    if en_json:
+        extras = {} if terminee is None else {"terminee": bool(terminee)}
+        ecriture_json.ajouter_extras(**resultat["json"], **extras, progression=progression(t['etapes']))
     return True if terminee is None else bool(terminee)
 
 
@@ -384,7 +381,7 @@ def commande_deplacer(id_recherche, numero, vers, fmt="text"):
     def appliquer(t):
         _numeros(t, [numero])
         if not 1 <= vers <= len(t['etapes']):
-            raise ErreurEtape("invalid_step_number", f"Position n°{vers} impossible : '{t['titre']}' a {len(t['etapes'])} étape(s).", index=vers)
+            raise ErreurEtape("invalid_step_position", f"Position n°{vers} impossible : '{t['titre']}' a {len(t['etapes'])} étape(s).", index=vers)
         e = t['etapes'].pop(numero - 1)
         t['etapes'].insert(vers - 1, e)
         return {"modifie": numero != vers, "texte": f"↕️  Étape '{e['texte']}' placée en n°{vers} dans '{{titre}}'.",

@@ -893,12 +893,14 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 |---|---|
 | `GET /health` | `{"ok": true, "version": …}` (sans jeton) |
 | `GET /projects` | projets et compteurs (`project list`) |
-| `GET /tasks` | liste `{"tasks": […]}` ; filtres en paramètres : `status`, `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
+| `GET /tasks` | liste `{"tasks": […]}` ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
 | `POST /tasks` | ajoute une tâche → `201`, `Location`, `ETag` |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
-| `POST /tasks/ID/done` `undone` `start` `unstart` `postpone` `move` | actions ; corps facultatif : `note`, `at` (start), `to` (postpone : date, move : projet) |
+| `POST /tasks/ID/done` `undone` `start` `unstart` `postpone` `move` | actions ; corps facultatif : `note`, `at` (start), `to` (postpone : date, move : projet), `force` (done : malgré des étapes ouvertes) |
+| `POST /tasks/ID/steps` | ajoute à la checklist : `{"texte": "…"}` ou `{"etapes": ["…", "…"]}` (20 au plus, lot tout ou rien) → `201` |
+| `POST /tasks/ID/steps/N/done` `undone` `move` · `PATCH` · `DELETE /tasks/ID/steps/N` | cocher, décocher, déplacer (`{"to": 1}`), modifier (`{"texte": "…"}`), supprimer ; `N` = numéro ou identifiant stable (`s3`) ; rendent la tâche, `progression` et `ETag` (`If-Match` accepté) |
 | `POST /inbox` | capture comme `inbox add` : corps `{"texte": "…"}` (une ligne = une tâche, ligne indentée = description) ; `saisie_rapide` (vrai par défaut ici), `doublons` → `201`, ou `200` si tout est doublon |
 | `GET /inbox`, `POST /inbox/ID/clear` | tâches à trier (avec `age_jours`) ; « c'est trié » (`inbox clear`) |
 | `GET /next`, `/agenda`, `/stats` | `next`, `report agenda`, `report stats` (`n`, `tag`, `prio`, `days`, `from`, `all_projects`) |
@@ -906,7 +908,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 
 `?project=NOM` (sur toutes les routes sauf `health`) choisit le projet, sinon c'est le projet courant. Les corps JSON reprennent
 les noms de champs de la sortie : `titre`, `description`, `priorite`, `date_echeance`, `tags` (liste), `recurrence`, `apres`
-(liste d'identifiants) ; `PATCH` accepte en plus `ajouter_tags`, `retirer_tags`, `note`. À l'ajout, le titre est pris tel
+(liste d'identifiants), `etapes` (liste de textes, à l'ajout) ; `PATCH` accepte en plus `ajouter_tags`, `retirer_tags`, `note`. À l'ajout, le titre est pris tel
 quel ; `"saisie_rapide": true` active la saisie rapide (`Appeler Paul demain !high #pro`).
 
 ```bash

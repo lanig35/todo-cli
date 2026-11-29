@@ -45,6 +45,13 @@ if creees:
     trie, _ = c.trier(creees[0]["id"], projet)                          # « c'est trié » : retire seulement le tag de la boîte
     print("triée :", trie["titre"], "→ tags", trie["tags"])
 
+# -- la checklist d'une tâche : étapes désignées par leur numéro (ou leur identifiant stable, « s3 »)
+voyage, _ = c.ajouter({"titre": "Préparer le voyage", "tags": ["exemple"], "etapes": ["Réserver le train", "Faire les valises"]}, projet)
+voyage, _ = c.ajouter_etapes(voyage["id"], ["Prendre les billets", "Arroser les plantes"], projet)
+voyage, _ = c.cocher_etape(voyage["id"], 1, projet)
+voyage, _ = c.deplacer_etape(voyage["id"], 4, 2, projet)
+print("progression :", voyage["progression"], "|", [("✓" if e["fait"] else "·") + " " + e["texte"] for e in voyage["etapes"]])
+
 # -- ménage : l'exemple ne laisse rien derrière lui
 for t in c.taches(projet, tag="exemple") + creees:
     try:
