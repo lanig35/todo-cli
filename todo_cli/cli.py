@@ -20,7 +20,7 @@ from .dates import _decaler
 from .filtres import MSG_FORMATS_DATE_PASSEE, parser_instant, resoudre_date_passee
 from .saisie import analyser_titre
 from .prochaine import afficher_prochaines
-from .rapports import (rapport_bloquees, rapport_delais, rapport_en_cours, rapport_retards, rapport_revue, rapport_stagnantes,
+from .rapports import (rapport_bloquees, rapport_delais, rapport_en_cours, rapport_etapes, rapport_retards, rapport_revue, rapport_stagnantes,
                        rapport_tags, rapport_terminees)
 from .rappel import activer_rappels, afficher_etat_rappels, desactiver_rappels, rappeler
 from .sauvegardes import annuler_derniere_action, reinitialiser_base, restaurer_base
@@ -1034,6 +1034,7 @@ _GROUPES = [
         ('done', 'report_done', _args_rapport_done, 'Bilan des tâches terminées sur une période', {}),
         ('active', 'report_active', _args_rapport_active, 'Tâches en cours (démarrées, pas terminées) et temps écoulé', {}),
         ('cycle', 'report_cycle', _args_rapport_cycle, 'Délai démarrage → fin des tâches terminées', {}),
+        ('steps', 'report_steps', _args_sortie_rapport, 'Checklists des tâches à faire : prêtes à terminer, en cours, à commencer', {}),
         ('review', 'report_review', _args_rapport_review, 'Revue hebdomadaire : bilan de la semaine, points à traiter, semaine à venir', {}),
     ]),
     ('view', "Vues enregistrées : une commande de lecture mémorisée sous un nom (par projet)", [
@@ -1191,7 +1192,7 @@ def _mode_verrou(args):
     if c in ('project_rename', 'project_delete'):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
-             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
+             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
         return verrou.PARTAGE
     if c in ('inbox_add', 'inbox_file', 'inbox_mail', 'inbox_fetch') and args.dry_run:
         return verrou.PARTAGE
@@ -1603,6 +1604,8 @@ def main():
         rapport_terminees(depuis, jusqu_a, args.with_archive, args.format, pager=reglages.obtenir('general', 'pager', args.pager))
     elif args.commande == 'report_active':
         rapport_en_cours(args.format, pager=reglages.obtenir('general', 'pager', args.pager))
+    elif args.commande == 'report_steps':
+        rapport_etapes(args.format, pager=reglages.obtenir('general', 'pager', args.pager))
     elif args.commande == 'report_cycle':
         depuis = _date_passee(args.since, '--since')
         jusqu_a = _date_passee(args.until, '--until') or datetime.now().date()

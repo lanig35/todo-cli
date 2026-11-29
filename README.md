@@ -1449,7 +1449,9 @@ todo report stats
 ```
 
 Progression, charge active par priorité, tags les plus utilisés, retards et échéances du jour,
-et rythme de complétion (aujourd'hui et sur 7 jours).
+et rythme de complétion (aujourd'hui et sur 7 jours). Dès qu'une tâche a une checklist, une ligne « Étapes » donne les étapes cochées
+et celles qui restent à cocher sur les tâches à faire (clés `etapes_cochees` et `etapes_a_cocher` en `json`, `plain` et `table` ; absentes tant
+qu'aucune tâche n'a d'étapes).
 
 ### Rapports
 
@@ -1467,6 +1469,7 @@ todo report done                      # bilan des tâches terminées ces 7 derni
 todo report done --since 1m --until 2w --with-archive
 todo report active                    # tâches en cours (démarrées, pas terminées), la plus ancienne d'abord
 todo report cycle --by tag            # délai démarrage → fin des tâches terminées, par tag (voir « Suivi du temps »)
+todo report steps                     # checklists des tâches à faire : prêtes à terminer, en cours, à commencer (voir « Étapes »)
 todo report review                    # revue hebdomadaire : semaine écoulée, points à traiter, semaine à venir (voir plus bas)
 ```
 
@@ -1479,6 +1482,7 @@ todo report review                    # revue hebdomadaire : semaine écoulée, 
 | `done` | tâches terminées entre `--since` (7d par défaut) et `--until` (aujourd'hui), dates incluses, regroupées par jour, le plus récent d'abord | `--since`, `--until`, `--with-archive` |
 | `active` | tâches **démarrées et pas terminées**, la plus ancienne d'abord, avec le temps écoulé | — |
 | `cycle` | délai démarrage → fin (nombre, moyenne, médiane, plus court, plus long) des tâches terminées entre `--since` (30d par défaut) et `--until`, avec ou sans regroupement | `--since`, `--until`, `--by tag\|prio`, `--with-archive` |
+| `steps` | tâches à faire **qui ont des étapes**, en trois groupes : *prêtes à terminer* (toutes cochées, reste à terminer la tâche), *en cours*, *à commencer* ; de la plus avancée à la moins avancée, avec la prochaine étape à cocher | — |
 | `review` | revue hebdomadaire (voir ci-dessous) | `--days`, `--older-than`, `--limit` |
 
 Les dates de `--since`, `--until` et `--older-than` suivent les formats de `--done-after` : `7d`, `2w`, `1m`, `1y`,
@@ -1495,6 +1499,7 @@ Sorties `plain` (champs séparés par des tabulations, identifiant complet, rien
 | `done` | `terminee` (date et heure), `id`, `priorite`, `titre` |
 | `active` | `id`, `ecoule_minutes`, `demarree` (`AAAA-MM-JJ HH:MM`), `priorite`, `titre` |
 | `cycle` | `groupe` (`tout`, un tag, `(sans tag)` ou une priorité), `nombre`, `moyenne`, `mediane`, `min`, `max` (en minutes) |
+| `steps` | `id`, `faites`, `total`, `priorite`, `titre`, `prochaine_etape` (texte ; vide si toutes cochées) |
 
 Sorties `json` : un objet par rapport. `tags` : `{"avec_archive", "tags": [{"tag", "a_faire", "terminees", "total"}],
 "sans_tag": {"a_faire", "terminees"}}`. `blocked`, `overdue`, `stale` : `{"total", "taches": [...]}` (les tâches
@@ -1502,15 +1507,18 @@ au format de `list --format json`, plus `attend` pour `blocked`, `jours_retard` 
 `stale` ; `overdue` ajoute `date`, `stale` ajoute `avant`). `done` : `{"depuis", "jusqu_a", "avec_archive", "total",
 "jours": [{"date", "taches": [...]}]}`. `active` : `{"date", "total", "taches": [...]}` (chaque tâche avec `ecoule_minutes`). `cycle` : `{"depuis", "jusqu_a",
 "avec_archive", "par", "mesurees", "sans_demarrage", "unite": "minutes", "groupes": [{"nom", "nombre", "moyenne", "mediane", "min", "max"}],
-"taches": [...]}` (chaque tâche avec `delai_minutes`).
+"taches": [...]}` (chaque tâche avec `delai_minutes`). `steps` : `{"total", "a_terminer", "en_cours", "a_commencer", "etapes_cochees",
+"etapes_a_cocher", "taches": [...]}` (chaque tâche avec `progression` et `prochaine_etape` : `{"numero", "id", "texte"}` ou `null`).
+Dans **tous** les rapports `json`, chaque tâche porte aussi `etapes` et `progression` (`{"faits", "total"}`), comme dans `list --format json`.
 
 #### Revue hebdomadaire
 
-`todo report review` est un rapport **en lecture seule** (il ne modifie rien) à lire une fois par semaine. Il tient en sept sections :
+`todo report review` est un rapport **en lecture seule** (il ne modifie rien) à lire une fois par semaine. Il tient en huit sections (la huitième ne s'affiche que s'il y en a quelque chose) :
 
 | Section | Contenu |
 |---|---|
 | À trier | tâches de la boîte `inbox` (voir *Capture rapide*), la plus ancienne d'abord ; elles ne figurent pas dans « Qui traînent » |
+| Prêtes à terminer | tâches à faire dont **toutes les étapes sont cochées** : il ne reste qu'à les terminer (`todo task done`), ou à ajouter une étape ; section muette (texte) quand il n'y en a pas, et jamais remplie avec `[steps] auto_done` |
 | Terminées cette semaine | tâches terminées pendant les `--days` derniers jours (7 par défaut, aujourd'hui compris), archive comprise |
 | En retard | échéance dépassée, les plus en retard d'abord |
 | En cours | démarrées (`task start`) et pas terminées, avec le temps écoulé |
@@ -1518,11 +1526,11 @@ au format de `list --format json`, plus `attend` pour `blocked`, `jours_retard` 
 | Qui traînent | sans échéance, créées il y a au moins `--older-than` (30d par défaut) |
 | Semaine à venir | échéances des `--days` prochains jours, jour par jour ; le reste est compté (« plus tard », « sans échéance ») |
 
-L'en-tête donne le bilan (terminées, créées, à faire, en retard). En format `text`, chaque section est limitée à `--limit` tâches (10 par
-défaut) et indique la commande qui donne la suite. `plain` et `table` : une ligne par tâche, colonnes `section` (`a_trier`, `terminee`, `retard`,
+L'en-tête donne le bilan (terminées, créées, à faire, en retard, étapes cochées pendant la période). Les tâches des sections montrent leur progression `[2/5]`. En format `text`, chaque section est limitée à `--limit` tâches (10 par
+défaut) et indique la commande qui donne la suite. `plain` et `table` : une ligne par tâche, colonnes `section` (`a_trier`, `a_terminer`, `terminee`, `retard`,
 `en_cours`, `bloquee`, `traine`, `a_venir`), `id`, `priorite`, `date`, `titre`. `json` : `{"date", "depuis", "jusqu_a", "jours", "bilan",
-"a_trier", "terminees", "en_retard", "en_cours", "bloquees", "qui_trainent", "a_venir"}` (chaque section `{"total", "taches": [...]}` ; `a_venir`
-regroupe les tâches par `jours` et ajoute `plus_tard` et `sans_echeance`). Réglages `[review]` : `days`, `stale`, `limit`, `day`.
+"a_trier", "a_terminer", "terminees", "en_retard", "en_cours", "bloquees", "qui_trainent", "a_venir"}` (chaque section `{"total", "taches": [...]}` ; `a_venir`
+regroupe les tâches par `jours` et ajoute `plus_tard` et `sans_echeance`). Le `bilan` compte aussi `a_terminer`, `etapes_cochees` (étapes cochées pendant la période, archive comprise) et `etapes_a_cocher` (sur les tâches à faire). Réglages `[review]` : `days`, `stale`, `limit`, `day`.
 Comme les autres rapports, elle peut être enregistrée comme vue (`todo view save revue report review --days 14`).
 
 Pour **être prévenu** : `[review] day = fri` (ou `TODO_REVIEW_DAY=fri`) fait signaler le jour de la revue par `todo reminder check`

@@ -394,8 +394,15 @@ def afficher_stats(avec_archive=False, fmt="text"):
     aujourdhui = 0
     maintenant = datetime.now().date()
     tous_les_tags = []
+    etapes_cochees = etapes_a_cocher = 0
+    avec_etapes = False
 
     for t in taches:
+        if t['etapes']:
+            avec_etapes = True
+            etapes_cochees += etapes.progression(t['etapes'])['faits']
+            if t['statut'] == STATUT_A_FAIRE:
+                etapes_a_cocher += len(etapes.ouvertes(t))
         if t['statut'] == STATUT_TERMINE:
             faits += 1
             # Rythme de complétion (les anciennes tâches sans date ne sont pas comptées)
@@ -426,6 +433,8 @@ def afficher_stats(avec_archive=False, fmt="text"):
                     ("terminees_7_jours", "Terminées sur 7 jours", faits_7_jours)]
         mesures += [(f"priorite_{p}", f"À faire, priorité {p}", prio_counts[p]) for p in PRIORITES[::-1]]
         mesures += [("en_retard", "En retard", retards), ("pour_aujourdhui", "Pour aujourd'hui", aujourdhui)]
+        if avec_etapes:                                           # absentes tant qu'aucune tâche n'a de checklist
+            mesures += [("etapes_cochees", "Étapes cochées", etapes_cochees), ("etapes_a_cocher", "Étapes à cocher", etapes_a_cocher)]
         mesures += [(f"tag.{tg}", f"Tag #{tg}", c) for tg, c in top]
         if fmt == "json":
             print(json.dumps({cle: v for cle, _, v in mesures}, indent=2, ensure_ascii=False))
@@ -446,6 +455,8 @@ def afficher_stats(avec_archive=False, fmt="text"):
           + (f" {couleurs.CLR_DIM}(dont {len(archivees)} archivée(s)){couleurs.CLR_RESET}" if avec_archive else ""))
     print(f"  {couleurs.CLR_BOLD}Progression   :{couleurs.CLR_RESET} [{barre_str}] {couleurs.CLR_BOLD}{pct_accompli}%{couleurs.CLR_RESET} terminées ({faits}/{total})")
     print(f"  {couleurs.CLR_BOLD}Rythme        :{couleurs.CLR_RESET} {couleurs.CLR_DONE}{faits_aujourdhui}{couleurs.CLR_RESET} terminée(s) aujourd'hui · {couleurs.CLR_DONE}{faits_7_jours}{couleurs.CLR_RESET} sur les 7 derniers jours")
+    if avec_etapes:
+        print(f"  {couleurs.CLR_BOLD}Étapes        :{couleurs.CLR_RESET} {couleurs.CLR_DONE}{etapes_cochees}{couleurs.CLR_RESET} cochée(s) · {etapes_a_cocher} à cocher sur les tâches à faire")
 
     print(f"\n  {couleurs.CLR_BOLD}{couleurs.CLR_TODO}📋 Charge active par Priorité :{couleurs.CLR_RESET}")
     for p in PRIORITES[::-1]:  # high, medium, low

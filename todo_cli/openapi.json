@@ -2728,6 +2728,14 @@
           },
           "pour_aujourdhui": {
             "type": "integer"
+          },
+          "etapes_cochees": {
+            "type": "integer",
+            "description": "Étapes cochées (toutes les tâches comptées) ; présent seulement si une tâche a une checklist."
+          },
+          "etapes_a_cocher": {
+            "type": "integer",
+            "description": "Étapes restant à cocher sur les tâches à faire ; présent avec `etapes_cochees`."
           }
         },
         "additionalProperties": {
