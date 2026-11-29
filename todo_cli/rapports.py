@@ -10,7 +10,7 @@ import json
 import statistics
 from datetime import datetime, timedelta
 
-from . import boite, couleurs, dependances
+from . import boite, couleurs, dependances, etapes
 from .affichage import _afficher_texte
 from .agenda import _libelle_jour, _ligne_tache, _ordre
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
@@ -103,7 +103,7 @@ def rapport_bloquees(fmt="text", pager=True):
         return [{"id": d, "titre": par_id[d]['titre']} for d in t['bloquee_par']]
 
     if fmt == "json":
-        _en_json({"total": len(bloquees), "taches": [{**t, "attend": attend(t)} for t in bloquees]})
+        _en_json({"total": len(bloquees), "taches": [{**etapes.avec_progression(t), "attend": attend(t)} for t in bloquees]})
         return
     texte = [_titre("🔒 TÂCHES BLOQUÉES")]
     for t in bloquees:
@@ -130,7 +130,7 @@ def rapport_retards(fmt="text", pager=True):
 
     if fmt == "json":
         _en_json({"date": aujourdhui.isoformat(), "total": len(retards),
-                  "taches": [{**t, "jours_retard": j} for t, j in retards]})
+                  "taches": [{**etapes.avec_progression(t), "jours_retard": j} for t, j in retards]})
         return
     texte = [_titre("⏰ TÂCHES EN RETARD")]
     for t, j in retards:
@@ -155,7 +155,7 @@ def rapport_stagnantes(avant, libelle, fmt="text", pager=True):
 
     if fmt == "json":
         _en_json({"avant": avant.isoformat(), "total": len(anciennes),
-                  "taches": [{**t, "age_jours": j} for t, j in anciennes]})
+                  "taches": [{**etapes.avec_progression(t), "age_jours": j} for t, j in anciennes]})
         return
     texte = [_titre("🕸️  TÂCHES QUI TRAÎNENT")]
     for t, j in anciennes:
@@ -183,7 +183,7 @@ def rapport_terminees(depuis, jusqu_a, avec_archive=False, fmt="text", pager=Tru
 
     if fmt == "json":
         _en_json({"depuis": depuis.isoformat(), "jusqu_a": jusqu_a.isoformat(), "avec_archive": avec_archive, "total": total,
-                  "jours": [{"date": j.isoformat(), "taches": par_jour[j]} for j in jours]})
+                  "jours": [{"date": j.isoformat(), "taches": [etapes.avec_progression(t) for t in par_jour[j]]} for j in jours]})
         return
     aujourdhui = datetime.now().date()
     texte = [_titre(f"✅ TÂCHES TERMINÉES : {_libelle_jour(depuis, aujourdhui)} → {_libelle_jour(jusqu_a, aujourdhui)}")]
@@ -210,7 +210,7 @@ def rapport_en_cours(fmt="text", pager=True):
 
     if fmt == "json":
         _en_json({"date": maintenant.strftime("%Y-%m-%d %H:%M"), "total": len(actives),
-                  "taches": [{**t, "ecoule_minutes": m} for t, _, m in actives]})
+                  "taches": [{**etapes.avec_progression(t), "ecoule_minutes": m} for t, _, m in actives]})
         return
     texte = [_titre("▶️  TÂCHES EN COURS")]
     for t, _, m in actives:
@@ -266,7 +266,7 @@ def rapport_delais(depuis, jusqu_a, avec_archive=False, par=None, fmt="text", pa
     if fmt == "json":
         _en_json({"depuis": depuis.isoformat(), "jusqu_a": jusqu_a.isoformat(), "avec_archive": avec_archive, "par": par,
                   "mesurees": len(mesurees), "sans_demarrage": sans_demarrage, "unite": "minutes", "groupes": groupes,
-                  "taches": [{**t, "delai_minutes": m} for t, m in mesurees]})
+                  "taches": [{**etapes.avec_progression(t), "delai_minutes": m} for t, m in mesurees]})
         return
     aujourdhui = datetime.now().date()
     texte = [_titre(f"⏱️  DÉLAIS DE TRAITEMENT : {_libelle_jour(depuis, aujourdhui)} → {_libelle_jour(jusqu_a, aujourdhui)}")]
@@ -288,6 +288,61 @@ def rapport_delais(depuis, jusqu_a, avec_archive=False, par=None, fmt="text", pa
             "Aucune tâche terminée et démarrée sur cette période.", texte, pager)
 
 
+# ---------------------------------------------------------------------------------------------- étapes (checklists)
+def construire_etapes(taches):
+    """Tâches à faire qui ont une checklist, de la plus avancée à la moins avancée.
+
+    Trois états : `a_terminer` (toutes les étapes sont cochées, la tâche reste à terminer), `en_cours` (au moins une cochée, au moins une
+    à cocher) et `a_commencer` (aucune cochée). Chaque tâche porte sa `progression` et `prochaine_etape` (la première à cocher, ou None).
+    """
+    rubriques = {"a_terminer": [], "en_cours": [], "a_commencer": []}
+    for t in taches:
+        if t['statut'] != STATUT_A_FAIRE or not t['etapes']:
+            continue
+        p = etapes.progression(t['etapes'])
+        ouvertes = etapes.ouvertes(t)
+        suivante = None
+        if ouvertes:
+            numero = next(i for i, e in enumerate(t['etapes'], start=1) if not e['fait'])
+            suivante = {"numero": numero, "id": ouvertes[0]['id'], "texte": ouvertes[0]['texte']}
+        etat = "a_terminer" if not ouvertes else "en_cours" if p['faits'] else "a_commencer"
+        rubriques[etat].append({**t, "progression": p, "prochaine_etape": suivante})
+    for liste in rubriques.values():
+        liste.sort(key=lambda t: (-t['progression']['faits'] / t['progression']['total'], t['date_echeance'] or "9999-12-31",
+                                  -PRIORITES.index(t['priorite']), t['id']))
+    toutes = rubriques["a_terminer"] + rubriques["en_cours"] + rubriques["a_commencer"]
+    return {"total": len(toutes), "a_terminer": len(rubriques["a_terminer"]), "en_cours": len(rubriques["en_cours"]),
+            "a_commencer": len(rubriques["a_commencer"]),
+            "etapes_cochees": sum(t['progression']['faits'] for t in toutes),
+            "etapes_a_cocher": sum(t['progression']['total'] - t['progression']['faits'] for t in toutes),
+            "taches": toutes, "_rubriques": rubriques}
+
+
+def rapport_etapes(fmt="text", pager=True):
+    """Checklists des tâches à faire : prêtes à terminer, en cours, à commencer (lecture seule)."""
+    r = construire_etapes(_lire_taches())
+    rubriques = r.pop("_rubriques")
+    if fmt == "json":
+        _en_json(r)
+        return
+    texte = [_titre("☑️  ÉTAPES")]
+    for etat, titre in (("a_terminer", "Prêtes à terminer (toutes les étapes sont cochées)"), ("en_cours", "En cours"), ("a_commencer", "À commencer")):
+        if not rubriques[etat]:
+            continue
+        texte.append(f"\n  {couleurs.CLR_BOLD}{titre}{couleurs.CLR_RESET} {couleurs.CLR_DIM}({len(rubriques[etat])}){couleurs.CLR_RESET}")
+        for t in rubriques[etat]:
+            suivante = t["prochaine_etape"]
+            texte.append(_ligne_tache(t))
+            if suivante:
+                texte.append(f"        {couleurs.CLR_DIM}↳ prochaine : {suivante['numero']}. {suivante['texte']}{couleurs.CLR_RESET}")
+    if not r["total"]:
+        texte.append(f"  {couleurs.CLR_DIM}Aucune tâche à faire n'a d'étapes (`todo step add ID \"…\"`).{couleurs.CLR_RESET}")
+    texte += _pied(f"{r['total']} tâche(s) avec étapes", f"{r['etapes_cochees']} cochée(s) · {r['etapes_a_cocher']} à cocher")
+    rangees = [[t['id'], str(t['progression']['faits']), str(t['progression']['total']), t['priorite'], t['titre'],
+                t['prochaine_etape']['texte'] if t['prochaine_etape'] else ""] for t in r["taches"]]
+    _sortie(fmt, ("ID", "FAITES", "TOTAL", "PRIO", "TITRE", "PROCHAINE ÉTAPE"), rangees, "Aucune tâche à faire n'a d'étapes.", texte, pager)
+
+
 # ---------------------------------------------------------------------------------------------- revue hebdomadaire
 def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=None, tag_boite=None):
     """Données de la revue : la semaine écoulée (`jours` jours, aujourd'hui compris) et la semaine à venir.
@@ -297,6 +352,7 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
     ses tâches à faire forment la section « à trier » (la plus ancienne d'abord) et ne comptent pas parmi celles qui traînent.
     """
     maintenant = maintenant or datetime.now()
+    taches, archivees = [etapes.avec_progression(t) for t in taches], [etapes.avec_progression(t) for t in archivees]
     depuis = aujourdhui - timedelta(days=jours - 1)
     fin = aujourdhui + timedelta(days=jours - 1)
     a_faire = [t for t in taches if t['statut'] == STATUT_A_FAIRE]
@@ -348,6 +404,12 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
             trainent.append({**t, "age_jours": (aujourdhui - creation).days})
     trainent.sort(key=lambda t: (-t["age_jours"], -PRIORITES.index(t['priorite']), t['id']))
 
+    # checklists : tâches à faire dont toutes les étapes sont cochées (reste à les terminer) ; étapes cochées pendant la période
+    a_terminer = [t for t in a_faire if etapes.etat(t) == "done"]
+    a_terminer.sort(key=lambda t: (t['date_echeance'] or "9999-12-31",) + _ordre(t))
+    etapes_cochees = sum(1 for t in taches + archivees for e in t['etapes'] if e['fait'] and dans_la_periode(e.get('date_fait')))
+    etapes_a_cocher = sum(len(etapes.ouvertes(t)) for t in a_faire)
+
     par_jour, plus_tard, sans_echeance = {}, 0, 0
     for t in a_faire:
         echeance = _jour(t['date_echeance'])
@@ -365,12 +427,14 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
         "date": aujourdhui.isoformat(), "depuis": depuis.isoformat(), "jusqu_a": aujourdhui.isoformat(), "jours": jours,
         "bilan": {"terminees": len(terminees), "creees": len(creees), "a_faire": len(a_faire), "en_retard": len(retards),
                   "en_cours": len(en_cours), "bloquees": len(bloquees), "a_trier": len(a_trier), "qui_trainent": len(trainent),
-                  "a_venir": sum(len(j["taches"]) for j in jours_avenir)},
+                  "a_venir": sum(len(j["taches"]) for j in jours_avenir), "a_terminer": len(a_terminer),
+                  "etapes_cochees": etapes_cochees, "etapes_a_cocher": etapes_a_cocher},
         "terminees": {"total": len(terminees), "taches": terminees},
         "en_retard": {"total": len(retards), "taches": retards},
         "en_cours": {"total": len(en_cours), "taches": en_cours},
         "bloquees": {"total": len(bloquees), "taches": bloquees},
         "a_trier": {"tag": tag_boite, "total": len(a_trier), "taches": a_trier},
+        "a_terminer": {"total": len(a_terminer), "taches": a_terminer},
         "qui_trainent": {"avant": avant.isoformat(), "total": len(trainent), "taches": trainent},
         "a_venir": {"debut": aujourdhui.isoformat(), "fin": fin.isoformat(), "total": sum(len(j["taches"]) for j in jours_avenir),
                     "jours": jours_avenir, "plus_tard": plus_tard, "sans_echeance": sans_echeance},
@@ -392,6 +456,8 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
         rangees.append(["terminee", t['id'], t['priorite'], t['date_terminee'], t['titre']])
     for t in revue["a_trier"]["taches"]:
         rangees.append(["a_trier", t['id'], t['priorite'], t['date_creation'][:10], t['titre']])
+    for t in revue["a_terminer"]["taches"]:
+        rangees.append(["a_terminer", t['id'], t['priorite'], t['date_echeance'] or "", t['titre']])
     for t in revue["en_retard"]["taches"]:
         rangees.append(["retard", t['id'], t['priorite'], t['date_echeance'], t['titre']])
     for t in revue["en_cours"]["taches"]:
@@ -422,9 +488,12 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
     texte = [_titre(f"📋 REVUE : {_libelle_jour(depuis, aujourdhui)} → {_libelle_jour(aujourdhui, aujourdhui)}"),
              f"  {couleurs.CLR_BOLD}{b['terminees']}{couleurs.CLR_RESET} terminée(s) · {couleurs.CLR_BOLD}{b['creees']}{couleurs.CLR_RESET} créée(s) · "
              f"{couleurs.CLR_BOLD}{b['a_faire']}{couleurs.CLR_RESET} à faire"
-             + (f" · {couleurs.CLR_DEL}{b['en_retard']} en retard{couleurs.CLR_RESET}" if b['en_retard'] else "")]
+             + (f" · {couleurs.CLR_DEL}{b['en_retard']} en retard{couleurs.CLR_RESET}" if b['en_retard'] else "")
+             + (f" · {couleurs.CLR_BOLD}{b['etapes_cochees']}{couleurs.CLR_RESET} étape(s) cochée(s)" if b['etapes_cochees'] else "")]
     texte += bloc(f"📥 À TRIER (boîte #{boite.tag()})", revue["a_trier"]["taches"],
                   lambda t: f" {couleurs.CLR_DIM}[capturée il y a {t['age_jours']} j.]{couleurs.CLR_RESET}", "todo inbox list")
+    if revue["a_terminer"]["total"]:                              # section de décision : muette tant qu'aucune checklist n'est complète
+        texte += bloc("☑️  PRÊTES À TERMINER (toutes les étapes sont cochées)", revue["a_terminer"]["taches"], None, "todo report steps")
     texte += bloc("✅ TERMINÉES CETTE SEMAINE", revue["terminees"]["taches"], lambda t: f" {couleurs.CLR_DIM}[{t['date_terminee'][:10]}]{couleurs.CLR_RESET}",
                   f"todo report done --since {jours}d")
     texte += bloc("⏰ EN RETARD", revue["en_retard"]["taches"], lambda t: f" {couleurs.CLR_DEL}[{t['jours_retard']} j.]{couleurs.CLR_RESET}",

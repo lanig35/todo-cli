@@ -3,6 +3,20 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.28.0] - 2026-11-29
+
+### Ajouté
+
+- **Étapes : rapports.** Nouveau `todo report steps` : les tâches à faire qui ont une checklist, en trois groupes (prêtes à terminer, en cours, à commencer),
+  de la plus avancée à la moins avancée, avec la prochaine étape à cocher ; formats `text`, `table`, `plain` et `json` (`progression`, `prochaine_etape`),
+  utilisable comme vue enregistrée.
+- Le JSON de tous les rapports (`overdue`, `stale`, `blocked`, `done`, `active`, `cycle`, `review`) donne `etapes` et `progression` pour chaque tâche, comme `list`.
+- **Étapes : revue hebdomadaire.** Le bilan compte les étapes cochées pendant la période (archive comprise) et celles qui restent à cocher ; nouvelle section
+  « Prêtes à terminer » (clé JSON `a_terminer`, section `a_terminer` en `plain`/`table`) pour les tâches dont toutes les étapes sont cochées et qui attendent
+  d'être terminées. En `text`, elle n'apparaît que lorsqu'elle contient quelque chose : la revue d'un utilisateur sans checklist ne change pas.
+- **Étapes : statistiques.** `report stats` ajoute « Étapes » (cochées / à cocher) et les clés `etapes_cochees` et `etapes_a_cocher`, seulement quand une tâche
+  a des étapes ; le schéma OpenAPI `Stats` les documente.
+
 ## [3.27.0] - 2026-11-29
 
 ### Ajouté
@@ -790,6 +804,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.28.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.28.0
 [3.27.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.27.0
 [3.26.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.26.0
 [3.25.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.25.0
