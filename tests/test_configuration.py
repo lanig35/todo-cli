@@ -1,9 +1,15 @@
 import json
 import os
+import re
 
 import pytest
 
 from outils import jour
+
+
+def titres_affiches(todo, *args, env=None):
+    """Titres `Txx` vus dans l'affichage pour le terminal (table) : seul format que `[list] limit` tronque (json et plain : jamais)."""
+    return re.findall(r"\bT\d{2}\b", todo("list", "--format", "table", "--no-pager", *args, env=env).texte)
 
 
 def titres_liste(todo, *args, env=None):
@@ -24,18 +30,18 @@ def reglage(todo, cle, env=None):
 
 # ---------------------------------------------------------------- précédence : option > variable > fichier > défaut
 def test_limit_precedence(dix):
-    assert len(titres_liste(dix)) == 10                                         # défaut : illimité
+    assert len(titres_affiches(dix)) == 10                                         # défaut : illimité
     dix.config("[list]\nlimit = 4\n")
-    assert len(titres_liste(dix)) == 4                                          # fichier
-    assert len(titres_liste(dix, env={"TODO_LIST_LIMIT": "3"})) == 3            # variable > fichier
-    assert len(titres_liste(dix, "--limit", "2", env={"TODO_LIST_LIMIT": "3"})) == 2   # option > variable
+    assert len(titres_affiches(dix)) == 4                                          # fichier
+    assert len(titres_affiches(dix, env={"TODO_LIST_LIMIT": "3"})) == 3            # variable > fichier
+    assert len(titres_affiches(dix, "--limit", "2", env={"TODO_LIST_LIMIT": "3"})) == 2   # option > variable
     dix.config("[list]\nlimit = 0\n")
-    assert len(titres_liste(dix)) == 10                                         # 0 = illimité
+    assert len(titres_affiches(dix)) == 10                                         # 0 = illimité
 
 
 def test_limit_du_fichier_se_combine_avec_start(dix):
     dix.config("[list]\nlimit = 3\n")
-    assert titres_liste(dix, "--start", "5") == ["T04", "T05", "T06"]
+    assert titres_affiches(dix, "--start", "5") == ["T04", "T05", "T06"]
 
 
 def test_overdue_first_precedence(todo):
@@ -203,8 +209,8 @@ def test_syntaxe_commentaires_et_casse(dix):
 Limit = 2   # commentaire en fin de ligne
 Overdue_First = OFF ; idem
 """)
-    r = dix("list", "--format", "json")
-    assert r.err == "" and len(r.json()) == 2
+    r = dix("list", "--format", "table", "--no-pager")
+    assert r.err == "" and len(re.findall(r"\bT\d{2}\b", r.texte)) == 2
     assert reglage(dix, "list.overdue_first") == (False, "fichier")
 
 
@@ -271,21 +277,21 @@ def test_les_avertissements_vont_sur_stderr_et_une_seule_fois(dix):
 
 def test_variable_invalide_ignoree_avec_avertissement(dix):
     dix.config("[list]\nlimit = 4\n")
-    r = dix("list", "--format", "json", env={"TODO_LIST_LIMIT": "beaucoup"})
-    assert len(r.json()) == 4 and "TODO_LIST_LIMIT" in r.err               # retombe sur le fichier
+    r = dix("list", "--format", "table", "--no-pager", env={"TODO_LIST_LIMIT": "beaucoup"})
+    assert len(re.findall(r"\bT\d{2}\b", r.texte)) == 4 and "TODO_LIST_LIMIT" in r.err               # retombe sur le fichier
 
 
 def test_variable_vide_ignoree(dix):
     dix.config("[list]\nlimit = 4\n")
-    r = dix("list", "--format", "json", env={"TODO_LIST_LIMIT": ""})
-    assert len(r.json()) == 4 and r.err == ""
+    r = dix("list", "--format", "table", "--no-pager", env={"TODO_LIST_LIMIT": ""})
+    assert len(re.findall(r"\bT\d{2}\b", r.texte)) == 4 and r.err == ""
 
 
 def test_todo_config_vers_un_autre_fichier(dix, tmp_path):
     autre = tmp_path / "autre.ini"
     autre.write_text("[list]\nlimit = 1\n")
-    assert len(titres_liste(dix, env={"TODO_CONFIG": str(autre)})) == 1
-    assert len(titres_liste(dix)) == 10
+    assert len(titres_affiches(dix, env={"TODO_CONFIG": str(autre)})) == 1
+    assert len(titres_affiches(dix)) == 10
 
 
 # ---------------------------------------------------------------- commande config

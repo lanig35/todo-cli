@@ -65,7 +65,8 @@ REGLAGES = (
             "Actions en lot par filtre (done --tag x…) : confirmation demandée à partir de ce nombre de tâches ; 0 = jamais (-y la passe).",
             minimum=0),
     Reglage("list", "limit", "int", 0,
-            "Nombre maximal de tâches affichées par list ; 0 = pas de limite.", minimum=0),
+            "Nombre maximal de tâches affichées par list dans le terminal (formats text et table) ; 0 = pas de limite. "
+            "Sans effet sur json et plain (scripts, API, web, TUI) ; --limit l'emporte, --limit 0 l'annule.", minimum=0),
     Reglage("list", "overdue_first", "bool", True,
             "Placer les tâches en retard en tête de list."),
     Reglage("add", "priority", "choix", "medium",

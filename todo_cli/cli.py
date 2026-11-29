@@ -331,6 +331,17 @@ def _args_colonnes(p):
                         "(placé en tête s'il manque). Défaut : id,status,prio,due,tags,title,notes (ou [general] columns)")
 
 
+def _limite_liste(args):
+    """Nombre maximal de tâches de `list` (None = toutes). `--limit` l'emporte toujours (0 : pas de limite). Le réglage `[list] limit`
+    est une préférence d'affichage : il ne s'applique qu'aux formats pour humains (text, table), jamais à json ni à plain, que lisent
+    les scripts, l'API, l'interface web et la TUI."""
+    if args.limit is not None:
+        return args.limit or None
+    if args.format in ('text', 'table'):
+        return reglages.obtenir('list', 'limit') or None
+    return None
+
+
 def _colonnes_effectives(args):
     """Colonnes des formats table et plain : --columns, sinon [general] columns (TODO_COLUMNS, fichier, défaut)."""
     colonnes = args.columns or colonnes_tache(reglages.obtenir('general', 'columns'))
@@ -345,6 +356,17 @@ def _exiger_search(args):
         journal.echec("invalid_combination")
         print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --search-in s'utilise avec --search.")
         sys.exit(1)
+
+
+def _entier_ou_zero(valeur):
+    """Type argparse : entier >= 0 (0 = pas de limite, pour passer outre un réglage)."""
+    try:
+        n = int(valeur)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{valeur}' n'est pas un entier")
+    if n < 0:
+        raise argparse.ArgumentTypeError("doit être supérieur ou égal à 0 (0 : pas de limite)")
+    return n
 
 
 def _entier_positif(valeur):
@@ -439,8 +461,9 @@ def _args_list(p):
                                   "Exclut les tâches sans échéance et les terminées (sauf avec --status done)")
     p.add_argument('--due-after', type=str, default=None, metavar='DATE',
                              help="Échéance à partir de cette date, incluse (mêmes formats que --due-before)")
-    p.add_argument('--limit', type=_entier_positif, default=None, metavar='N',
-                             help="N'afficher que N tâches (après filtres et tris). Réglage : [list] limit")
+    p.add_argument('--limit', type=_entier_ou_zero, default=None, metavar='N',
+                             help="N'afficher que N tâches (après filtres et tris) ; 0 : pas de limite. "
+                                  "Réglage : [list] limit (formats text et table seulement)")
     p.add_argument('--start', type=_entier_positif, default=None, metavar='N',
                              help="Commencer à la tâche n°N de la liste (la numérotation affichée commence à 1)")
     p.add_argument('--pager', action=argparse.BooleanOptionalAction, default=None,
@@ -1415,7 +1438,7 @@ def main():
         lister_taches(args.status, args.search, args.sort, args.format,
                       retard=args.overdue, aujourdhui=args.today,
                       retards_en_premier=reglages.obtenir('list', 'overdue_first', args.overdue_first),
-                      limite=reglages.obtenir('list', 'limit', args.limit) or None, debut=args.start,
+                      limite=_limite_liste(args), debut=args.start,
                       pager=reglages.obtenir('general', 'pager', args.pager), champs=args.search_in or CHAMPS_RECHERCHE,
                       avant=avant, apres=apres, filtres=filtres, colonnes=_colonnes_effectives(args))
     elif args.commande == 'show':

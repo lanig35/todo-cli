@@ -180,8 +180,12 @@ todo list --overdue --today                # en retard ou pour aujourd'hui
 todo list --due-after demain --due-before +7d    # la semaine à venir
 todo list --limit 15                       # 15 premières tâches
 todo list --start 16 --limit 15            # les 15 suivantes
+todo list --limit 0                        # toutes les tâches, même si [list] limit est réglé
 todo list --format json                    # sortie JSON (compatible jq)
 ```
+
+**Le réglage `[list] limit`** est une préférence pour le terminal : il ne tronque que les formats `text` et `table`. Les formats `json` et `plain` (donc les scripts, 
+l'API REST, l'interface web et la TUI, et la sortie redirigée vers un fichier ou un pipe) donnent toujours la liste complète ; `--limit` explicite l'emporte dans tous les cas, `--limit 0` annule le réglage.
 
 Options de `list` :
 
@@ -212,7 +216,7 @@ Options de `list` :
 | `--done-after DATE`, `--done-before DATE` | terminées à partir de / au plus tard à cette date, **incluse** (voir ci-dessous) |
 | `--sort alpha\|status\|priority\|due` | critère de tri |
 | `--overdue-first`, `--no-overdue-first` | regroupe (par défaut) ou non les retards en tête |
-| `--limit N`, `--start N` | tranche de la liste (`--start` commence à 1, comme la numérotation affichée) |
+| `--limit N`, `--start N` | tranche de la liste (`--start` commence à 1, comme la numérotation affichée) ; `--limit 0` : pas de limite, même si `[list] limit` est réglé |
 | `--pager`, `--no-pager` | utilise ou non un pager (par défaut : oui, si l'affichage dépasse l'écran) |
 | `--format auto\|text\|table\|plain\|json` | format de sortie (voir « Formats de sortie ») |
 
@@ -1748,7 +1752,7 @@ webhook_queue_max = 500 # événements gardés au plus dans la file
 webhook_retention = 7   # jours avant d'abandonner un événement de la file
 
 [list]
-limit = 30              # 0 = pas de limite
+limit = 30              # 0 = pas de limite ; terminal seulement (text, table)
 overdue_first = true
 
 [add]
@@ -1809,7 +1813,7 @@ soon = 0
 | `hooks` | `webhook_retention` | `7` (jours) | `TODO_HOOKS_WEBHOOK_RETENTION` | — |
 | `hooks` | `before_add`, `before_done` | *(vide)* | `TODO_HOOKS_BEFORE_ADD`, `TODO_HOOKS_BEFORE_DONE` | — |
 | `hooks` | `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_remove`, `on_move`, `on_step_add`, `on_step_done`, `on_step_undone`, `on_change` | *(vide)* | `TODO_HOOKS_ON_DONE`… | — |
-| `list` | `limit` | `0` (illimité) | `TODO_LIST_LIMIT` | `--limit` |
+| `list` | `limit` | `0` (illimité) | `TODO_LIST_LIMIT` | `--limit` (`--limit 0` annule le réglage) |
 | `list` | `overdue_first` | `true` | `TODO_LIST_OVERDUE_FIRST` | `--overdue-first`, `--no-overdue-first` |
 | `add` | `priority` | `medium` | `TODO_ADD_PRIORITY` | `--prio` (et `+`/`!priorité` dans le titre) |
 | `add` | `date_prefix` | `optional` (ou `required`) | `TODO_ADD_DATE_PREFIX` | — |

@@ -3,6 +3,23 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.30.0] - 2026-11-29
+
+### Corrigé
+
+- **Le réglage `[list] limit` ne tronque plus les listes lues par des programmes.** Il s'appliquait à `list` quel que soit le format : l'API REST, l'interface web et
+  la TUI (qui lisent `list --format json`), comme les scripts (`todo list --format json | jq`), ne voyaient alors que N tâches, sans aucun avertissement.
+  Le réglage est maintenant une préférence d'affichage : il ne concerne que les formats `text` et `table`. `json` et `plain` (et la sortie redirigée, dont le format
+  automatique est `plain`) donnent toujours la liste complète. Un `--limit` explicite l'emporte dans tous les cas.
+
+### Ajouté
+
+- `todo list --limit 0` : pas de limite, pour passer outre `[list] limit` sans le modifier (jusqu'ici `--limit` refusait 0). L'aide du réglage et du README précisent sa portée.
+
+### Modifié
+
+- Si vous comptiez sur `[list] limit` pour raccourcir une sortie `json` ou `plain`, utilisez `--limit N` ; ces formats ne sont plus soumis au réglage.
+
 ## [3.29.0] - 2026-11-29
 
 ### Ajouté
@@ -814,6 +831,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.30.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.30.0
 [3.29.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.29.0
 [3.28.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.28.0
 [3.27.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.27.0

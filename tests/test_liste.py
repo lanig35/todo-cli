@@ -123,7 +123,7 @@ def test_pagination_hors_liste(garni):
     assert garni("list", "--start", "99", "--format", "json").json() == []
 
 
-@pytest.mark.parametrize("opt, val", [("--limit", "0"), ("--limit", "-1"), ("--start", "0"), ("--limit", "abc")])
+@pytest.mark.parametrize("opt, val", [("--limit", "-1"), ("--start", "0"), ("--limit", "abc")])
 def test_pagination_valeurs_invalides(garni, opt, val):
     assert garni("list", opt, val).code == 2
 
