@@ -3,6 +3,24 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.26.0] - 2026-11-29
+
+### Ajouté
+
+- **Étapes : API REST** (suite de 3.25.0). `POST /tasks/ID/steps` ajoute une étape (`texte`) ou plusieurs (`etapes`, lot tout ou rien) ;
+  `POST /tasks/ID/steps/N/done|undone|move`, `PATCH` et `DELETE /tasks/ID/steps/N` cochent, déplacent, modifient et suppriment. `N` est le
+  numéro de l'étape ou son identifiant stable (`s3`). Chaque route rend la tâche (avec `etapes` et `progression`), son `ETag` et accepte
+  `If-Match`. Les tâches de l'API portent `etapes` et `progression` ; `POST /tasks` accepte `etapes` ; `GET /tasks?steps=open|done|none` filtre ;
+  `POST /tasks/ID/done` accepte `{"force": true}`. Erreurs : `404 invalid_step_number`, `409 open_steps` / `confirmation_required`,
+  `422 empty_step` / `step_too_long` / `too_many_steps` / `invalid_step_position`.
+- Contrat OpenAPI : schémas `Etape`, `Progression` et les cinq routes, couverts par les tests de cohérence.
+- Client Python : `ajouter_etapes`, `cocher_etape`, `decocher_etape`, `modifier_etape`, `deplacer_etape`, `supprimer_etape` ; section « checklist » de `examples/api/client_python.py`.
+
+### Modifié
+
+- Les commandes `todo step add|done|undone|edit|move|remove` acceptent `--format json` avec l'enveloppe habituelle des écritures
+  (`ok`, `tasks`, `errors`…), à laquelle s'ajoutent `ajoutees`, `changees`, `etape`, `supprimees`, `progression` et `terminee`.
+
 ## [3.25.0] - 2026-11-29
 
 ### Ajouté
@@ -756,6 +774,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.26.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.26.0
 [3.25.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.25.0
 [3.24.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.24.0
 [3.23.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.23.0

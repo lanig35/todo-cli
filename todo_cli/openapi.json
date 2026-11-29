@@ -32,6 +32,10 @@
     },
     {
       "name": "Vues"
+    },
+    {
+      "name": "Étapes",
+      "description": "Checklist d'une tâche : étapes à cocher, avec progression (`2/5`)."
     }
   ],
   "paths": {
@@ -404,6 +408,19 @@
             }
           },
           {
+            "name": "steps",
+            "in": "query",
+            "description": "Checklist : `open` (étapes restant à cocher), `done` (toutes cochées), `none` (aucune étape).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "done",
+                "none"
+              ]
+            }
+          },
+          {
             "name": "all_projects",
             "in": "query",
             "description": "Tous les projets.",
@@ -705,7 +722,7 @@
         ],
         "operationId": "doneTask",
         "summary": "Terminer une tâche",
-        "description": "Sans effet (déjà dans cet état) : `200` avec `count: 0`. Une récurrente crée l'occurrence suivante (champ `suivante`).",
+        "description": "Sans effet (déjà dans cet état) : `200` avec `count: 0`. Une récurrente crée l'occurrence suivante (champ `suivante`). S'il reste des étapes à cocher, `[steps] on_done` décide : `refuse` ou `ask` donnent `409` (`open_steps`, `confirmation_required`) sauf `force`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -767,6 +784,11 @@
                   "note": {
                     "type": "string",
                     "description": "Note ajoutée à la tâche."
+                  },
+                  "force": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Termine même s'il reste des étapes à cocher, sans rien demander ni cocher (voir `[steps] on_done`)."
                   }
                 }
               }
@@ -1652,6 +1674,480 @@
           }
         }
       }
+    },
+    "/tasks/{id}/steps": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Étapes"
+        ],
+        "operationId": "addSteps",
+        "summary": "Ajouter des étapes",
+        "description": "Comme `todo step add` : une étape (`texte`) ou plusieurs (`etapes`). 20 étapes au plus par tâche ; un lot qui dépasserait la limite n'ajoute rien (`422`, `too_many_steps`). Rend la tâche avec ses étapes, et `ajoutees`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              },
+              "Location": {
+                "description": "URL de la tâche.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtapeAjout"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/steps/{etape}": {
+      "patch": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Étapes"
+        ],
+        "operationId": "editStep",
+        "summary": "Modifier le texte d'une étape",
+        "description": "Comme `todo step edit` : l'état fait / pas fait est conservé.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "etape",
+            "in": "path",
+            "required": true,
+            "description": "Numéro de l'étape (1 = la première) ou son identifiant stable (`s3`).",
+            "schema": {
+              "type": "string",
+              "example": "2"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtapeModification"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Étapes"
+        ],
+        "operationId": "removeStep",
+        "summary": "Supprimer une étape",
+        "description": "Comme `todo step remove` : les étapes suivantes sont renumérotées (leur `id` ne change pas).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "etape",
+            "in": "path",
+            "required": true,
+            "description": "Numéro de l'étape (1 = la première) ou son identifiant stable (`s3`).",
+            "schema": {
+              "type": "string",
+              "example": "2"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
+    "/tasks/{id}/steps/{etape}/done": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Étapes"
+        ],
+        "operationId": "doneStep",
+        "summary": "Cocher une étape",
+        "description": "Comme `todo step done`. Sans effet si déjà cochée (`200`, `count: 0`). Avec `[steps] auto_done`, cocher la dernière étape termine la tâche (`terminee: true`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "etape",
+            "in": "path",
+            "required": true,
+            "description": "Numéro de l'étape (1 = la première) ou son identifiant stable (`s3`).",
+            "schema": {
+              "type": "string",
+              "example": "2"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
+    "/tasks/{id}/steps/{etape}/undone": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Étapes"
+        ],
+        "operationId": "undoneStep",
+        "summary": "Décocher une étape",
+        "description": "Comme `todo step undone`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "etape",
+            "in": "path",
+            "required": true,
+            "description": "Numéro de l'étape (1 = la première) ou son identifiant stable (`s3`).",
+            "schema": {
+              "type": "string",
+              "example": "2"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
+    "/tasks/{id}/steps/{etape}/move": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Étapes"
+        ],
+        "operationId": "moveStep",
+        "summary": "Déplacer une étape",
+        "description": "Comme `todo step move` : `to` est la nouvelle position (1 = en tête).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "etape",
+            "in": "path",
+            "required": true,
+            "description": "Numéro de l'étape (1 = la première) ou son identifiant stable (`s3`).",
+            "schema": {
+              "type": "string",
+              "example": "2"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtapeDeplacement"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1904,6 +2400,17 @@
           "pieces_jointes": {
             "type": "array",
             "items": {}
+          },
+          "etapes": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/Etape"
+            },
+            "description": "Checklist de la tâche (20 étapes au plus)."
+          },
+          "progression": {
+            "$ref": "#/components/schemas/Progression"
           }
         }
       },
@@ -1967,6 +2474,15 @@
           "saisie_rapide": {
             "type": "boolean",
             "default": false
+          },
+          "etapes": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Étapes de la checklist, dans l'ordre (une ligne chacune)."
           }
         }
       },
@@ -2070,6 +2586,38 @@
           "to": {
             "type": "string",
             "description": "Projet cible (move)."
+          },
+          "ajoutees": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Étapes créées, avec leur `numero` (routes `steps`)."
+          },
+          "changees": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Étapes cochées ou décochées (routes `steps`)."
+          },
+          "supprimees": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Étapes supprimées (routes `steps`)."
+          },
+          "etape": {
+            "type": "object",
+            "description": "L'étape modifiée ou déplacée, avec son `numero` (routes `steps`)."
+          },
+          "progression": {
+            "$ref": "#/components/schemas/Progression"
+          },
+          "terminee": {
+            "type": "boolean",
+            "description": "Cocher la dernière étape a terminé la tâche (`[steps] auto_done`)."
           }
         }
       },
@@ -2254,6 +2802,96 @@
             "type": "boolean",
             "default": false,
             "description": "Crée aussi les lignes identiques à une tâche encore dans la boîte (sinon elles sont ignorées)."
+          }
+        }
+      },
+      "Etape": {
+        "type": "object",
+        "required": [
+          "id",
+          "texte",
+          "fait",
+          "date_fait"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "s3",
+            "description": "Identifiant stable (ne change pas quand on réordonne ; utilisable à la place du numéro dans les chemins)."
+          },
+          "texte": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "fait": {
+            "type": "boolean"
+          },
+          "date_fait": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-11-29 09:12"
+          }
+        }
+      },
+      "Progression": {
+        "type": "object",
+        "required": [
+          "faits",
+          "total"
+        ],
+        "properties": {
+          "faits": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "description": "Étapes cochées / total (calculée, jamais stockée)."
+      },
+      "EtapeAjout": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "texte": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Une étape."
+          },
+          "etapes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Plusieurs étapes d'un coup (une ligne chacune ; une puce `- ` en tête est retirée). Exclusif avec `texte`."
+          }
+        }
+      },
+      "EtapeModification": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "texte"
+        ],
+        "properties": {
+          "texte": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "EtapeDeplacement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "to"
+        ],
+        "properties": {
+          "to": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Nouvelle position (1 = en tête)."
           }
         }
       }

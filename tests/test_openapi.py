@@ -90,7 +90,10 @@ def test_toutes_les_routes_sont_documentees_et_inversement(spec, app):
         chemin = regle.rule.removeprefix(serveur.PREFIXE)
         if chemin == "/docs":  # page HTML de Swagger UI, pas une opération de l'API
             continue
-        chemin = chemin.replace("<id_>", "{id}").replace("<nom>", "{nom}")
+        chemin = chemin.replace("<id_>", "{id}").replace("<nom>", "{nom}").replace("<etape>", "{etape}")
+        if "<geste>" in chemin:  # done | undone | move sur une étape
+            reelles |= {(chemin.replace("<geste>", g), "post") for g in ("done", "undone", "move")}
+            continue
         for methode in regle.methods - {"HEAD", "OPTIONS"}:
             if "<action>" in chemin:
                 reelles |= {(chemin.replace("<action>", a), methode.lower()) for a in serveur._ACTIONS}
@@ -109,7 +112,7 @@ def test_parametres_de_filtre_documentes(spec):
 
 def test_champs_de_creation_et_modification_documentes(spec):
     s = spec["components"]["schemas"]
-    assert set(s["TacheEntree"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "recurrence", "tags", "apres", "saisie_rapide"}
+    assert set(s["TacheEntree"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "recurrence", "tags", "apres", "saisie_rapide", "etapes"}
     assert set(s["TacheModification"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "recurrence", "tags", "apres",
                                                          "ajouter_tags", "retirer_tags", "note"}
 
@@ -192,6 +195,18 @@ def test_reponses_conformes_aux_schemas(spec, app, todo):
         verifier(spec, "Tache", tache)
     verifier(spec, "Ecriture", appeler("PATCH", f"/tasks/{t['id']}", json={"note": "n", "priorite": "low", "tags": []}).get_json())
     verifier(spec, "Ecriture", appeler("POST", f"/tasks/{t['id']}/start").get_json())
+    base = f"/tasks/{t['id']}/steps"
+    ajout = appeler("POST", base, json={"etapes": ["a", "b", "c"]})
+    assert ajout.status_code == 201
+    verifier(spec, "Ecriture", ajout.get_json())
+    verifier(spec, "Tache", ajout.get_json()["tasks"][0])
+    for methode, url, corps in (("POST", f"{base}/1/done", None), ("POST", f"{base}/1/undone", None), ("POST", f"{base}/s2/move", {"to": 1}),
+                                ("PATCH", f"{base}/2", {"texte": "bis"}), ("DELETE", f"{base}/3", None), ("POST", base, {"texte": "d"})):
+        r = appeler(methode, url, **({"json": corps} if corps else {}))
+        assert r.status_code in (200, 201), (url, r.get_json())
+        verifier(spec, "Ecriture", r.get_json())
+    verifier(spec, "Erreur", appeler("POST", f"{base}/99/done").get_json())
+    verifier(spec, "Erreur", appeler("POST", base, json={"texte": " "}).get_json())
     verifier(spec, "Ecriture", appeler("POST", f"/tasks/{t['id']}/done", json={"note": "ok"}).get_json())
     capture = appeler("POST", "/inbox", json={"texte": "Idée\nAutre idée"})
     assert capture.status_code == 201

@@ -457,3 +457,112 @@ def test_config_show_masque_le_jeton(todo):
     assert "tres-secret" not in r.texte and "masqué" in r.texte
     assert "tres-secret" not in todo("config", "show", "--format", "json", env={"TODO_SERVER_TOKEN": "tres-secret"}).texte
     assert todo("config", "get", "server.token", env={"TODO_SERVER_TOKEN": "tres-secret"}).sortie.strip() == "tres-secret"
+
+
+# ---------------------------------------------------------------- étapes (checklist)
+def _etapes(t):
+    return [(e["texte"], e["fait"]) for e in t["etapes"]]
+
+
+def test_etapes_a_la_creation_et_filtre(api):
+    t = ajouter(api, "Avec", etapes=["a", "b"])
+    assert _etapes(t) == [("a", False), ("b", False)] and t["progression"] == {"faits": 0, "total": 2}
+    ajouter(api, "Sans")
+    api.todo("step", "done", t["id"], "1", "2")
+    assert [x["titre"] for x in api.get("/tasks?steps=done")[1]["tasks"]] == ["Avec"]
+    assert [x["titre"] for x in api.get("/tasks?steps=none")[1]["tasks"]] == ["Sans"]
+    assert api.get("/tasks?steps=n-importe-quoi")[0] in (400, 422)
+
+
+def test_etapes_ajout_cycle_complet(api):
+    t = ajouter(api, "T")
+    statut, corps, h = api.post(f"/tasks/{t['id']}/steps", {"texte": "Une"})
+    assert statut == 201 and h["Location"] == f"{P}/tasks/{t['id']}" and h["ETag"]
+    assert _etapes(corps["tasks"][0]) == [("Une", False)] and corps["ajoutees"]
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/steps", {"etapes": ["- Deux", "Trois"]})
+    assert statut == 201 and [e["texte"] for e in corps["tasks"][0]["etapes"]] == ["Une", "Deux", "Trois"]
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/steps/2/done")
+    assert statut == 200 and corps["tasks"][0]["progression"] == {"faits": 1, "total": 3}
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/steps/2/undone")
+    assert corps["tasks"][0]["progression"]["faits"] == 0
+    statut, corps, _ = api.patch(f"/tasks/{t['id']}/steps/3", {"texte": "Trois bis"})
+    assert statut == 200 and corps["tasks"][0]["etapes"][2]["texte"] == "Trois bis"
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/steps/3/move", {"to": 1})
+    assert [e["texte"] for e in corps["tasks"][0]["etapes"]] == ["Trois bis", "Une", "Deux"]
+    statut, corps, _ = api.delete(f"/tasks/{t['id']}/steps/2")
+    assert statut == 200 and [e["texte"] for e in corps["tasks"][0]["etapes"]] == ["Trois bis", "Deux"]
+
+
+def test_etape_designee_par_son_identifiant_stable(api):
+    t = ajouter(api, "T", etapes=["a", "b", "c"])
+    ids = [e["id"] for e in t["etapes"]]
+    api.post(f"/tasks/{t['id']}/steps/{ids[0]}/move", {"to": 3})
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/steps/{ids[0]}/done")      # désormais en position 3
+    assert statut == 200
+    assert _etapes(corps["tasks"][0]) == [("b", False), ("c", False), ("a", True)]
+    assert api.post(f"/tasks/{t['id']}/steps/s99/done")[0] == 404
+    assert api.post(f"/tasks/{t['id']}/steps/abc/done")[0] == 404
+
+
+@pytest.mark.parametrize("methode,chemin,corps,statut,code", [
+    ("POST", "/steps/9/done", None, 404, "invalid_step_number"),
+    ("POST", "/steps", {"texte": " "}, 422, "empty_step"),
+    ("POST", "/steps", {"texte": "x" * 201}, 422, "step_too_long"),
+    ("POST", "/steps", {}, 422, "invalid_combination"),
+    ("POST", "/steps", {"texte": "a", "etapes": ["b"]}, 422, "invalid_combination"),
+    ("POST", "/steps", {"inconnu": 1}, 400, "invalid_body"),
+    ("PATCH", "/steps/1", {"texte": ""}, 422, "empty_step"),
+    ("POST", "/steps/1/move", {"to": 9}, 422, "invalid_step_position"),
+    ("POST", "/steps/1/move", {"to": "x"}, 422, "invalid_step_position"),
+])
+def test_etapes_erreurs(api, methode, chemin, corps, statut, code):
+    t = ajouter(api, "T", etapes=["a"])
+    s, c, _ = api.appeler(methode, f"/tasks/{t['id']}{chemin}", corps)
+    assert (s, c["error"]["code"]) == (statut, code), c
+
+
+def test_etapes_limite_de_20_et_lot_atomique(api):
+    t = ajouter(api, "T", etapes=[f"e{i}" for i in range(19)])
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/steps", {"etapes": ["x", "y"]})
+    assert statut == 422 and corps["error"]["code"] == "too_many_steps"
+    assert len(api.get(f"/tasks/{t['id']}")[1]["etapes"]) == 19
+    assert api.post(f"/tasks/{t['id']}/steps", {"texte": "ok"})[0] == 201
+    assert api.post(f"/tasks/{t['id']}/steps", {"texte": "de trop"})[0] == 422
+
+
+def test_etapes_etag_et_if_match(api):
+    t = ajouter(api, "T", etapes=["a"])
+    _, _, h = api.get(f"/tasks/{t['id']}")
+    ancien = h["ETag"]
+    statut, _, h2 = api.post(f"/tasks/{t['id']}/steps/1/done", entetes={"If-Match": ancien})
+    assert statut == 200 and h2["ETag"] != ancien
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/steps/1/undone", entetes={"If-Match": ancien})
+    assert statut == 412
+    assert api.get(f"/tasks/{t['id']}")[1]["etapes"][0]["fait"] is True
+    assert api.post(f"/tasks/{t['id']}/steps", {"texte": "b"}, entetes={"If-Match": ancien})[0] == 412
+
+
+def test_etapes_tache_inconnue_et_sans_jeton(api):
+    assert api.post("/tasks/abcdef12/steps", {"texte": "a"})[0] == 404
+    t = ajouter(api, "T")
+    r = api.c.post(P + f"/tasks/{t['id']}/steps", json={"texte": "a"})
+    assert r.status_code == 401
+
+
+def test_terminer_avec_etapes_ouvertes_et_force(api):
+    api.todo("config", "set", "steps.on_done", "refuse")
+    t = ajouter(api, "T", etapes=["a"])
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/done")
+    assert statut == 409 and corps["error"]["code"] == "open_steps"
+    assert api.get(f"/tasks/{t['id']}")[1]["statut"] != "TERMINE"
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/done", {"force": True})
+    assert statut == 200 and corps["tasks"][0]["statut"] == "TERMINE"
+    assert api.post(f"/tasks/{t['id']}/done", {"force": "oui"})[0] in (400, 422)
+
+
+def test_auto_done_par_l_api(api):
+    api.todo("config", "set", "steps.auto_done", "true")
+    t = ajouter(api, "T", etapes=["a", "b"])
+    api.post(f"/tasks/{t['id']}/steps/1/done")
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/steps/2/done")
+    assert statut == 200 and corps["terminee"] is True and corps["tasks"][0]["statut"] == "TERMINE"

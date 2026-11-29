@@ -123,8 +123,30 @@ class Client:
         return self._tache_ecrite(*self._appel("DELETE", f"/tasks/{id_}", projet, etag=etag))
 
     def action(self, id_, action, corps=None, projet=None, etag=None):
-        """done, undone, start, unstart, postpone, move (`corps` : note, at, to)."""
+        """done, undone, start, unstart, postpone, move (`corps` : note, at, to ; pour `done` : `{"force": True}` termine malgré des étapes ouvertes)."""
         return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/{action}", projet, corps=corps or {}, etag=etag))
+
+    # ------------------------------------------------------------------ étapes (checklist) : `etape` = numéro (1…) ou identifiant (`s3`)
+    def ajouter_etapes(self, id_, etapes, projet=None, etag=None):
+        """Ajoute une étape (`str`) ou plusieurs (liste de `str`, ordre conservé). Retourne (tâche, etag)."""
+        corps = {"texte": etapes} if isinstance(etapes, str) else {"etapes": list(etapes)}
+        return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/steps", projet, corps=corps, etag=etag))
+
+    def cocher_etape(self, id_, etape, projet=None, etag=None):
+        return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/steps/{etape}/done", projet, corps={}, etag=etag))
+
+    def decocher_etape(self, id_, etape, projet=None, etag=None):
+        return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/steps/{etape}/undone", projet, corps={}, etag=etag))
+
+    def modifier_etape(self, id_, etape, texte, projet=None, etag=None):
+        return self._tache_ecrite(*self._appel("PATCH", f"/tasks/{id_}/steps/{etape}", projet, corps={"texte": texte}, etag=etag))
+
+    def deplacer_etape(self, id_, etape, vers, projet=None, etag=None):
+        """`vers` : nouvelle position (1 = en tête)."""
+        return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/steps/{etape}/move", projet, corps={"to": vers}, etag=etag))
+
+    def supprimer_etape(self, id_, etape, projet=None, etag=None):
+        return self._tache_ecrite(*self._appel("DELETE", f"/tasks/{id_}/steps/{etape}", projet, etag=etag))
 
 
 def depuis_reglages(url=None):
