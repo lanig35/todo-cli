@@ -187,6 +187,9 @@ todo list --format json                    # sortie JSON (compatible jq)
 **Le réglage `[list] limit`** est une préférence pour le terminal : il ne tronque que les formats `text` et `table`. Les formats `json` et `plain` (donc les scripts, 
 l'API REST, l'interface web et la TUI, et la sortie redirigée vers un fichier ou un pipe) donnent toujours la liste complète ; `--limit` explicite l'emporte dans tous les cas, `--limit 0` annule le réglage.
 
+`todo list --format json --with-total` émet `{"total": N, "start": D, "tasks": […]}` au lieu du tableau nu : `total` est le nombre de tâches après filtres et avant
+`--start`/`--limit` (c'est ce qui permet de paginer ; l'API REST et la TUI s'en servent).
+
 Options de `list` :
 
 | Option | Effet |
@@ -897,7 +900,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 |---|---|
 | `GET /health` | `{"ok": true, "version": …}` (sans jeton) |
 | `GET /projects` | projets et compteurs (`project list`) |
-| `GET /tasks` | liste `{"tasks": […]}` ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
+| `GET /tasks` | liste `{"tasks": […], "total": N}` (`total` : nombre de tâches après filtres, avant `start`/`limit`, pour paginer) ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
 | `POST /tasks` | ajoute une tâche → `201`, `Location`, `ETag` |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
@@ -1003,6 +1006,15 @@ sa propre **Swagger UI** sur `/api/v1/docs` (page publique ; le bouton « Author
 version fixée et empreintes SRI, donc le navigateur doit pouvoir joindre ce CDN). Les tests vérifient que
 le document décrit exactement les routes réelles et que les réponses respectent ses schémas. Réglage `[server] proxy`
 (`TODO_SERVER_PROXY`) : derrière un proxy HTTPS de confiance seulement.
+
+### Pagination de l'interface web et de la TUI
+
+Avec des milliers de tâches, afficher toute la liste d'un coup devient lent (5 000 tâches : ≈ 5 Mo de HTML côté web, ≈ 2 Mo à charger côté TUI).
+- **Interface web** : la liste est découpée en pages de `[web] page_size` tâches (50 par défaut, `0` = tout sur une page). Les liens *← Précédent* / *Suivant →*
+  (sans JavaScript) conservent les filtres, l'en-tête indique le total et la plage affichée, et les actions (terminer, démarrer…) ramènent à la même page.
+- **TUI** : la liste est chargée par blocs de `[tui] chunk` tâches (200 par défaut, `0` = tout d'un coup). Le bloc suivant arrive quand on approche de la fin
+  de ce qui est chargé ; la touche `End` charge tout le reste. L'en-tête affiche « 200 sur 1 000 tâches » tant qu'il en reste ; un rechargement (`r`, ou après une action)
+  relit autant de tâches qu'il y en avait de chargées, et un changement de filtre ou de projet repart du premier bloc.
 
 ### Interface texte (TUI)
 
@@ -1755,6 +1767,12 @@ webhook_retention = 7   # jours avant d'abandonner un événement de la file
 limit = 30              # 0 = pas de limite ; terminal seulement (text, table)
 overdue_first = true
 
+[web]
+page_size = 50          # tâches par page dans l'interface web ; 0 = tout
+
+[tui]
+chunk = 200             # tâches chargées par bloc dans la TUI ; 0 = tout
+
 [add]
 priority = medium
 date_prefix = optional  # required : une date doit s'écrire @demain dans le titre
@@ -1837,6 +1855,8 @@ soon = 0
 | `server` | `proxy` | `false` | `TODO_SERVER_PROXY` | — |
 | `server` | `timeout` | `30` (secondes par requête) | `TODO_SERVER_TIMEOUT` | — |
 | `server` | `max_body` | `65536` (octets, minimum 1024) | `TODO_SERVER_MAX_BODY` | — |
+| `web` | `page_size` | `50` (0 = tout) | `TODO_WEB_PAGE_SIZE` | — |
+| `tui` | `chunk` | `200` (0 = tout) | `TODO_TUI_CHUNK` | — |
 | `log` | `level` | `info` | `TODO_LOG_LEVEL` | `--log-level` |
 | `log` | `target` | `auto` | `TODO_LOG_TARGET` | — |
 | `log` | `file` | `~/.local/state/todo/todo.log` | `TODO_LOG_FILE` | — |
