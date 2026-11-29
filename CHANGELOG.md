@@ -725,6 +725,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.23.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.23.0
 [3.22.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.22.0
 [3.21.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.21.0
 [3.20.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.20.0
