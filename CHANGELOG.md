@@ -3,6 +3,16 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.29.0] - 2026-11-29
+
+### Ajouté
+
+- **Interface web : notes et pièces jointes dans les listes.** Les listes (accueil, agenda, vues) montrent `📝 2` (notes) et `📎 1` (pièces jointes) à côté du titre,
+  avec le nombre de chacune, quand la tâche en a ; chaque badge renvoie vers la section correspondante de la fiche (`#notes`, `#pieces`), dont les titres affichent
+  désormais le nombre. Rien ne s'affiche pour une tâche sans note ni pièce jointe.
+- **TUI : mêmes indicateurs.** La liste montre `✎2` (notes) et `⧉1` (pièces jointes) après le titre (et la progression des étapes) ; la fiche affiche « Pièces jointes (N) »
+  comme « Notes (N) ». Sur un écran étroit, le titre passe avant les indicateurs. L'aide (`?`) les explique.
+
 ## [3.28.0] - 2026-11-29
 
 ### Ajouté
@@ -804,6 +814,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.29.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.29.0
 [3.28.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.28.0
 [3.27.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.27.0
 [3.26.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.26.0

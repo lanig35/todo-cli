@@ -23,6 +23,7 @@ TEXTE_AIDE = [
     ("Liste", ""),
     ("  j k ↑ ↓ PgUp PgDn Home End", "naviguer"),
     ("  Entrée / l", "ouvrir la fiche"),
+    ("  ✎2 ⧉1 [2/5]", "dans la liste : nombre de notes, de pièces jointes, étapes cochées / total"),
     ("  a", "ajouter (saisie rapide : « Appeler Paul demain !high #pro »)"),
     ("  i", "capturer dans la boîte : une idée à trier plus tard (même saisie rapide)"),
     ("  I", "afficher la boîte (tâches à trier, la plus ancienne d'abord) / revenir aux tâches"),
@@ -104,7 +105,11 @@ def ligne_tache(t, n, aujourdhui):
     fixe = 2 + 2 + 9 + 11 + (4 if age is not None else 0)         # marque, priorité, id, échéance, âge
     etapes = t.get("etapes") or []
     suffixe = f" [{sum(1 for e in etapes if e['fait'])}/{len(etapes)}]" if etapes else ""
-    reste = max(n - fixe - len(suffixe), 0)
+    notes, pieces = len(t.get("notes") or []), len(t.get("pieces_jointes") or [])
+    indicateurs = (f" ✎{notes}" if notes else "") + (f" ⧉{pieces}" if pieces else "")       # notes, pièces jointes (glyphes sur une cellule)
+    if n - fixe - len(suffixe) - len(indicateurs) < 12:           # écran étroit : le titre passe avant les indicateurs
+        indicateurs = ""
+    reste = max(n - fixe - len(suffixe) - len(indicateurs), 0)
     largeur_tags = min(largeur(tags), reste // 3) if tags else 0
     largeur_titre = max(reste - largeur_tags - (1 if largeur_tags else 0), 0)
     segments = [(marque + " ", "vert" if fait else "cyan" if marque == "▶" else "jaune" if marque == "!" else "normal"),
@@ -115,6 +120,8 @@ def ligne_tache(t, n, aujourdhui):
     segments.append((ajuster(t["titre"], largeur_titre), "dim" if fait else "normal"))
     if suffixe:
         segments.append((suffixe, "vert" if all(e["fait"] for e in etapes) else "cyan"))
+    if indicateurs:
+        segments.append((indicateurs, "dim"))
     if largeur_tags:
         segments.append((" " + ajuster(tags, largeur_tags), "cyan"))
     return segments
@@ -169,7 +176,7 @@ def lignes_fiche(t, n, sel=None):
             L.append((f"  {note.get('date', '')}" + (f" · {note['action']}" if note.get("action") not in (None, "note") else ""), "dim"))
             L += [(x, "normal") for x in _paragraphe(note.get("texte", ""), n, "    ")]
     if t.get("pieces_jointes"):
-        L += [("", "normal"), ("Pièces jointes", "gras")] + [("  " + str(p.get("nom", p) if isinstance(p, dict) else p), "normal") for p in t["pieces_jointes"]]
+        L += [("", "normal"), (f"Pièces jointes ({len(t['pieces_jointes'])})", "gras")] + [("  " + str(p.get("nom", p) if isinstance(p, dict) else p), "normal") for p in t["pieces_jointes"]]
     return L
 
 

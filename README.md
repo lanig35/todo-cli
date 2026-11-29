@@ -962,7 +962,7 @@ système et s'adapte au téléphone.
 **Étapes (checklist).** La fiche d'une tâche a une section **Étapes** : barre de progression (`<progress>`, sans JavaScript ni style en ligne),
 une case ☐ / ☑ par étape (un clic coche ou décoche), le texte modifiable en place (✎), les boutons ↑ ↓ pour l'ordre, ✕ pour supprimer, et une zone
 « Ajouter des étapes » (une par ligne, une puce `- ` en tête est retirée ; 20 étapes au plus). Le formulaire d'ajout d'une tâche a aussi un champ
-« Étapes ». Dans les listes (accueil, agenda, vues), un badge `☑ 2/5` renvoie vers la checklist. Un clic sur une fiche modifiée ailleurs est refusé (ETag), comme
+« Étapes ». Dans les listes (accueil, agenda, vues), un badge `☑ 2/5` renvoie vers la checklist. Les badges `📝 2` (notes) et `📎 1` (pièces jointes) donnent le nombre de chacune et renvoient vers la section correspondante de la fiche ; ils n'apparaissent que s'il y en a, et la fiche affiche le nombre à côté des titres « Notes » et « Pièces jointes ». Un clic sur une fiche modifiée ailleurs est refusé (ETag), comme
 pour les autres formulaires ; `[steps] auto_done` et `[steps] on_done` s'appliquent (message « la tâche est terminée », ou refus expliqué).
 
 Comme l'API, l'interface ne touche pas à la base : chaque action lance le CLI (hooks, journal, verrous et `todo undo` inclus ;
@@ -1027,7 +1027,7 @@ todo tui --url https://todo.example.org -p perso
 | `g` `S` | agenda · statistiques |
 | `r` `?` `q` | recharger · aide · quitter |
 
-La liste affiche la progression des étapes (`[2/5]`) et la fiche les détaille. `d` sur une tâche dont des étapes restent à cocher et que `[steps] on_done` refuse propose « Terminer quand même ? » (`done` avec `force`).
+La liste affiche, après le titre, la progression des étapes (`[2/5]`), le nombre de notes (`✎2`) et de pièces jointes (`⧉1`), seulement s'il y en a (sur écran étroit, le titre passe avant ces indicateurs) ; la fiche détaille les étapes. `d` sur une tâche dont des étapes restent à cocher et que `[steps] on_done` refuse propose « Terminer quand même ? » (`done` avec `force`).
 Les appels réseau tournent dans un fil : l'écran reste vivant pendant que le serveur répond. Les modifications faites depuis une
 fiche envoient `If-Match` : si la tâche a changé ailleurs entre-temps, elle est relue au lieu d'être écrasée. Réglages
 `[client]` : `url`, `token`, `timeout`. Le jeton ne se passe jamais en argument (visible dans `ps`) ; `config show` le masque.

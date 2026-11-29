@@ -129,7 +129,7 @@
   {% else %}<div class="card-body border-top text-body-secondary small">Limite atteinte : 20 étapes par tâche.</div>{% endif %}
 </div>
 
-<h2 class="h5 mt-4">Notes</h2>
+<h2 class="h5 mt-4" id="notes">Notes{% if t.notes %} <span class="badge text-bg-light border">{{ t.notes|length }}</span>{% endif %}</h2>
 <div class="card shadow-sm mb-4">
   <ul class="list-group list-group-flush">
     {% for n in t.notes %}
@@ -144,7 +144,7 @@
   </form>
 </div>
 {% if t.pieces_jointes %}
-<h2 class="h5">Pièces jointes</h2>
+<h2 class="h5" id="pieces">Pièces jointes <span class="badge text-bg-light border">{{ t.pieces_jointes|length }}</span></h2>
 <ul>{% for p in t.pieces_jointes %}<li>{{ p.get('nom', p) if p is mapping else p }}</li>{% endfor %}</ul>
 {% endif %}
 {% endblock %}
