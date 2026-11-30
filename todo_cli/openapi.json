@@ -2167,7 +2167,7 @@
         ],
         "operationId": "changes",
         "summary": "Journal des changements",
-        "description": "Flux de changements (esquisse CouchDB `_changes`), lecture instantanée : les tâches modifiées après la séquence `since`, dans l'ordre. Le journal ne contient que des identifiants ; `include_docs` ajoute la tâche courante. Les filtres `tag`, `status` et `prio` écartent les tâches qui existent encore sans correspondre ; suppressions et `resync` passent toujours. Avec `feed=longpoll`, une requête en attente occupe un thread du serveur : leur nombre est limité par `[server] changes_max_feeds` (503 `too_many_feeds` au-delà).",
+        "description": "Flux de changements (esquisse CouchDB `_changes`), lecture instantanée : les tâches modifiées après la séquence `since`, dans l'ordre. Le journal ne contient que des identifiants ; `include_docs` ajoute la tâche courante. Les filtres `tag`, `status` et `prio` écartent les tâches qui existent encore sans correspondre ; suppressions et `resync` passent toujours. Avec `feed=longpoll`, une requête en attente occupe un thread du serveur : leur nombre est limité par `[server] changes_max_feeds` (503 `too_many_feeds` au-delà). Un flux `eventsource` occupe un thread tant qu'il est connecté : `[server] changes_max_streams` (503 `too_many_feeds` au-delà) ; `[server] changes_heartbeat` règle l'intervalle des messages de maintien. Si `since` n'est plus couvert pendant le flux, un événement `gone` est envoyé puis le flux se ferme.",
         "parameters": [
           {
             "$ref": "#/components/parameters/project"
@@ -2235,12 +2235,13 @@
           {
             "name": "feed",
             "in": "query",
-            "description": "`normal` (défaut) : répond tout de suite ; `longpoll` : si rien de nouveau, attend un changement (jusqu'à `timeout`) puis répond, liste vide à l'expiration.",
+            "description": "`normal` (défaut) : répond tout de suite ; `longpoll` : si rien de nouveau, attend un changement (jusqu'à `timeout`) puis répond ; `eventsource` : flux SSE (`text/event-stream`) qui reste ouvert, un événement `change` par entrée (`id` = séquence, `data` = l'entrée en JSON), des commentaires `: keepalive` entre deux, et la reprise automatique des navigateurs par `Last-Event-ID`. Sans `since` : à partir de maintenant (ou de `Last-Event-ID`).",
             "schema": {
               "type": "string",
               "enum": [
                 "normal",
-                "longpoll"
+                "longpoll",
+                "eventsource"
               ],
               "default": "normal"
             }
@@ -2248,10 +2249,18 @@
           {
             "name": "timeout",
             "in": "query",
-            "description": "Avec `feed=longpoll` : durée maximale d'attente en secondes (défaut et plafond : `[server] changes_max_wait`, 30).",
+            "description": "Avec `feed=longpoll` seulement : durée maximale d'attente en secondes (défaut et plafond : `[server] changes_max_wait`, 30).",
             "schema": {
               "type": "integer",
               "minimum": 0
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "description": "Avec `feed=eventsource` et sans `since` : reprise après la dernière séquence reçue (envoyé par EventSource à la reconnexion).",
+            "schema": {
+              "type": "integer"
             }
           }
         ],
@@ -2262,6 +2271,12 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Changements"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Flux SSE (`feed=eventsource`) : `id: <seq>`, `event: change`, `data: <entrée JSON>`."
                 }
               }
             }
@@ -2276,7 +2291,7 @@
             "$ref": "#/components/responses/Perime"
           },
           "503": {
-            "description": "Trop de flux `longpoll` ouverts (`too_many_feeds`), ou base verrouillée.",
+            "description": "Trop de flux `longpoll` ou `eventsource` ouverts (`too_many_feeds`), ou base verrouillée.",
             "content": {
               "application/json": {
                 "schema": {

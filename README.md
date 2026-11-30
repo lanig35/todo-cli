@@ -902,7 +902,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /projects` | projets et compteurs (`project list`) |
 | `GET /tasks` | liste `{"tasks": […], "total": N}` (`total` : nombre de tâches après filtres, avant `start`/`limit`, pour paginer) ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
 | `POST /tasks` | ajoute une tâche → `201`, `Location`, `ETag` |
-| `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio`, `feed=longpoll` + `timeout` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
+| `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio`, `feed=longpoll` + `timeout`, `feed=eventsource` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
@@ -1039,7 +1039,18 @@ Le client mémorise `last_seq` et reprend de là. Les filtres jugent la tâche *
   reçu. Chaque requête en attente occupe un thread du serveur : `[server] changes_max_feeds` (4 par défaut) limite leur nombre, au-delà **503** `too_many_feeds`.
   Gardez `changes_max_wait` sous le délai de votre proxy et de gunicorn (`--timeout 60` dans l'exemple de déploiement). En Python : `Client.attendre_changements(depuis, timeout=25)`.
 
-Le flux SSE (`feed=eventsource`) n'est pas encore disponible (étude « flux de changements », étape 5).
+- **Flux SSE** : `GET /changes?feed=eventsource` garde la connexion ouverte et envoie un événement `change` par entrée (`id:` = séquence, `data:` = l'entrée en JSON, mêmes
+  filtres et `include_docs` que ci-dessus) ; des commentaires `: keepalive` toutes les `[server] changes_heartbeat` secondes (15) empêchent les proxys de couper la connexion.
+  Sans `since`, part de maintenant ; la **reprise est automatique** : à la reconnexion un navigateur (`EventSource`) renvoie `Last-Event-ID` et rien n'est perdu. Si le journal
+  ne couvre plus la séquence demandée : 410 à l'ouverture, ou événement `gone` puis fermeture en cours de flux. Chaque flux occupe un thread tant qu'il est connecté :
+  `[server] changes_max_streams` (4 par défaut ; **un par TUI ou onglet web ouvert**) limite leur nombre, au-delà 503. Derrière nginx, `X-Accel-Buffering: no` est déjà envoyé ;
+  gardez `proxy_read_timeout` au-dessus de `changes_heartbeat`. En Python : `for entree in Client.suivre_changements("now"): …` (se reconnecte seul).
+  ```bash
+  curl -N -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/api/v1/changes?feed=eventsource"
+  ```
+- **TUI et interface web** s'en servent : la TUI recharge sa liste quand un autre client (web, CLI, API) modifie le projet affiché (message « Liste mise à jour (modifiée ailleurs) ») ;
+  la page de liste web affiche un bandeau « Les tâches ont été modifiées ailleurs — Actualiser » (sans recharger de force : une saisie en cours n'est pas perdue). Le flux de
+  l'interface web, `GET /events`, est protégé par la session et ne transporte aucun contenu de tâche.
 
 ### Pagination de l'interface web et de la TUI
 
@@ -1856,6 +1867,8 @@ soon = 0
 | `inbox` | `steps` | `true` | `TODO_INBOX_STEPS` | — |
 | `server` | `changes_max_wait` | `30` (secondes) | `TODO_SERVER_CHANGES_MAX_WAIT` | — |
 | `server` | `changes_max_feeds` | `4` | `TODO_SERVER_CHANGES_MAX_FEEDS` | — |
+| `server` | `changes_max_streams` | `4` | `TODO_SERVER_CHANGES_MAX_STREAMS` | — |
+| `server` | `changes_heartbeat` | `15` (secondes) | `TODO_SERVER_CHANGES_HEARTBEAT` | — |
 | `changes` | `enabled` | `true` | `TODO_CHANGES_ENABLED` | — |
 | `changes` | `max_entries` | `10000` (par projet) | `TODO_CHANGES_MAX_ENTRIES` | — |
 | `changes` | `retention` | `90` (jours ; 0 = sans limite) | `TODO_CHANGES_RETENTION` | — |

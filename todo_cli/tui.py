@@ -10,6 +10,7 @@ import locale
 import sys
 import textwrap
 import threading
+import time
 import unicodedata
 
 from . import reglages
@@ -215,6 +216,12 @@ def lignes_stats(s, n):
 class Ecran:
     def __init__(self, scr, etat):
         self.scr, self.etat = scr, etat
+        self.client = etat.client
+        self.delai_ecran = 400                               # ms : la boucle se réveille pour voir si la liste a changé ailleurs
+        self.changement = threading.Event()                  # levé par le fil de surveillance (flux SSE)
+        self.arret = threading.Event()
+        self.surveille = (False, None)
+        self.fin_travail = 0.0                               # fin du dernier appel au serveur fait par la TUI elle-même
         self.mode = "liste"                                  # liste | fiche | page | aide
         self.defilement = 0                                  # fiche et pages
         self.page = []                                       # lignes (texte, style) d'une page agenda / stats / aide
@@ -279,7 +286,8 @@ class Ecran:
                 tour += 1
                 self.scr.getch()                             # consomme (et ignore) les touches pendant l'attente
         finally:
-            self.scr.timeout(-1)
+            self.fin_travail = time.monotonic()
+            self.scr.timeout(self.delai_ecran)
             self.attente = ""
             curses.flushinp()
         if "erreur" in resultat:
@@ -624,9 +632,43 @@ class Ecran:
             self.defilement = max(0, self.defilement - (self.scr.getmaxyx()[0] - 4))
         return True
 
+    # ------------------------------------------------------------------ mises à jour en direct
+    def surveiller(self):
+        """(Re)lance la surveillance du journal des changements du projet affiché (flux SSE) dans un fil de fond."""
+        if self.surveille == (True, self.etat.projet):
+            return
+        self.arret.set()                                     # l'ancien fil s'arrête au prochain message du serveur
+        self.arret = arret = threading.Event()
+        self.surveille = (True, self.etat.projet)
+        projet = self.etat.projet
+
+        def travail():
+            try:
+                for _ in self.client.suivre_changements("now", projet=projet, arret=arret):
+                    if arret.is_set():
+                        return
+                    self.changement.set()
+            except Exception:                                # noqa: BLE001 : serveur sans journal, trop de flux, jeton… : la TUI reste utilisable sans
+                pass
+        threading.Thread(target=travail, daemon=True).start()
+
+    def actualiser_si_besoin(self):
+        """Recharge la liste si un autre client (web, CLI, API) l'a modifiée ; seulement quand on regarde la liste."""
+        if self.mode == "liste" and self.changement.is_set() and not self.etat.boite:
+            propre = time.monotonic() - self.fin_travail < 1.5     # sans doute l'écho de notre propre écriture : recharger sans le dire
+            self.changement.clear()
+            self.etat.charger()                              # direct, sans `faire` : celui-ci avale les touches tapées pendant l'attente
+            self.fin_travail = time.monotonic()
+            if not propre:
+                self.etat.dire("Liste mise à jour (modifiée ailleurs)", "info")
+
     def boucle(self):
         self.charger()
+        self.surveiller()
+        self.scr.timeout(self.delai_ecran)
         while True:
+            self.surveiller()
+            self.actualiser_si_besoin()
             self.dessiner()
             try:
                 c = self.scr.get_wch()

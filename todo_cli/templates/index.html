@@ -6,6 +6,11 @@
   <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#nouvelle" aria-expanded="false" aria-controls="nouvelle">+ Nouvelle tâche</button>
 </div>
 
+<div id="live" class="alert alert-info d-none d-flex flex-wrap justify-content-between align-items-center gap-2 py-2" role="status" data-events="{{ url_for('evenements') }}">
+  <span>Les tâches ont été modifiées ailleurs (<span id="live-count"></span>).</span>
+  <a class="alert-link" href="{{ chemin }}">Actualiser</a>
+</div>
+
 <form method="post" action="{{ url_for('form_capturer') }}" class="input-group mb-3">
   {{ csrf() }}<input type="hidden" name="next" value="{{ chemin }}">
   <span class="input-group-text" aria-hidden="true">📥</span>

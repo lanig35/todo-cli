@@ -7,6 +7,7 @@ Utilisé par la TUI (`todo tui`) ; utilisable seul :
     tache, etag = c.ajouter({"titre": "Appeler Paul", "priorite": "high"})
     c.action(tache["id"], "done", etag=etag)
 """
+import json
 import os
 
 PREFIXE = "/api/v1"
@@ -96,6 +97,59 @@ class Client:
         """
         params = {"since": depuis, "feed": "longpoll", "timeout": timeout, **{k: v for k, v in options.items() if v not in (None, "")}}
         return self._appel("GET", "/changes", projet, params, delai=timeout + max(self.delai, 10))[0]
+
+    def suivre_changements(self, depuis="now", projet=None, silence=45, arret=None, **options):
+        """Générateur : une entrée du journal par changement, en continu (flux SSE `GET /changes?feed=eventsource`).
+
+        Se reconnecte seul après une coupure en reprenant à la dernière séquence reçue (`Last-Event-ID`). `depuis` : numéro ou
+        `now`. `silence` : secondes sans aucun message (même de maintien) avant de considérer la connexion morte.
+        `arret` : un threading.Event ; une fois levé, le générateur se termine au prochain message reçu (au plus un message de maintien plus tard).
+        Lève ErreurClient si le serveur refuse (401, 410 journal trop ancien, 503 trop de flux…) ; fermer le générateur coupe la connexion.
+        """
+        import time
+        derniere = self.changements("now", projet)["last_seq"] if depuis == "now" else depuis      # numéro fixe : rien de perdu à la reconnexion
+        while arret is None or not arret.is_set():
+            params = {"since": derniere, "feed": "eventsource", **{k: v for k, v in options.items() if v not in (None, "")}}
+            if projet:
+                params["project"] = projet
+            try:
+                r = self.session.get(self.base + "/changes", params=params, stream=True, timeout=(self.delai, silence),
+                                     headers={"Accept": "text/event-stream"})
+            except self.requests.exceptions.RequestException:
+                time.sleep(3)
+                continue
+            try:
+                if r.status_code >= 400:
+                    try:
+                        erreur = r.json().get("error", {})
+                    except ValueError:
+                        erreur = {}
+                    raise ErreurClient(r.status_code, erreur.get("code", "http_error"), erreur.get("message") or f"erreur HTTP {r.status_code}")
+                evenement, donnees = "message", []
+                try:
+                    for ligne in r.iter_lines(decode_unicode=True):
+                        if arret is not None and arret.is_set():
+                            return
+                        if ligne is None:
+                            continue
+                        if ligne == "":
+                            if donnees:
+                                charge = json.loads("\n".join(donnees))
+                                if evenement == "change":
+                                    derniere = charge["seq"]
+                                    yield charge
+                                elif evenement in ("gone", "error"):
+                                    raise ErreurClient(410 if evenement == "gone" else 500, charge.get("code", evenement), charge.get("message", evenement))
+                            evenement, donnees = "message", []
+                        elif ligne.startswith("event:"):
+                            evenement = ligne[6:].strip()
+                        elif ligne.startswith("data:"):
+                            donnees.append(ligne[5:].lstrip())
+                except self.requests.exceptions.RequestException:
+                    pass                                      # coupure ou silence trop long : on se reconnecte
+            finally:
+                r.close()
+            time.sleep(1)
 
     def tache(self, id_, projet=None):
         """(tâche, etag)."""

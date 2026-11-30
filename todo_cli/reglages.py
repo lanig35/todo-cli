@@ -174,6 +174,12 @@ REGLAGES = (
     Reglage("server", "changes_max_feeds", "int", 4,
             "Nombre maximal de requêtes `GET /changes?feed=longpoll` en attente en même temps (chacune occupe un thread) ; au-delà : 503.",
             minimum=1),
+    Reglage("server", "changes_max_streams", "int", 4,
+            "Flux SSE de `GET /changes?feed=eventsource` ouverts en même temps (chacun occupe un thread tant qu'il reste connecté, sans limite de durée) ; "
+            "au-delà : 503. Compter un par TUI ou onglet web ouvert.", minimum=1),
+    Reglage("server", "changes_heartbeat", "int", 15,
+            "Flux SSE : secondes entre deux messages de maintien (`: keepalive`), pour que les proxys ne coupent pas une connexion silencieuse ; "
+            "doit rester sous leur délai de lecture.", minimum=1),
     Reglage("server", "max_body", "int", 65536, "Taille maximale du corps d'une requête, en octets.", minimum=1024),
     Reglage("steps", "on_done", "choix", "warn",
             "Terminer (`done`) une tâche qui a encore des étapes à cocher : warn (on la termine et on prévient), ask (confirmation ; "
