@@ -18,7 +18,7 @@ from datetime import datetime
 from . import __version__
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import couleurs, etapes, journal, revision
+from . import couleurs, etapes, journal, revision, tombes
 from .dates import _parser_recurrence, lire_instant
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_notes
@@ -268,6 +268,8 @@ def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text"):
     if not simuler and (plan or supprimees):
         with dbm.open(config.DB_NAME, 'c') as db, dbm.open(config.ARCHIVE_NAME, 'c') as archive:
             if mode == "remplacer":
+                gardees = {identifiant for _, _, identifiant, _ in plan}
+                tombes.enregistrer([(i, t) for i, t in versions.items() if i not in gardees])    # les tâches absentes du fichier sont supprimées
                 for base in (db, archive):
                     for cle in list(base.keys()):
                         del base[cle]

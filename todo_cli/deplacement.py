@@ -16,7 +16,7 @@ import dbm
 import json
 import os
 
-from . import config, couleurs, journal, pieces_jointes, revision
+from . import config, couleurs, journal, pieces_jointes, revision, tombes
 from .stockage import _afficher_bilan_lot, _base_existe, _normaliser_tache, _resoudre_ids
 from .sauvegardes import sauvegarder_base
 
@@ -119,6 +119,7 @@ def deplacer_taches(ids, cible):
                 revision.ecrire(db_source, identifiant, r)
             for identifiant, t in a_deplacer.items():
                 del db_source[identifiant]
+                tombes.enregistrer([(identifiant, t)])
                 pieces_jointes.deplacer_vers_projet(identifiant, cible)
                 print(f" {couleurs.CLR_DONE}➡️ {couleurs.CLR_RESET} Tâche '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' déplacée "
                       f"vers le projet {couleurs.CLR_BOLD}{cible}{couleurs.CLR_RESET} {couleurs.CLR_DIM}(id: {identifiant[:8]}){couleurs.CLR_RESET}")

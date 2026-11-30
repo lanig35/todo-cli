@@ -233,6 +233,9 @@ REGLAGES = (
     Reglage("sync", "machine", "texte", "",
             "Identifiant de cette machine, inscrit dans les tâches qu'elle modifie (synchronisation entre machines) ; minuscules, chiffres, - et _, "
             "32 caractères au plus. Vide : identifiant tiré au hasard à la première écriture et gardé dans le fichier machine_id du stockage."),
+    Reglage("sync", "tombstone_retention", "int", 3,
+            "Mois pendant lesquels la trace d'une tâche supprimée (sa tombe) est gardée pour la synchronisation ; passé ce délai, "
+            "une machine restée hors ligne plus longtemps pourrait ressusciter la tâche. 0 = ne jamais purger.", minimum=0),
     Reglage("log", "level", "choix", "info",
             "Niveau du journal : off, error, warning, info (actions et erreurs) ou debug (ajoute les lectures).",
             choix=("off", "error", "warning", "info", "debug")),

@@ -34,6 +34,7 @@ _FICHIERS = {
     "LOCK_FILE": "todo.lock",              # verrou de la base
     "WEBHOOK_QUEUE": "webhook_queue.json", # événements du webhook à renvoyer (hors base)
     "CHANGES_FILE": "changes.jsonl",       # journal des changements (hors base : ni sauvegardé ni touché par restore/reset/undo)
+    "TOMBSTONES_FILE": "tombstones.json",  # tombes des suppressions, pour la synchronisation (hors base : ni sauvegardé ni touché par restore/reset/undo)
     "VIEWS_FILE": "views.json",            # vues enregistrées (hors base : ni sauvegardé ni touché par restore/reset/undo)
 }
 # Fichiers communs à tous les projets, relatifs à la racine du stockage

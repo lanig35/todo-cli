@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import revision
+from . import revision, tombes
 from . import couleurs, dependances, etapes, hooks, journal
 from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, _libelle_recurrence, _parse_date, _parser_recurrence, _prochaine_echeance, _resoudre_date, _sans_accents
 from . import notes as carnet
@@ -339,6 +339,7 @@ def rouvrir_tache(ids, note=None):
                         continue
                     if suivante is not None:
                         del db[cle_suivante]
+                        tombes.enregistrer([(t['suivante'], suivante)])
                         echeance_supprimee = suivante['date_echeance']
                 t['suivante'] = None
 
@@ -536,10 +537,12 @@ def supprimer_tache(ids, note=None):
         cles, echecs = _resoudre_ids(db, ids)
         for key in cles:
             try:
-                titre = _normaliser_tache(db[key])['titre']
+                derniere = _normaliser_tache(db[key])
+                titre = derniere['titre']
             except ValueError:
-                titre = None  # entrée corrompue : on peut quand même la supprimer
+                derniere, titre = None, None  # entrée corrompue : on peut quand même la supprimer
             del db[key]
+            tombes.enregistrer([(key.decode('utf-8', errors='replace'), derniere)])
             supprimees.append(key.decode('utf-8', errors='replace'))
             journal.noter(ids=[key], titres=[titre] if titre else None, modifie=True)
             detail = f" : '{couleurs.CLR_BOLD}{titre}{couleurs.CLR_RESET}'" if titre else ""
