@@ -40,7 +40,7 @@ from . import config, journal, reglages
 _IGNOREES = ("view_", "project_")
 _SUPPRESSIONS = ("remove",)          # la tâche a quitté le projet
 # Commandes qui touchent à un nombre inconnu de tâches sans toujours les désigner : on compare la base avant/après.
-GLOBALES = ("undo", "restore", "reset", "import", "seed", "archive", "unarchive",
+GLOBALES = ("undo", "restore", "reset", "import", "seed", "sync", "archive", "unarchive",
             "inbox_add", "inbox_file", "inbox_mail", "inbox_fetch", "inbox_triage", "inbox_clear")
 MAX_DIFFERENCES = 1000               # au-delà, une seule entrée `resync` (le lecteur relit tout) plutôt que des milliers d'entrées
 PAS_SURVEILLANCE = 0.5               # secondes entre deux regards sur le journal (--follow)

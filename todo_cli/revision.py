@@ -133,6 +133,12 @@ def contenu_sans_revision(t):
     return {k: v for k, v in t.items() if k not in CHAMPS and k not in ("id", "projet")}
 
 
+def recopier(db, cle, t):
+    """Écrit `t` tel quel, révision comprise (version reçue d'une autre machine, déjà estampillée : on ne la re-date pas)."""
+    db[cle] = json.dumps(t)
+    return t
+
+
 def ecrire(db, cle, t, *precedents):
     """Écrit la tâche `t` dans la base DBM `db` sous la clé `cle`, estampillée (point d'entrée unique des écritures)."""
     estampiller(t, *precedents)

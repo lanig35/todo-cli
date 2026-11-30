@@ -3,6 +3,29 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.3.0] - 2026-11-30
+
+Synchronisation, étape 3 : **`todo sync --pull`**, premier bénéfice visible du plan. Une machine copie ce qu'une machine de référence (`todo serve`) a de plus récent ; rien n'est envoyé, donc aucun conflit possible à ses dépens.
+
+### Ajouté
+
+- **`todo sync --pull [URL]`** (groupe `data`, raccourci `todo sync`) : lit la référence par l'API (journal des changements, tâches, tombes) et applique, tâche par tâche, **la version la plus récente** (`rev`/`origine`/`maj`). Options : `--remote-project`, `--full`, `--dry-run`, `--format json`. Le jeton est celui du client (`TODO_CLIENT_TOKEN`).
+- Point de reprise `sync_<empreinte>.json` par couple serveur/projet ; relecture complète si le journal ne le couvre plus (410), si le fichier est abîmé ou avec `--full`.
+- **Rapport des écrasements** : une version écrite sur cette machine et remplacée par une version plus récente de la référence est listée (`ecrasees`, message `Version locale écrasée`), jamais en silence. Les versions locales plus récentes sont gardées (`conservees`).
+- Les suppressions se propagent par les tombes (étape 2) : tombe plus récente que la tâche locale → suppression locale et tombe adoptée ; tâche plus récente que la tombe → gardée.
+- API : `GET /tombstones` (tombes du projet, avec le jeton), `Client.tombes()` ; OpenAPI mise à jour.
+- Le pull est sauvegardé comme une écriture (`todo undo` l'annule) et journalisé dans les changements locaux.
+
+### Notes
+
+- La lecture du réseau se fait avant de prendre le verrou local.
+- Les tâches archivées ici ne sont pas touchées (étape 5). Les pièces jointes ne voyagent pas : seules leurs métadonnées, sans le lien local.
+- Le journal des changements ne porte toujours pas `rev` : le pull compare les versions des tâches elles-mêmes (`include_docs`), ce qui n'en a pas besoin.
+
+### Compatibilité
+
+- Aucune rupture : nouvelle commande, nouvelle route, aucun format existant modifié.
+
 ## [4.2.0] - 2026-11-30
 
 Synchronisation, étape 2 : la trace des suppressions. Rien ne se synchronise encore ; sans cette trace, une machine ne pourrait pas distinguer une tâche supprimée d'une tâche qu'elle n'a jamais reçue.
@@ -942,6 +965,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.3.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.3.0
 [4.2.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.2.0
 [4.1.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.1.0
 [4.0.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.0.0

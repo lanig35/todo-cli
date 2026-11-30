@@ -22,7 +22,7 @@ import sys
 import threading
 import time
 
-from . import __version__, changements, config
+from . import __version__, changements, config, tombes
 
 PREFIXE = "/api/v1"
 _RE_ID = re.compile(r"^[0-9a-fA-F-]{1,36}$")
@@ -459,6 +459,12 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
                 raise ErreurApi(400, "invalid_parameter", "« n » doit être un entier")
             options += ["-n", request.args["n"]]
         return repondre({"tasks": moteur.json(["next"], projet_demande(), options)})
+
+    @app.get(PREFIXE + "/tombstones")
+    def tombes_():
+        """Tombes du projet (suppressions à propager lors d'une synchronisation) : lecture du fichier, sans sous-processus de plus."""
+        dossier = moteur.json(["project", "current"], projet_demande())["dossier"]
+        return repondre({"tombstones": tombes.lire(os.path.join(dossier, config._FICHIERS["TOMBSTONES_FILE"]))})
 
     flux_ouverts = {"longpoll": 0, "eventsource": 0}
     verrou_flux = threading.Lock()
