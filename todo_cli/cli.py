@@ -30,7 +30,7 @@ from .echange import exporter, importer
 from .formats import FORMATS, colonnes_tache, resoudre as resoudre_format
 from .notes import commande_note
 from . import boite
-from . import ecriture_json, etapes, hooks, pieces_jointes, vues, webhook
+from . import ecriture_json, etapes, hooks, pieces_jointes, synchro, vues, webhook
 from .taches import ajouter_tache, annuler_demarrage, demarrer_taches, marquer_terminee, modifier_tache, reporter_taches, rouvrir_tache, supprimer_tache
 
 
@@ -666,6 +666,17 @@ def _sequence(valeur):
     return n
 
 
+def _args_sync(p):
+    p.add_argument('--pull', nargs='?', const='', default=None, metavar='URL',
+                   help="Lire la machine de référence et appliquer ici ce qui est plus récent (sans rien lui envoyer) ; "
+                        "sans URL : [client] url. Le jeton est celui du client : TODO_CLIENT_TOKEN")
+    p.add_argument('--remote-project', dest='remote_project', default=None, metavar='NOM',
+                   help="Projet de la référence à lire (défaut : le projet courant, de même nom)")
+    p.add_argument('--full', action='store_true', help="Relire toutes les tâches au lieu de reprendre au point de reprise")
+    p.add_argument('--dry-run', action='store_true', help="Indique ce qui changerait, sans rien modifier ni garder de point de reprise")
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format du bilan (json : compatible jq)")
+
+
 def _args_changes(p):
     p.add_argument('--since', type=_sequence, default=None, metavar='SEQ',
                    help="Changements après cette séquence (défaut 0 : depuis le début du journal, ou now avec --follow ; now : la dernière, donc aucun)")
@@ -1171,11 +1182,12 @@ _GROUPES = [
         ('export', 'export', _args_export, 'Exporter les tâches (et l\'archive) en JSON', {}),
         ('import', 'import', _args_import, 'Importer des tâches depuis un fichier JSON', {}),
         ('changes', 'changes', _args_changes, 'Journal des changements : ce qui a été modifié depuis une séquence donnée', {}),
+        ('sync', 'sync', _args_sync, 'Synchroniser avec une machine de référence (`todo serve`) : --pull applique ce qu\'elle a de plus récent', {}),
     ]),
 ]
 # Raccourcis de premier niveau (même syntaxe que dans le groupe) : nom -> (groupe, verbe)
 _RACCOURCIS = {'add': 'task', 'list': 'task', 'show': 'task', 'done': 'task', 'next': 'task',
-               'agenda': 'report', 'undo': 'admin', 'serve': 'server', 'tui': 'server', 'changes': 'data'}
+               'agenda': 'report', 'undo': 'admin', 'serve': 'server', 'tui': 'server', 'changes': 'data', 'sync': 'data'}
 _VERBES = {g: {v[0] for v in verbes} for g, _, verbes in _GROUPES}
 _OPTIONS_A_VALEUR = {'--color', '--log-level', '--config', '--project', '-p'}
 
@@ -1298,6 +1310,8 @@ def _mode_verrou(args):
         return None
     if c in ('project_rename', 'project_delete'):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
+    if c == 'sync':
+        return None                    # le verrou n'est pris qu'après la lecture du réseau, le temps d'appliquer (voir synchro.tirer)
     if c == 'changes':
         return None                    # le journal a son propre verrou (ajout seulement) : lecture sans toucher à la base
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
@@ -1623,6 +1637,12 @@ def main():
         peupler_fausses_taches(args.count)
     elif args.commande == 'changes':
         _afficher_changements(args)
+    elif args.commande == 'sync':
+        if args.pull is None:
+            journal.echec("missing_argument")
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} indiquez le sens : `todo sync --pull [URL]` (l'envoi arrive dans une version suivante).", file=sys.stderr)
+            sys.exit(2)
+        succes = synchro.tirer(args.pull, args.remote_project, args.full, args.dry_run, args.format)
     elif args.commande == 'agenda':
         if args.days is not None and args.days > 366:
             journal.echec("days_limit")

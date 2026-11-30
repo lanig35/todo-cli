@@ -99,6 +99,22 @@ def enregistrer(supprimees, fichier=None):
     _ecrire(tombes, fichier)
 
 
+def adopter(distantes, fichier=None):
+    """Fusionne des tombes reçues d'une autre machine : pour chaque identifiant, la plus récente est gardée. Retourne les adoptées."""
+    fichier = fichier or chemin()
+    valides = {i: t for i, t in distantes.items() if _valide(t)}
+    if not valides:
+        return {}
+    os.makedirs(os.path.dirname(fichier), exist_ok=True)
+    tombes = _charger_pour_ecriture(fichier)
+    adoptees = {i: dict(t) for i, t in valides.items() if i not in tombes or revision.cle_ordre(t) > revision.cle_ordre(tombes[i])}
+    if adoptees:
+        tombes.update(adoptees)
+        maintenant, mois = time.time(), reglages.obtenir("sync", "tombstone_retention")
+        _ecrire({i: t for i, t in tombes.items() if not _expiree(t, maintenant, mois)}, fichier)
+    return adoptees
+
+
 def oublier(identifiants, fichier=None):
     """Retire les tombes d'identifiants redevenus vivants (sans effet s'il n'y en a pas)."""
     fichier = fichier or chemin()

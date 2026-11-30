@@ -50,7 +50,7 @@ Python 3.11 ou plus est requis (développé avec Python 3.13). Aucune dépendanc
 
 ```bash
 pipx install git+https://github.com/lanig35/todo-cli          # dernière version de main
-pipx install git+https://github.com/lanig35/todo-cli@v4.2.0  # une version précise (tag)
+pipx install git+https://github.com/lanig35/todo-cli@v4.3.0  # une version précise (tag)
 pipx upgrade todo-cli                                          # mise à jour ; pipx uninstall todo-cli pour retirer
 ```
 
@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
 | `admin` | `undo`, `restore`, `reset`, `seed`, `doctor` |
-| `data` | `export`, `import`, `changes` (journal des changements ; raccourci `todo changes`) |
+| `data` | `export`, `import`, `changes` (journal des changements ; raccourci `todo changes`), `sync` (synchronisation avec une machine de référence ; raccourci `todo sync`) |
 
 Raccourcis : `todo add`, `list`, `show`, `done`, `next`, `agenda`, `undo`, `serve`, `tui` (= `task add`, `task list`, … `report agenda`,
 `admin undo`) ; `serve` et `tui` correspondent à `server serve` et `server tui`. `todo GROUPE --help` détaille un groupe.
@@ -795,7 +795,7 @@ Corps de la requête (une requête par commande, pas par tâche), en-têtes `Con
 
 ```json
 {"event": "done", "project": "default", "count": 1, "ids": ["0d6a0a67-16c5-4995-8e2b-eea56700c8ad"],
- "version": "4.2.0", "time": "2026-11-22T22:30:12+0100",
+ "version": "4.3.0", "time": "2026-11-22T22:30:12+0100",
  "tasks": [{"id": "0d6a0a67-…", "titre": "Rapport", "statut": "TERMINE", "priorite": "high", "tags": ["pro"], "…": "…"}]}
 ```
 
@@ -902,6 +902,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /projects` | projets et compteurs (`project list`) |
 | `GET /tasks` | liste `{"tasks": […], "total": N}` (`total` : nombre de tâches après filtres, avant `start`/`limit`, pour paginer) ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
 | `POST /tasks` | ajoute une tâche → `201`, `Location`, `ETag` |
+| `GET /tombstones` | tombes des tâches supprimées `{"tombstones": {id: {rev, origine, maj, supprimee}}}` (voir *Synchronisation entre machines*) |
 | `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio`, `feed=longpoll` + `timeout`, `feed=eventsource` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
@@ -1093,6 +1094,48 @@ Les appels réseau tournent dans un fil : l'écran reste vivant pendant que le s
 fiche envoient `If-Match` : si la tâche a changé ailleurs entre-temps, elle est relue au lieu d'être écrasée. Réglages
 `[client]` : `url`, `token`, `timeout`. Le jeton ne se passe jamais en argument (visible dans `ps`) ; `config show` le masque.
 Le client Python qui sert à la TUI s'utilise aussi seul dans un script : voir [Client Python](#client-python).
+
+### Synchronisation entre machines
+
+`todo sync --pull` copie sur cette machine ce qu'une **machine de référence** a de plus récent. La référence exécute `todo serve` ;
+les autres machines s'y rapportent (topologie en étoile). Cette première version ne fait que **lire** : rien n'est envoyé à la
+référence, donc aucun conflit n'est possible à ses dépens (l'envoi viendra dans une version suivante).
+
+```bash
+export TODO_CLIENT_TOKEN=…                    # jeton du serveur de référence (jamais en argument)
+todo sync --pull https://todo.example.org     # applique ce que la référence a de plus récent (projet courant, de même nom)
+todo sync --pull                              # URL prise dans [client] url
+todo sync --pull --dry-run                    # indique ce qui changerait, sans rien modifier
+todo sync --pull --full                       # relit toutes les tâches au lieu de reprendre au point de reprise
+todo sync --pull --remote-project travail     # lit le projet « travail » de la référence dans le projet courant
+todo sync --pull --format json                # bilan : ajoutees, mises_a_jour, supprimees, conservees, ecrasees…
+```
+
+Pour chaque tâche, **la version la plus récente gagne**. Chaque tâche porte `rev` (compteur), `origine` (la machine qui l'a écrite)
+et `maj` (horloge hybride, qui ne recule jamais) ; deux machines ont chacune leur identité (`[sync] machine`, sinon un identifiant
+aléatoire gardé dans `machine_id`). Donnez-leur des noms distincts et lisibles.
+
+| Situation | Effet |
+|---|---|
+| tâche absente ici, ou plus ancienne qu'à la référence | copiée telle quelle (révision comprise) |
+| tâche modifiée ici plus récemment | gardée ; comptée dans `conservees` (elle sera envoyée par une version suivante) |
+| version écrite **ici** puis écrasée par une version plus récente de la référence | remplacée, et **signalée** dans le rapport (`ecrasees`, `Version locale écrasée`) : rien n'est écrasé en silence |
+| tâche supprimée à la référence (tombe plus récente que la tâche d'ici) | supprimée ici, tombe adoptée |
+| tâche supprimée ici, encore présente à la référence | reste supprimée, tant que la référence ne l'a pas réécrite depuis |
+| tâche archivée ici | non touchée (`ignorees`) : l'archive se synchronise dans une version suivante |
+
+- **Point de reprise** : après chaque lecture, `sync_<empreinte>.json` (dossier du projet) retient la séquence du journal de la
+  référence, un fichier par couple serveur/projet. La lecture suivante ne demande que les changements depuis ce point ; si le
+  journal ne le couvre plus (410), a été remis à zéro ou si le fichier est abîmé, tout est relu. Les tombes sont toujours lues en
+  entier, donc une suppression n'est jamais manquée. Une machine absente plus longtemps que `[sync] tombstone_retention`
+  (3 mois) risque de voir revenir une tâche supprimée entre-temps : relire avec `--full` ne suffit pas à le savoir, gardez la
+  durée supérieure à vos absences.
+- **Réseau avant verrou** : la lecture de la référence se fait sans verrou ; le verrou local n'est pris que le temps d'appliquer.
+  Le résultat est sauvegardé comme toute écriture : `todo undo` annule un pull (les tâches retirées par l'annulation comptent
+  alors comme supprimées ici).
+- **Pièces jointes** : elles ne voyagent pas. Seules leurs métadonnées sont copiées (sans le lien vers un fichier local) ; placez
+  `[attachments] dir` dans un dossier que vous synchronisez déjà par ailleurs.
+- Une tâche distante invalide est signalée sur stderr et sautée (code de sortie 1) ; les autres sont appliquées.
 
 ### Client Python
 
@@ -2155,6 +2198,9 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `client.py` | Client Python (`requests`) de l'API REST |
 | `tui.py`, `tui_modele.py` | TUI curses (mise en page, boucle) et son modèle sans écran |
 | `web.py` + `templates/`, `static/` | Interface web (pages Jinja, Bootstrap, session, CSRF) |
+| `synchro.py` | `todo sync --pull` : lecture de la référence, comparaison des versions, application, point de reprise |
+| `tombes.py` | tombes des suppressions (`tombstones.json`) |
+| `revision.py` | révision par tâche (`rev`, `origine`, `maj`) et identité de machine |
 | `serveur.py` | API REST Flask (`todo serve`) : sous-processus du CLI, jeton, `ETag`, erreurs |
 | `webhook.py` | webhook HTTP : envoi, signature HMAC, file d'attente et renvoi |
 | `boite.py` | capture rapide : groupe `inbox` (add, file, mail, fetch, list, clear), tâches non triées |
@@ -2269,7 +2315,7 @@ illisible est ignorée avec un avertissement au lieu de faire échouer la comman
 ## Versions et compatibilité
 
 ```bash
-todo --version      # todo 4.2.0
+todo --version      # todo 4.3.0
 ```
 
 Les versions suivent le [versionnement sémantique](https://semver.org/lang/fr/) : `1.0.1` corrige un

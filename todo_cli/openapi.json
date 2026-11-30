@@ -2302,6 +2302,41 @@
           }
         }
       }
+    },
+    "/tombstones": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tâches"
+        ],
+        "operationId": "tombstones",
+        "summary": "Tombes des suppressions",
+        "description": "Les tâches supprimées du projet et la version de leur suppression, conservées `[sync] tombstone_retention` mois. Sert à la synchronisation (`todo sync --pull`) : une tâche locale plus ancienne que sa tombe est supprimée. Sans titre ni contenu.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tombes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tombes"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3136,6 +3171,43 @@
             "type": "integer",
             "minimum": 0,
             "description": "Dernière entrée examinée (filtrée ou non) : reprendre avec `since=<last_seq>`."
+          }
+        }
+      },
+      "Tombes": {
+        "type": "object",
+        "required": [
+          "tombstones"
+        ],
+        "properties": {
+          "tombstones": {
+            "type": "object",
+            "description": "Tombes par identifiant de tâche.",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "rev",
+                "origine",
+                "maj",
+                "supprimee"
+              ],
+              "properties": {
+                "rev": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "origine": {
+                  "type": "string"
+                },
+                "maj": {
+                  "type": "string"
+                },
+                "supprimee": {
+                  "type": "string",
+                  "description": "Date de la suppression (AAAA-MM-JJTHH:MM:SS, heure locale du serveur)."
+                }
+              }
+            }
           }
         }
       }

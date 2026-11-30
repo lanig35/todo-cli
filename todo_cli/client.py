@@ -90,6 +90,10 @@ class Client:
         """
         return self._appel("GET", "/changes", projet, {"since": depuis, **{k: v for k, v in options.items() if v not in (None, "")}})[0]
 
+    def tombes(self, projet=None):
+        """Tombes des tâches supprimées : `{identifiant: {rev, origine, maj, supprimee}}` (synchronisation)."""
+        return self._appel("GET", "/tombstones", projet)[0]["tombstones"]
+
     def attendre_changements(self, depuis, projet=None, timeout=25, **options):
         """Long polling : attend jusqu'à `timeout` secondes un changement après `depuis` (liste vide à l'expiration).
 
