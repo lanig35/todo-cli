@@ -668,8 +668,14 @@ def _sequence(valeur):
 
 def _args_sync(p):
     p.add_argument('--pull', nargs='?', const='', default=None, metavar='URL',
-                   help="Lire la machine de référence et appliquer ici ce qui est plus récent (sans rien lui envoyer) ; "
+                   help="Lire la machine de référence et appliquer ici ce qui est plus récent ; "
                         "sans URL : [client] url. Le jeton est celui du client : TODO_CLIENT_TOKEN")
+    p.add_argument('--push', nargs='?', const='', default=None, metavar='URL',
+                   help="Envoyer à la machine de référence ce qu'elle n'a pas encore vu ; elle arbitre (la version la plus récente gagne, "
+                        "les notes sont fusionnées). Avec --pull : on tire d'abord, puis on envoie")
+    p.add_argument('--create-project', action='store_true', dest='create_project',
+                   help="Avec --push : crée le projet sur la référence s'il n'y existe pas (jamais fait sans cette option)")
+    p.add_argument('--receive', action='store_true', help=argparse.SUPPRESS)
     p.add_argument('--remote-project', dest='remote_project', default=None, metavar='NOM',
                    help="Projet de la référence à lire (défaut : le projet courant, de même nom)")
     p.add_argument('--full', action='store_true', help="Relire toutes les tâches au lieu de reprendre au point de reprise")
@@ -1638,11 +1644,32 @@ def main():
     elif args.commande == 'changes':
         _afficher_changements(args)
     elif args.commande == 'sync':
-        if args.pull is None:
+        if args.receive:
+            succes = synchro.recevoir(args.dry_run)
+        elif args.pull is None and args.push is None:
             journal.echec("missing_argument")
-            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} indiquez le sens : `todo sync --pull [URL]` (l'envoi arrive dans une version suivante).", file=sys.stderr)
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} indiquez le sens : `todo sync --pull [URL]`, `--push [URL]` ou les deux.", file=sys.stderr)
             sys.exit(2)
-        succes = synchro.tirer(args.pull, args.remote_project, args.full, args.dry_run, args.format)
+        elif args.create_project and args.push is None:
+            journal.echec("invalid_combination")
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --create-project s'utilise avec --push.", file=sys.stderr)
+            sys.exit(2)
+        else:
+            url = args.pull or args.push or ""
+            succes, bilans = True, {}
+            if args.pull is not None:
+                succes, bilans["pull"] = synchro.tirer(url, args.remote_project, args.full, args.dry_run)
+            if args.push is not None and succes:
+                succes, bilans["push"] = synchro.pousser(url, args.remote_project, args.create_project, args.dry_run)
+            if bilans.get("pull") is not None or bilans.get("push") is not None:
+                if args.format == 'json':
+                    sortie = next(iter(bilans.values())) if len(bilans) == 1 else bilans
+                    print(json.dumps(sortie, indent=2, ensure_ascii=False))
+                else:
+                    if bilans.get("pull"):
+                        synchro.afficher_pull(bilans["pull"])
+                    if bilans.get("push"):
+                        synchro.afficher_push(bilans["push"])
     elif args.commande == 'agenda':
         if args.days is not None and args.days > 366:
             journal.echec("days_limit")

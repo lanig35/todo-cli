@@ -2337,6 +2337,80 @@
           }
         }
       }
+    },
+    "/sync/push": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tâches"
+        ],
+        "operationId": "syncPush",
+        "summary": "Recevoir les changements d'une autre machine",
+        "description": "Synchronisation (`todo sync --push`) : une autre machine envoie des tâches (avec la version de la référence qu'elle a vue en dernier, `base`) et des tombes. La référence arbitre : **la version la plus récente gagne**, les notes de deux versions divergentes sont fusionnées par union, et chaque version perdue est listée dans `ecrasees`. Sans `create_project`, un projet inexistant répond 404 ; `dry_run` calcule le bilan sans rien écrire.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "create_project",
+            "in": "query",
+            "description": "Crée le projet s'il n'existe pas.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "description": "Calcule le bilan sans rien écrire.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SynchroEnvoi"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bilan de l'arbitrage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SynchroBilan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "404": {
+            "description": "Projet inexistant (sans `create_project`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3205,6 +3279,129 @@
                 "supprimee": {
                   "type": "string",
                   "description": "Date de la suppression (AAAA-MM-JJTHH:MM:SS, heure locale du serveur)."
+                }
+              }
+            }
+          }
+        }
+      },
+      "SynchroEnvoi": {
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "task"
+              ],
+              "properties": {
+                "task": {
+                  "$ref": "#/components/schemas/Tache"
+                },
+                "base": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "Version de la référence que l'expéditeur a vue en dernier pour cette tâche ([rev, origine, maj]), null s'il ne la connaît pas.",
+                  "items": {},
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "tombstones": {
+            "type": "object",
+            "description": "Tombes des tâches supprimées chez l'expéditeur (voir `/tombstones`).",
+            "additionalProperties": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "SynchroBilan": {
+        "type": "object",
+        "properties": {
+          "simulation": {
+            "type": "boolean"
+          },
+          "ajoutees": {
+            "type": "integer"
+          },
+          "mises_a_jour": {
+            "type": "integer"
+          },
+          "supprimees": {
+            "type": "integer"
+          },
+          "identiques": {
+            "type": "integer"
+          },
+          "conservees": {
+            "type": "integer"
+          },
+          "fusionnees": {
+            "type": "integer"
+          },
+          "ignorees": {
+            "type": "integer"
+          },
+          "ecrasees": {
+            "type": "array",
+            "description": "Versions perdues au profit d'une autre : `perdante` vaut `locale` (celle de la référence) ou `entrante` (celle qui vient d'être envoyée) ; `cause` : remplacee, fusionnee ou supprimee.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "titre": {
+                  "type": "string"
+                },
+                "perdante": {
+                  "type": "string",
+                  "enum": [
+                    "locale",
+                    "entrante"
+                  ]
+                },
+                "cause": {
+                  "type": "string"
+                },
+                "version_locale": {
+                  "type": "integer"
+                },
+                "version_distante": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "invalides": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "raison": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "resultats": {
+            "type": "object",
+            "description": "Sort de chaque identifiant : `statut` = acceptee, fusionnee, identique, rejetee, supprimee, ignoree ou invalide.",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "statut": {
+                  "type": "string"
                 }
               }
             }
