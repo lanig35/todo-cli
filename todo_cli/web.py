@@ -154,6 +154,11 @@ def enregistrer(app, moteur, token):
                 reponse.headers["Cache-Control"] = "no-store"
         return reponse
 
+    @app.get("/events")
+    def evenements():
+        """Flux SSE (session) : un événement `change` par modification du projet affiché ; la page de liste s'en sert pour proposer d'actualiser."""
+        return app.extensions["todo_ouvrir_flux"](projet_actif())
+
     # ------------------------------------------------------------------ connexion
     @app.route("/login", methods=["GET", "POST"])
     def connexion():

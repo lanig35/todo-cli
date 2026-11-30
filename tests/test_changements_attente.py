@@ -154,3 +154,151 @@ def test_follow_since_perime(todo):
     todo("add", "A")
     r = todo("changes", "--follow", "--since", "50", "--duration", "2")
     assert r.code == 1 and "plus conservé" in r.err
+
+
+# ---------------------------------------------------------------- SSE
+def _flux(hote, **params):
+    """Connexion SSE brute : (réponse, itérateur de lignes)."""
+    import requests
+    r = requests.get(hote.url + "/api/v1/changes", params={"feed": "eventsource", **params}, stream=True, timeout=(5, 20),
+                     headers={"Authorization": f"Bearer {JETON}"})
+    return r, r.iter_lines(decode_unicode=True)
+
+
+def _evenement(lignes):
+    """Prochain événement `change` : (id, données) ; ignore les commentaires et `retry`."""
+    ident, evt, data = None, "message", []
+    for ligne in lignes:
+        if ligne == "":
+            if data:
+                return ident, evt, json.loads("\n".join(data))
+            ident, evt, data = None, "message", []
+        elif ligne.startswith("id:"):
+            ident = ligne[3:].strip()
+        elif ligne.startswith("event:"):
+            evt = ligne[6:].strip()
+        elif ligne.startswith("data:"):
+            data.append(ligne[5:].lstrip())
+    return None
+
+
+def test_sse_en_tetes_et_evenements(hote):
+    hote.todo("add", "A")
+    r, lignes = _flux(hote)
+    try:
+        assert r.status_code == 200 and r.headers["Content-Type"].startswith("text/event-stream")
+        assert r.headers["Cache-Control"] == "no-cache" and r.headers["X-Accel-Buffering"] == "no"
+        time.sleep(0.8)
+        hote.todo("add", "B")
+        ident, evt, e = _evenement(lignes)
+        assert (ident, evt, e["seq"], e["type"]) == ("2", "change", 2, "add")
+    finally:
+        r.close()
+
+
+def test_sse_last_event_id_rejoue_la_suite(hote):
+    for t in "ABC":
+        hote.todo("add", t)
+    import requests
+    r = requests.get(hote.url + "/api/v1/changes", params={"feed": "eventsource"}, stream=True, timeout=(5, 20),
+                     headers={"Authorization": f"Bearer {JETON}", "Last-Event-ID": "1"})
+    try:
+        lignes = r.iter_lines(decode_unicode=True)
+        assert [_evenement(lignes)[2]["seq"], _evenement(lignes)[2]["seq"]] == [2, 3]
+    finally:
+        r.close()
+
+
+def test_sse_filtre_et_include_docs(hote):
+    r, lignes = _flux(hote, tag="x", include_docs="true")
+    try:
+        time.sleep(0.8)
+        hote.todo("add", "Ignorée", "--tag", "y")
+        hote.todo("add", "Gardée", "--tag", "x")
+        _, _, e = _evenement(lignes)
+        assert e["seq"] == 2 and e["task"]["titre"] == "Gardée"
+    finally:
+        r.close()
+
+
+def test_sse_maintien_de_connexion(hote, monkeypatch):
+    monkeypatch.setenv("TODO_SERVER_CHANGES_HEARTBEAT", "1")
+    r, lignes = _flux(hote)
+    try:
+        vus = []
+        for ligne in lignes:
+            vus.append(ligne)
+            if ": keepalive" in vus:
+                break
+        assert ": keepalive" in vus and "retry: 3000" in vus
+    finally:
+        r.close()
+
+
+def test_sse_erreurs_http(hote):
+    hote.todo("add", "A")
+    r, _ = _flux(hote, since="99")
+    assert r.status_code == 410
+    r.close()
+    r, _ = _flux(hote, since="abc")
+    assert r.status_code == 400
+    r.close()
+    import requests
+    assert requests.get(hote.url + "/api/v1/changes", params={"feed": "eventsource"}, timeout=5).status_code == 401
+
+
+def test_sse_trop_de_flux_et_compteur_libere(hote, monkeypatch):
+    monkeypatch.setenv("TODO_SERVER_CHANGES_MAX_STREAMS", "1")
+    r1, _ = _flux(hote)
+    time.sleep(0.5)
+    r2, _ = _flux(hote)
+    assert r2.status_code == 503
+    r2.close()
+    r1.close()
+    time.sleep(2.5)                                   # le serveur s'aperçoit de la fermeture au prochain maintien/écriture
+    hote.todo("add", "réveil")
+    time.sleep(1.5)
+    r3, _ = _flux(hote)
+    try:
+        assert r3.status_code == 200
+    finally:
+        r3.close()
+
+
+def test_client_suivre_changements_et_reconnexion(hote):
+    hote.todo("add", "A")
+    c = hote.client()
+    vus = []
+    flux = c.suivre_changements("now")
+    fil, boite = en_fil(lambda: [vus.append(e["seq"]) or e for _, e in zip(range(3), flux)])
+    time.sleep(1.0)
+    for t in "BCD":
+        hote.todo("add", t)
+    fil.join(15)
+    flux.close()
+    assert "e" not in boite, boite.get("e")
+    assert vus == [2, 3, 4]
+
+
+def test_client_suivre_changements_erreur_410(hote):
+    hote.todo("add", "A")
+    with pytest.raises(ErreurClient) as e:
+        next(hote.client().suivre_changements(50))
+    assert e.value.statut == 410
+
+
+# ---------------------------------------------------------------- TUI : mise à jour en direct
+def test_tui_se_met_a_jour_quand_un_autre_client_modifie(hote):
+    from test_tui import Terminal
+    hote.todo("add", "Premiere")
+    env = {**hote.todo.env, "TODO_CLIENT_TOKEN": JETON}
+    term = Terminal(env, hote.url)
+    try:
+        assert term.attendre("Premiere") and term.attendre("1 tâche(s)")
+        time.sleep(3.0)                                    # le flux est ouvert (et l’écho de notre propre chargement est passé)
+        hote.todo("add", "Venue d'ailleurs")
+        assert term.attendre("Venue d'ailleurs", 15)          # (le compteur de l'en-tête ne change que d'un chiffre : curses ne le réécrit pas en entier)
+        assert term.attendre("modifiée ailleurs")
+        term.envoyer("q")
+    finally:
+        term.fermer()

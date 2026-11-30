@@ -286,7 +286,7 @@ def options_requete(args, valeurs, booleens, extras=()):
 def creer_application(token=None, delai=None, taille_max=None, web=None):
     """Application Flask. Sans argument, lit les réglages `[server]` (utilisable par gunicorn : `todo_cli.serveur:creer_application()`)."""
     try:
-        from flask import Flask, jsonify, make_response, request
+        from flask import Flask, Response, jsonify, make_response, request
     except ImportError:
         raise RuntimeError("Flask n'est pas installé : pip install flask (ou pip install 'todo-cli[server]')") from None
     from . import reglages
@@ -460,37 +460,94 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
             options += ["-n", request.args["n"]]
         return repondre({"tasks": moteur.json(["next"], projet_demande(), options)})
 
-    flux_ouverts = {"n": 0}
+    flux_ouverts = {"longpoll": 0, "eventsource": 0}
     verrou_flux = threading.Lock()
+
+    def reserver_flux(genre):
+        """Compte un flux ouvert (chacun occupe un thread) ; 503 au-delà du maximum réglé."""
+        maxi = reglages.obtenir("server", "changes_max_feeds" if genre == "longpoll" else "changes_max_streams")
+        with verrou_flux:
+            if flux_ouverts[genre] >= maxi:
+                raise ErreurApi(503, "too_many_feeds", "trop de flux de changements ouverts, réessayer plus tard")
+            flux_ouverts[genre] += 1
+
+    def liberer_flux(genre):
+        with verrou_flux:
+            flux_ouverts[genre] -= 1
 
     @app.get(PREFIXE + "/changes")
     def changements_():
         args = request.args
         mode = args.get("feed", "normal")
-        if mode not in ("normal", "longpoll"):
-            raise ErreurApi(400, "invalid_parameter", "« feed » doit valoir normal ou longpoll")
+        if mode not in ("normal", "longpoll", "eventsource"):
+            raise ErreurApi(400, "invalid_parameter", "« feed » doit valoir normal, longpoll ou eventsource")
         attente = args.get("timeout")
         if attente is not None and not attente.isdigit():
             raise ErreurApi(400, "invalid_parameter", "« timeout » doit être un entier (secondes)")
-        if attente is not None and mode == "normal":
+        if attente is not None and mode != "longpoll":
             raise ErreurApi(400, "invalid_parameter", "« timeout » ne s'applique qu'avec feed=longpoll")
         reste = {k: v for k, v in args.items() if k not in ("feed", "timeout")}
+        if mode == "eventsource" and "since" not in reste:     # reprise automatique d'EventSource, sinon : à partir de maintenant
+            reste["since"] = request.headers.get("Last-Event-ID", "").strip() or "now"
         options = options_requete(reste, ("since", "limit", "tag", "status", "prio"), ("include_docs",))
         projet = projet_demande()
         r = moteur.json(["changes"], projet, options)
+        if mode == "eventsource":
+            reserver_flux("eventsource")
+            return flux_sse(projet, options, r)
         if mode == "normal" or r["results"]:
             return repondre(r)
         maxi = reglages.obtenir("server", "changes_max_wait")
         duree = min(int(attente) if attente is not None else maxi, maxi)
-        with verrou_flux:
-            if flux_ouverts["n"] >= reglages.obtenir("server", "changes_max_feeds"):
-                raise ErreurApi(503, "too_many_feeds", "trop de flux de changements ouverts, réessayer plus tard", )
-            flux_ouverts["n"] += 1
+        reserver_flux("longpoll")
         try:
             return repondre(attendre_changements(projet, options, r, duree))
         finally:
-            with verrou_flux:
-                flux_ouverts["n"] -= 1
+            liberer_flux("longpoll")
+
+    def flux_sse(projet, options, r):
+        """Réponse text/event-stream : une entrée par événement `change` (id = séquence, reprise par Last-Event-ID)."""
+        battement = reglages.obtenir("server", "changes_heartbeat")
+
+        def evenement(e):
+            return f"id: {e['seq']}\nevent: change\ndata: {json.dumps(e, ensure_ascii=False)}\n\n"
+
+        def generateur():
+            yield "retry: 3000\n\n"
+            dossier = moteur.json(["project", "current"], projet)["dossier"]
+            derniere, dernier_signe, courant = r["last_seq"], time.monotonic(), r
+            for e in courant["results"]:
+                yield evenement(e)
+            while True:
+                if changements.derniere_sequence(dossier) > derniere:
+                    try:
+                        courant = moteur.json(["changes"], projet, [o for o in options if not o.startswith("--since=")] + [f"--since={derniere}"])
+                    except ErreurApi as ex:
+                        yield f"event: {'gone' if ex.statut == 410 else 'error'}\ndata: {json.dumps({'code': ex.code, 'message': ex.message}, ensure_ascii=False)}\n\n"
+                        return
+                    for e in courant["results"]:
+                        yield evenement(e)
+                    derniere, dernier_signe = courant["last_seq"], time.monotonic()
+                else:
+                    time.sleep(PAS_SURVEILLANCE)
+                    if time.monotonic() - dernier_signe >= battement:
+                        dernier_signe = time.monotonic()
+                        yield ": keepalive\n\n"
+
+        rep = Response(generateur(), mimetype="text/event-stream")
+        rep.call_on_close(lambda: liberer_flux("eventsource"))      # aussi quand le générateur n'a jamais démarré
+        rep.headers["Cache-Control"] = "no-cache"
+        rep.headers["X-Accel-Buffering"] = "no"           # nginx : ne pas mettre en tampon
+        return rep
+
+    def ouvrir_flux(projet):
+        """Flux SSE des changements à partir de maintenant, sans contenu de tâche (pour l'interface web, qui s'authentifie par session)."""
+        options = ["--since=now"]
+        r = moteur.json(["changes"], projet, options)
+        reserver_flux("eventsource")
+        return flux_sse(projet, options, r)
+
+    app.extensions["todo_ouvrir_flux"] = ouvrir_flux
 
     def attendre_changements(projet, options, r, duree):
         """Long polling : attend qu'une entrée de plus que `r["last_seq"]` apparaisse (surveillance du fichier), puis relit."""

@@ -3,6 +3,16 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.34.0] - 2026-11-30
+
+### Ajouté
+
+- **Flux SSE du journal des changements** (étape 5 de l'étude) : `GET /changes?feed=eventsource` (`text/event-stream`), un événement `change` par entrée, reprise par `Last-Event-ID`,
+  messages de maintien `: keepalive`, événement `gone` si le journal ne couvre plus la séquence. Mêmes filtres et `include_docs` que le flux normal.
+  Réglages `[server] changes_max_streams` (4 flux ouverts au plus ; au-delà 503) et `changes_heartbeat` (15 s). OpenAPI mis à jour ; `Client.suivre_changements()` (générateur, reconnexion automatique).
+- **TUI** : la liste se recharge toute seule quand un autre client (web, CLI, API) modifie le projet affiché.
+- **Interface web** : la page de liste affiche un bandeau « Les tâches ont été modifiées ailleurs — Actualiser » (route `GET /events`, protégée par la session, sans contenu de tâche).
+
 ## [3.33.0] - 2026-11-30
 
 ### Ajouté
@@ -871,6 +881,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.34.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.34.0
 [3.33.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.33.0
 [3.32.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.32.0
 [3.31.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.31.0
