@@ -3,6 +3,12 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.3.1] - 2026-11-30
+
+### Corrigé
+
+- **Adresse de serveur sans `http://`** (`todo sync --pull 192.168.1.5:8765`, `todo tui --url hote:8765`, `[client] url`) : l'erreur était `serveur injoignable : InvalidSchema`, sans aucune requête envoyée. Le client refuse maintenant l'adresse tout de suite, avec un message qui dit quoi faire (« elle doit commencer par http:// ou https:// »), et les erreurs d'adresse de `requests` ne passent plus pour une panne réseau.
+
 ## [4.3.0] - 2026-11-30
 
 Synchronisation, étape 3 : **`todo sync --pull`**, premier bénéfice visible du plan. Une machine copie ce qu'une machine de référence (`todo serve`) a de plus récent ; rien n'est envoyé, donc aucun conflit possible à ses dépens.
@@ -965,6 +971,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.3.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.3.1
 [4.3.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.3.0
 [4.2.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.2.0
 [4.1.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.1.0

@@ -50,7 +50,7 @@ Python 3.11 ou plus est requis (développé avec Python 3.13). Aucune dépendanc
 
 ```bash
 pipx install git+https://github.com/lanig35/todo-cli          # dernière version de main
-pipx install git+https://github.com/lanig35/todo-cli@v4.3.0  # une version précise (tag)
+pipx install git+https://github.com/lanig35/todo-cli@v4.3.1  # une version précise (tag)
 pipx upgrade todo-cli                                          # mise à jour ; pipx uninstall todo-cli pour retirer
 ```
 
@@ -795,7 +795,7 @@ Corps de la requête (une requête par commande, pas par tâche), en-têtes `Con
 
 ```json
 {"event": "done", "project": "default", "count": 1, "ids": ["0d6a0a67-16c5-4995-8e2b-eea56700c8ad"],
- "version": "4.3.0", "time": "2026-11-22T22:30:12+0100",
+ "version": "4.3.1", "time": "2026-11-22T22:30:12+0100",
  "tasks": [{"id": "0d6a0a67-…", "titre": "Rapport", "statut": "TERMINE", "priorite": "high", "tags": ["pro"], "…": "…"}]}
 ```
 
@@ -2315,7 +2315,7 @@ illisible est ignorée avec un avertissement au lieu de faire échouer la comman
 ## Versions et compatibilité
 
 ```bash
-todo --version      # todo 4.3.0
+todo --version      # todo 4.3.1
 ```
 
 Les versions suivent le [versionnement sémantique](https://semver.org/lang/fr/) : `1.0.1` corrige un
