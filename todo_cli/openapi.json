@@ -2154,6 +2154,107 @@
           }
         }
       }
+    },
+    "/changes": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tâches"
+        ],
+        "operationId": "changes",
+        "summary": "Journal des changements",
+        "description": "Flux de changements (esquisse CouchDB `_changes`), lecture instantanée : les tâches modifiées après la séquence `since`, dans l'ordre. Le journal ne contient que des identifiants ; `include_docs` ajoute la tâche courante. Les filtres `tag`, `status` et `prio` écartent les tâches qui existent encore sans correspondre ; suppressions et `resync` passent toujours.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Séquence après laquelle lire (0 : depuis le début du journal ; `now` : la dernière, donc aucun résultat).",
+            "schema": {
+              "type": "string",
+              "default": "0"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre maximal d'entrées (100 par défaut, 1000 au plus).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "include_docs",
+            "in": "query",
+            "description": "Ajoute `task` à chaque entrée dont la tâche existe encore.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Seulement les tâches portant ce tag.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Seulement les tâches à faire (`todo`) ou terminées (`done`).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "todo",
+                "done"
+              ]
+            }
+          },
+          {
+            "name": "prio",
+            "in": "query",
+            "description": "Seulement cette priorité.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Changements.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changements"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "410": {
+            "$ref": "#/components/responses/Perime"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2263,6 +2364,16 @@
       },
       "ValeurInvalide": {
         "description": "Valeur refusée (`invalid_date`, `empty_title`, `invalid_repeat`, `nothing_to_edit`…).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      },
+      "Perime": {
+        "description": "`since` n'est plus couvert par le journal (purgé, ou postérieur à la dernière séquence) : relire toutes les tâches puis repartir de `last_seq`.",
         "content": {
           "application/json": {
             "schema": {
@@ -2906,6 +3017,65 @@
             "type": "integer",
             "minimum": 1,
             "description": "Nouvelle position (1 = en tête)."
+          }
+        }
+      },
+      "Changement": {
+        "type": "object",
+        "required": [
+          "seq",
+          "type",
+          "time"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Numéro strictement croissant, propre au projet."
+          },
+          "type": {
+            "type": "string",
+            "description": "Commande en cause (add, edit, done, undone, start, unstart, postpone, remove, move, step_add…) ; `resync` : une commande a modifié la base sans désigner de tâche, tout relire."
+          },
+          "time": {
+            "type": "string",
+            "description": "Date de la modification, heure locale du serveur (ISO 8601)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Identifiant complet de la tâche (absent pour `resync`)."
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Vrai : la tâche n'est plus dans ce projet (suppression, déplacement, archivage)."
+          },
+          "command": {
+            "type": "string",
+            "description": "Pour `resync` : la commande en cause."
+          },
+          "task": {
+            "$ref": "#/components/schemas/Tache",
+            "description": "Avec `include_docs` : la tâche telle qu'elle est maintenant (absente si elle n'existe plus)."
+          }
+        }
+      },
+      "Changements": {
+        "type": "object",
+        "required": [
+          "results",
+          "last_seq"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Changement"
+            }
+          },
+          "last_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Dernière entrée examinée (filtrée ou non) : reprendre avec `since=<last_seq>`."
           }
         }
       }

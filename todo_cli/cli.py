@@ -1,5 +1,6 @@
 """Définition de la ligne de commande (argparse) et aiguillage vers les commandes."""
 import argparse
+import json
 import difflib
 import os
 import sys
@@ -9,7 +10,7 @@ from .archive import MSG_FORMAT_ANCIENNETE, _parser_anciennete, archivage_automa
 from .affichage import CHAMPS_RECHERCHE, afficher_stats, afficher_tache, champs_recherche, lister_taches, selectionner
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
-from . import __version__, couleurs, dependances, journal, lot, reglages, triage, verrou
+from . import __version__, changements, couleurs, dependances, journal, lot, reglages, triage, verrou
 from .stockage import _lire_taches
 from . import deplacement, projets, stockage
 from .deplacement import deplacer_taches
@@ -331,6 +332,27 @@ def _args_colonnes(p):
                         "(placé en tête s'il manque). Défaut : id,status,prio,due,tags,title,notes (ou [general] columns)")
 
 
+def _afficher_changements(args):
+    depuis = changements.derniere_sequence() if args.since == 'now' else args.since
+    try:
+        r = changements.flux(depuis, args.limit or changements.LIMITE_DEFAUT, args.include_docs, args.tag, args.status, args.prio)
+    except changements.FluxPerime as e:
+        journal.echec("changes_gone")
+        print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} {e}", file=sys.stderr)
+        sys.exit(1)
+    if args.format == 'json':
+        print(json.dumps(r, indent=2, ensure_ascii=False))
+        return
+    if not r["results"]:
+        print(f" {couleurs.CLR_DIM}Aucun changement après la séquence {depuis}.{couleurs.CLR_RESET}")
+        return
+    for e in r["results"]:
+        cible = e.get("id", "")[:8] or f"({e.get('command', '')})"
+        titre = f"  {e['task']['titre']}" if e.get("task") else ""
+        print(f" {e['seq']:>6}  {e['time']}  {e['type']:<10} {cible}{'  supprimée' if e.get('deleted') else ''}{titre}")
+    print(f"\n {couleurs.CLR_DIM}last_seq = {r['last_seq']} (reprendre avec --since {r['last_seq']}){couleurs.CLR_RESET}")
+
+
 def _limite_liste(args):
     """Nombre maximal de tâches de `list` (None = toutes). `--limit` l'emporte toujours (0 : pas de limite). Le réglage `[list] limit`
     est une préférence d'affichage : il ne s'applique qu'aux formats pour humains (text, table), jamais à json ni à plain, que lisent
@@ -599,6 +621,31 @@ def _args_agenda(p):
     p.add_argument('--pager', action=argparse.BooleanOptionalAction, default=None,
                                help="Utilise (--pager) ou non (--no-pager) un pager (less) quand l'affichage dépasse l'écran. Réglage : [general] pager")
     p.add_argument('--format', choices=FORMATS, default=None, help='Format de sortie')
+
+
+def _sequence(valeur):
+    """Type argparse de --since : un entier >= 0, ou `now` (la dernière séquence du journal)."""
+    if valeur == 'now':
+        return 'now'
+    try:
+        n = int(valeur)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{valeur}' n'est ni un entier ni 'now'")
+    if n < 0:
+        raise argparse.ArgumentTypeError("doit être supérieur ou égal à 0")
+    return n
+
+
+def _args_changes(p):
+    p.add_argument('--since', type=_sequence, default=0, metavar='SEQ',
+                   help="Changements après cette séquence (défaut 0 : depuis le début du journal ; now : la dernière, donc aucun)")
+    p.add_argument('--limit', type=_entier_positif, default=None, metavar='N',
+                   help=f"Au plus N entrées (défaut {changements.LIMITE_DEFAUT}, maximum {changements.LIMITE_MAX}) ; reprendre à `last_seq`")
+    p.add_argument('--include-docs', action='store_true', dest='include_docs', help="Ajoute `task` : la tâche telle qu'elle est maintenant")
+    p.add_argument('--tag', default=None, help="Seulement les tâches portant ce tag (les suppressions passent toujours)")
+    p.add_argument('--status', choices=['todo', 'done'], default=None, help="Seulement les tâches à faire / terminées")
+    p.add_argument('--prio', choices=['high', 'medium', 'low'], default=None, help="Seulement cette priorité")
+    p.add_argument('--format', choices=FORMATS, default=None, help="json : {\"results\": […], \"last_seq\": N}, compatible jq")
 
 
 def _args_next(p):
@@ -1089,11 +1136,12 @@ _GROUPES = [
     ('data', "Échange de données JSON", [
         ('export', 'export', _args_export, 'Exporter les tâches (et l\'archive) en JSON', {}),
         ('import', 'import', _args_import, 'Importer des tâches depuis un fichier JSON', {}),
+        ('changes', 'changes', _args_changes, 'Journal des changements : ce qui a été modifié depuis une séquence donnée', {}),
     ]),
 ]
 # Raccourcis de premier niveau (même syntaxe que dans le groupe) : nom -> (groupe, verbe)
 _RACCOURCIS = {'add': 'task', 'list': 'task', 'show': 'task', 'done': 'task', 'next': 'task',
-               'agenda': 'report', 'undo': 'admin', 'serve': 'server', 'tui': 'server'}
+               'agenda': 'report', 'undo': 'admin', 'serve': 'server', 'tui': 'server', 'changes': 'data'}
 _VERBES = {g: {v[0] for v in verbes} for g, _, verbes in _GROUPES}
 _OPTIONS_A_VALEUR = {'--color', '--log-level', '--config', '--project', '-p'}
 
@@ -1216,6 +1264,8 @@ def _mode_verrou(args):
         return None
     if c in ('project_rename', 'project_delete'):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
+    if c == 'changes':
+        return None                    # le journal a son propre verrou (ajout seulement) : lecture sans toucher à la base
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
              'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
         return verrou.PARTAGE
@@ -1389,7 +1439,11 @@ def main():
     elif mode_verrou:
         verrou.prendre(mode_verrou, reglages.obtenir('general', 'lock_timeout'))
     if mode_verrou == verrou.EXCLUSIF and args.commande not in _SANS_ARCHIVAGE_AUTO:
-        archivage_automatique(reglages.obtenir('archive', 'auto_days'))
+        if reglages.obtenir('archive', 'auto_days'):
+            with changements.comparer("archive"):
+                archivage_automatique(reglages.obtenir('archive', 'auto_days'))
+    if mode_verrou == verrou.EXCLUSIF and args.commande in changements.GLOBALES:
+        changements.memoriser_avant()
 
     # Moteur d'aiguillage vers l'action requise.
     # `succes` passe à False si un identifiant de done / remove / postpone n'a pas pu être traité :
@@ -1533,6 +1587,8 @@ def main():
         succes = reporter_taches(ids, args.to, args.note) if ids else True
     elif args.commande == 'seed':
         peupler_fausses_taches(args.count)
+    elif args.commande == 'changes':
+        _afficher_changements(args)
     elif args.commande == 'agenda':
         if args.days is not None and args.days > 366:
             journal.echec("days_limit")
