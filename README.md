@@ -50,7 +50,7 @@ Python 3.11 ou plus est requis (développé avec Python 3.13). Aucune dépendanc
 
 ```bash
 pipx install git+https://github.com/lanig35/todo-cli          # dernière version de main
-pipx install git+https://github.com/lanig35/todo-cli@v4.1.0  # une version précise (tag)
+pipx install git+https://github.com/lanig35/todo-cli@v4.2.0  # une version précise (tag)
 pipx upgrade todo-cli                                          # mise à jour ; pipx uninstall todo-cli pour retirer
 ```
 
@@ -795,7 +795,7 @@ Corps de la requête (une requête par commande, pas par tâche), en-têtes `Con
 
 ```json
 {"event": "done", "project": "default", "count": 1, "ids": ["0d6a0a67-16c5-4995-8e2b-eea56700c8ad"],
- "version": "4.1.0", "time": "2026-11-22T22:30:12+0100",
+ "version": "4.2.0", "time": "2026-11-22T22:30:12+0100",
  "tasks": [{"id": "0d6a0a67-…", "titre": "Rapport", "statut": "TERMINE", "priorite": "high", "tags": ["pro"], "…": "…"}]}
 ```
 
@@ -1789,6 +1789,7 @@ batch_confirm = 5       # actions en lot par filtre : confirmation à partir de 
 
 [sync]
 machine =               # nom de cette machine pour la synchronisation (a-z, 0-9, - et _, 32 caractères) ; vide = identifiant aléatoire
+tombstone_retention = 3 # mois de conservation des tombes (traces des tâches supprimées) ; 0 = jamais purgées
 
 [attachments]
 max_size = 10           # taille maximale d'une pièce jointe, en Mo (0 = pas de limite)
@@ -1913,6 +1914,7 @@ soon = 0
 | `web` | `page_size` | `50` (0 = tout) | `TODO_WEB_PAGE_SIZE` | — |
 | `tui` | `chunk` | `200` (0 = tout) | `TODO_TUI_CHUNK` | — |
 | `sync` | `machine` | *(vide : identifiant aléatoire du fichier `machine_id`)* | `TODO_SYNC_MACHINE` | — |
+| `sync` | `tombstone_retention` | `3` (mois ; 0 = jamais purgées) | `TODO_SYNC_TOMBSTONE_RETENTION` | — |
 | `log` | `level` | `info` | `TODO_LOG_LEVEL` | `--log-level` |
 | `log` | `target` | `auto` | `TODO_LOG_TARGET` | — |
 | `log` | `file` | `~/.local/state/todo/todo.log` | `TODO_LOG_FILE` | — |
@@ -2104,6 +2106,7 @@ l'identifiant de la tâche concernée et un indicateur `reparable`. Le code de s
 | avertissement | `duplicate_in_archive`, `archived_not_done` | tâche à la fois dans la liste et l'archive ; tâche archivée non terminée |
 | avertissement | `attachment_modified`, `attachment_orphan` | pièce dont le contenu a changé ; fichier du stockage que rien ne référence (`attachment gc`) |
 | avertissement | `config_warning`, `unknown_env_var`, `hook_command_not_found`, `invalid_webhook_url` | réglage inconnu ou invalide ; variable `TODO_…` inconnue (avec suggestion) ; commande de hook introuvable ; adresse de webhook invalide |
+| avertissement | `tombstones_unreadable` | fichier des tombes illisible ou entrées invalides (écarté ou nettoyé à la prochaine suppression) |
 | avertissement | `webhook_queue_unreadable`, `storage_group_writable`, `low_disk_space`, `invalid_project_dir` | file du webhook illisible ; dossier de stockage modifiable par d'autres comptes ; moins de 50 Mo libres ; dossier de projet au nom invalide |
 | info | `missing_dependency` | dépendance vers une tâche qui n'existe plus (elle ne bloque plus ; **réparable**) |
 | info | `done_without_date`, `missing_next`, `attachment_in_trash`, `no_backup`, `webhook_queue_pending`, `dbm_dumb` | informations : ancienne tâche terminée sans date, occurrence suivante introuvable, pièce dans la corbeille, aucune sauvegarde, événements du webhook en attente, moteur `dbm.dumb` |
@@ -2225,6 +2228,7 @@ status checks to pass* (cocher `pytest (Python 3.13)`).
 | Autres projets | `~/.local/share/todo/projects/<nom>/` (mêmes fichiers : base, archive, sauvegardes, verrou) |
 | Projets supprimés | `~/.local/share/todo/.trash/<nom>-AAAAMMJJ-HHMMSS/` |
 | Vues enregistrées | `<dossier du projet>/views.json` |
+| Tombes des suppressions | `<dossier du projet>/tombstones.json` (identifiant, révision et date de chaque tâche supprimée ; ni titre ni contenu ; hors sauvegardes) |
 | Pièces jointes | `<dossier du projet>/attachments/<id de la tâche>/<nom>` (ou `<attachments.dir>/<projet>/<id de la tâche>/<nom>`) ; corbeille : `attachments/.trash/<id>/<horodatage>/` |
 | Journal (cible `file`) | `~/.local/state/todo/todo.log` |
 | Identité de la machine | `~/.local/share/todo/machine_id` (créé au premier enregistrement, droits `0600`) |
@@ -2265,7 +2269,7 @@ illisible est ignorée avec un avertissement au lieu de faire échouer la comman
 ## Versions et compatibilité
 
 ```bash
-todo --version      # todo 4.1.0
+todo --version      # todo 4.2.0
 ```
 
 Les versions suivent le [versionnement sémantique](https://semver.org/lang/fr/) : `1.0.1` corrige un

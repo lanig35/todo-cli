@@ -9,7 +9,7 @@ import json
 import re
 import sys
 from datetime import datetime
-from . import couleurs, journal, revision
+from . import couleurs, journal, revision, tombes
 from .filtres import garder
 from .affichage import CHAMPS_RECHERCHE, _afficher_texte, correspond_recherche
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
@@ -217,7 +217,12 @@ def purger_archive(ids=None, anciennete=None, confirmer=True):
 
     with dbm.open(config.ARCHIVE_NAME, 'w') as archive:
         for cle, titre in cibles:
+            try:
+                derniere = _normaliser_tache(archive[cle])
+            except ValueError:
+                derniere = None
             del archive[cle]
+            tombes.enregistrer([(cle.decode('utf-8', errors='replace'), derniere)])
             pieces_jointes.mettre_a_la_corbeille(cle.decode('utf-8', errors='replace'))
             journal.noter(ids=[cle], titres=[titre], modifie=True)
     journal.noter(purged=len(cibles))

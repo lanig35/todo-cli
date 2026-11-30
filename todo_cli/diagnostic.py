@@ -25,7 +25,7 @@ import urllib.parse
 from datetime import datetime
 
 from . import config, couleurs, etapes, journal, reglages, vues
-from . import revision
+from . import revision, tombes
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from .dates import _parse_date, _parser_recurrence, lire_instant
 from .echange import _DATE, _DATE_HEURE
@@ -280,11 +280,21 @@ def analyser_projet(nom, avec_pieces=True):
     except vues.ErreurVue as e:
         constats.append(constat("erreur", "views_file_invalid", str(e), nom, nom))
     constats += _file_webhook(nom)
+    constats += _tombes(nom)
     if (brutes or archivees) and not _noms_sauvegardes():
         constats.append(constat("info", "no_backup", "aucune sauvegarde : `undo` et `restore` n'ont rien à restaurer (la prochaine modification en crée une)", nom, nom))
     stats = {"projet": nom, "taches": len(brutes), "archive": len(archivees), "moteur": moteur["base"] or moteur["archive"] or None,
              "sauvegardes": len(_noms_sauvegardes())}
     return constats, stats, reparations
+
+
+def _tombes(projet):
+    """Fichier des tombes (synchronisation), lu sans le modifier : un fichier abîmé est écarté ou nettoyé à la prochaine suppression."""
+    tombes_lues, probleme = tombes.lire_fichier()
+    if probleme:
+        return [constat("avertissement", "tombstones_unreadable", f"tombes des suppressions : {probleme} ; "
+                        f"écarté ou nettoyé à la prochaine suppression", projet, projet)]
+    return []
 
 
 def _file_webhook(projet):

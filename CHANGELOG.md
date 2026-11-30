@@ -3,6 +3,21 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.2.0] - 2026-11-30
+
+Synchronisation, étape 2 : la trace des suppressions. Rien ne se synchronise encore ; sans cette trace, une machine ne pourrait pas distinguer une tâche supprimée d'une tâche qu'elle n'a jamais reçue.
+
+### Ajouté
+
+- **Tombes** : fichier `tombstones.json` par projet, hors base et hors sauvegardes (`undo`/`restore` n'y touchent pas). Chaque suppression réelle y inscrit l'identifiant, une révision postérieure à la dernière version de la tâche et la date, sans titre ni contenu. Concernées : `task remove`, `task undone` (occurrence suivante annulée), `archive purge`, `task move` (dans le projet source), `admin reset`, `data import --replace` (tâches absentes du fichier), et `undo`/`restore` pour les tâches qui disparaissent. Archiver ou récupérer ne crée pas de tombe.
+- Réglage `[sync] tombstone_retention` (`TODO_SYNC_TOMBSTONE_RETENTION`) : mois de conservation des tombes, 3 par défaut, 0 = jamais purgées. La purge se fait au fil des suppressions.
+- Une tâche restaurée (`undo`, `restore`) ou réécrite après sa suppression est plus récente que sa tombe et redevient vivante.
+- `admin doctor` : `tombstones_unreadable` (fichier illisible ou entrées invalides). Un fichier illisible est mis de côté en `tombstones.json.corrompu`, jamais écrasé en silence.
+
+### Compatibilité
+
+- Aucune rupture : le fichier est créé à la première suppression, les bases existantes se lisent telles quelles.
+
 ## [4.1.0] - 2026-11-30
 
 Synchronisation, étape 1 : chaque tâche porte désormais une révision, et chaque machine une identité. Rien ne se synchronise encore ; c'est le socle des étapes suivantes.
@@ -927,6 +942,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.2.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.2.0
 [4.1.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.1.0
 [4.0.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.0.0
 [3.35.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.35.0

@@ -8,7 +8,7 @@ import shutil
 import sys
 from datetime import datetime
 from . import config
-from . import couleurs, journal, revision
+from . import couleurs, journal, revision, tombes
 from .stockage import _charger_taches, _lire_archive, _lire_taches, _normaliser_tache
 
 
@@ -82,8 +82,15 @@ def reinitialiser_base(avec_archive=False):
     for nom, nombre in bases:
         if nombre:
             with dbm.open(nom, 'w') as db:
+                supprimees = []
                 for key in list(db.keys()):
+                    try:
+                        derniere = _normaliser_tache(db[key])
+                    except ValueError:
+                        derniere = None
+                    supprimees.append((key.decode('utf-8', errors='replace'), derniere))
                     del db[key]
+                tombes.enregistrer(supprimees)
     journal.noter(modifie=True, **({"archive_included": True, "count": nb_taches + nb_archive} if avec_archive else {}))
     print(f" {couleurs.CLR_DONE}🗑️ {'Base et archive réinitialisées' if avec_archive else 'Base réinitialisée'}.{couleurs.CLR_RESET}")
 
@@ -145,11 +152,14 @@ def _reestampiller_apres_restauration(avant):
     reparaît) reçoit une révision postérieure à l'ancienne et à celle de la sauvegarde ; une tâche
     identique garde sa révision actuelle (elle n'a pas changé).
     """
+    anciennes_tombes = tombes.lire()
+    presentes = set()
     for nom_base in (config.DB_NAME, config.ARCHIVE_NAME):
         if not glob.glob(f"{nom_base}*"):
             continue
         with dbm.open(nom_base, 'w') as db:
             for cle in list(db.keys()):
+                presentes.add(cle.decode('utf-8', errors='replace'))
                 try:
                     brut = json.loads(db[cle].decode('utf-8'))
                     t = _normaliser_tache(db[cle])
@@ -159,7 +169,7 @@ def _reestampiller_apres_restauration(avant):
                     continue
                 ancien = avant.get(cle.decode('utf-8', errors='replace'))
                 if ancien is None or revision.contenu_sans_revision(ancien) != revision.contenu_sans_revision(t):
-                    revision.ecrire(db, cle, brut, ancien)     # nouvelle version (sur l'entrée telle qu'elle est stockée)
+                    revision.ecrire(db, cle, brut, ancien, anciennes_tombes.get(cle.decode('utf-8', errors='replace')))     # nouvelle version (sur l'entrée telle qu'elle est stockée)
                 elif revision.lire(brut) != revision.lire(ancien):
                     for champ in revision.CHAMPS:               # même contenu : la version actuelle reste la plus récente
                         if champ in ancien:
@@ -167,6 +177,9 @@ def _reestampiller_apres_restauration(avant):
                         else:
                             brut.pop(champ, None)
                     db[cle] = json.dumps(brut)
+    # Les tâches d'avant absentes de la sauvegarde sont supprimées ; celles qui reviennent ne sont plus des tombes
+    tombes.enregistrer([(i, t) for i, t in avant.items() if i not in presentes])
+    tombes.oublier(presentes & set(anciennes_tombes))
 
 
 def restaurer_base(reference=None, confirmer=True):
