@@ -100,6 +100,12 @@ class Client:
         """Tombes des tâches supprimées : `{identifiant: {rev, origine, maj, supprimee}}` (synchronisation)."""
         return self._appel("GET", "/tombstones", projet)[0]["tombstones"]
 
+    def pousser(self, projet, corps, creer_projet=False, simulation=False):
+        """Envoie à la référence des tâches et des tombes (`{"tasks": [{"task", "base"}], "tombstones": {}}`) ; elle arbitre et
+        répond par un bilan (`resultats` par identifiant). `creer_projet` : crée le projet s'il n'existe pas."""
+        params = {k: "true" for k, v in (("create_project", creer_projet), ("dry_run", simulation)) if v}
+        return self._appel("POST", "/sync/push", projet, params, corps=corps, delai=max(self.delai, 60))[0]
+
     def attendre_changements(self, depuis, projet=None, timeout=25, **options):
         """Long polling : attend jusqu'à `timeout` secondes un changement après `depuis` (liste vide à l'expiration).
 

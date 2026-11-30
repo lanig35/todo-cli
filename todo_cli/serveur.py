@@ -466,6 +466,21 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
         dossier = moteur.json(["project", "current"], projet_demande())["dossier"]
         return repondre({"tombstones": tombes.lire(os.path.join(dossier, config._FICHIERS["TOMBSTONES_FILE"]))})
 
+    @app.post(PREFIXE + "/sync/push")
+    def recevoir_synchro():
+        """Une autre machine envoie ses tâches et ses tombes : le CLI (`todo sync --receive`) arbitre, la plus récente gagne."""
+        corps = corps_json()
+        if not isinstance(corps.get("tasks"), list) or not isinstance(corps.get("tombstones", {}), dict):
+            raise ErreurApi(400, "invalid_body", "« tasks » (liste) est attendu, « tombstones » (objet) est facultatif")
+        projet = projet_demande()
+        creer = request.args.get("create_project") == "true"
+        simuler = request.args.get("dry_run") == "true"
+        with moteur.ecriture:
+            if creer and projet and not simuler and projet not in [p["projet"] for p in moteur.json(["project", "list"])["projets"]]:
+                moteur.ecrire(["project", "create"], None, [], [projet])
+            r = moteur.ecrire(["sync"], projet, ["--receive", *(["--dry-run"] if simuler else [])], entree=json.dumps(corps))
+        return repondre(r)
+
     flux_ouverts = {"longpoll": 0, "eventsource": 0}
     verrou_flux = threading.Lock()
 

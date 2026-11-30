@@ -3,6 +3,30 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.4.0] - 2026-11-30
+
+Synchronisation, étape 4 : **`todo sync --push`**. Une machine envoie à la machine de référence ce qu'elle n'a pas encore vu ; la référence arbitre. Avec `--pull`, la synchronisation devient bidirectionnelle.
+
+### Ajouté
+
+- **`todo sync --push [URL]`**, seul ou avec `--pull` (on tire d'abord, puis on envoie ; un bilan par sens). Options : `--create-project`, `--remote-project`, `--dry-run` (aussi côté référence : elle calcule le bilan sans rien écrire), `--format json`.
+- **Un seul arbitre, dans les deux sens** : la version la plus récente gagne ; une version plus ancienne qui arrive est refusée et signalée ; une suppression plus récente que la tâche l'emporte, une modification plus récente que la tombe ressuscite la tâche.
+- **Fusion des notes** : quand les deux machines ont modifié la même tâche depuis leur dernière synchronisation (divergence), la plus récente gagne mais les notes des deux versions sont réunies (sans doublon, dans l'ordre des dates) ; la fusion est une nouvelle version, plus récente que les deux.
+- **Rapport des écrasements** dans les deux sens (`ecrasees` : titre, révisions, `perdante` = `locale` ou `entrante`, `cause`), y compris les suppressions qui emportent une version non échangée. Rien n'est écrasé en silence.
+- **Base de synchronisation** : `sync_<empreinte>.json` retient, par tâche, la version de la référence vue en dernier, en plus de la séquence du journal. Elle distingue « pas encore envoyé » de « divergence » et permet de n'envoyer que le changé. Un état de la 4.3 (sans base) déclenche une lecture complète.
+- **`--create-project`** : le projet n'est créé sur la référence que sur demande explicite ; sans l'option, l'envoi s'arrête avec un message qui la propose.
+- API : **`POST /sync/push`** (corps `{"tasks": [{"task", "base"}], "tombstones": {}}`, paramètres `create_project`, `dry_run`), `Client.pousser()`, OpenAPI à jour. La route lance `todo sync --receive` (option interne), sérialisée avec les autres écritures de l'API.
+- Le bilan du pull indique `fusionnees`.
+
+### Modifié
+
+- `todo sync` sans `--pull` ni `--push` : message d'usage (code 2).
+- Envoi par lots de 200 tâches ; la base locale n'est jamais modifiée par un envoi.
+
+### Compatibilité
+
+- Aucune rupture : `--pull` se comporte comme en 4.3 (le premier pull après la mise à jour relit tout pour construire la base).
+
 ## [4.3.1] - 2026-11-30
 
 ### Corrigé
@@ -971,6 +995,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.4.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.4.0
 [4.3.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.3.1
 [4.3.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.3.0
 [4.2.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.2.0
