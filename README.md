@@ -953,7 +953,7 @@ dépendance, ambiguïté d'identifiant), `412` `If-Match`, `413` corps trop gros
 Réglages `[server]` : `host` (127.0.0.1), `port` (8765), `token`, `timeout` (30 s par requête), `max_body` (64 Ko).
 Le serveur intégré (Werkzeug, multi-threads) suffit pour un usage personnel. Avec un autre serveur WSGI, gardez **un seul
 processus** (les écritures sont sérialisées par un verrou de processus), par exemple :
-`gunicorn -w 1 --threads 4 -b 127.0.0.1:8765 'todo_cli.serveur:creer_application()'`.
+`gunicorn -w 1 --threads 16 -b 127.0.0.1:8765 'todo_cli.serveur:creer_application()'`.
 
 ### Interface web
 
@@ -995,7 +995,7 @@ nginx, tunnel SSH, sauvegardes, mise à jour) est dans [`docs/deploiement.md`](d
 
 ```bash
 pip install 'todo-cli[deploy]'          # Flask + gunicorn
-TODO_SERVER_TOKEN=… TODO_SERVER_PROXY=1 gunicorn --workers 1 --threads 8 --timeout 60 \
+TODO_SERVER_TOKEN=… TODO_SERVER_PROXY=1 gunicorn --workers 1 --threads 16 --timeout 60 \
     --bind 127.0.0.1:8765 'todo_cli.serveur:creer_application()'
 ```
 
@@ -1044,7 +1044,7 @@ Le client mémorise `last_seq` et reprend de là. Les filtres jugent la tâche *
   Sans `since`, part de maintenant ; la **reprise est automatique** : à la reconnexion un navigateur (`EventSource`) renvoie `Last-Event-ID` et rien n'est perdu. Si le journal
   ne couvre plus la séquence demandée : 410 à l'ouverture, ou événement `gone` puis fermeture en cours de flux. Chaque flux occupe un thread tant qu'il est connecté :
   `[server] changes_max_streams` (4 par défaut ; **un par TUI ou onglet web ouvert**) limite leur nombre, au-delà 503. Derrière nginx, `X-Accel-Buffering: no` est déjà envoyé ;
-  gardez `proxy_read_timeout` au-dessus de `changes_heartbeat`. En Python : `for entree in Client.suivre_changements("now"): …` (se reconnecte seul).
+  gardez `proxy_read_timeout` au-dessus de `changes_heartbeat` et prévoyez des threads gunicorn pour les flux (`--threads` ≥ `changes_max_feeds` + `changes_max_streams` + 4 : voir [`docs/deploiement.md`](docs/deploiement.md)). En Python : `for entree in Client.suivre_changements("now"): …` (se reconnecte seul).
   ```bash
   curl -N -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/api/v1/changes?feed=eventsource"
   ```
