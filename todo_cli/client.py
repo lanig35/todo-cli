@@ -8,6 +8,7 @@ Utilisé par la TUI (`todo tui`) ; utilisable seul :
     c.action(tache["id"], "done", etag=etag)
 """
 import json
+import re
 import os
 
 PREFIXE = "/api/v1"
@@ -37,6 +38,9 @@ class Client:
     def __init__(self, url, jeton, delai=15, session=None):
         if not jeton:
             raise ValueError("jeton manquant")
+        if not re.match(r"^https?://[^/\s]+", url or ""):
+            raise ValueError(f"adresse du serveur invalide : {url!r} (elle doit commencer par http:// ou https://, "
+                             f"par exemple http://192.168.1.5:8765)")
         self.requests = importer_requests()
         self.base = url.rstrip("/") + PREFIXE
         self.delai = delai
@@ -56,6 +60,8 @@ class Client:
                                      timeout=delai or self.delai)
         except self.requests.exceptions.Timeout:
             raise ErreurClient(0, "timeout", "le serveur ne répond pas (délai dépassé)") from None
+        except (self.requests.exceptions.InvalidURL, self.requests.exceptions.InvalidSchema, self.requests.exceptions.MissingSchema) as e:
+            raise ErreurClient(0, "invalid_url", f"adresse du serveur invalide ({type(e).__name__}) : elle doit commencer par http:// ou https://") from None
         except self.requests.exceptions.RequestException as e:
             raise ErreurClient(0, "unreachable", f"serveur injoignable : {type(e).__name__}") from None
         try:

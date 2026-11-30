@@ -389,3 +389,17 @@ def test_l_api_expose_les_tombes(paire):
 def test_l_api_des_tombes_demande_le_jeton(paire):
     import requests
     assert requests.get(paire.url + "/api/v1/tombstones").status_code == 401
+
+
+# ---------------------------------------------------------------- adresse du serveur
+@pytest.mark.parametrize("adresse", ["127.0.0.1:8765", "localhost:8765", "todo.example.org", "ftp://hote", "http://"])
+def test_une_adresse_sans_http_est_refusee_clairement(paire, adresse):
+    r = paire.loc("sync", "--pull", adresse, env={"TODO_CLIENT_TOKEN": JETON})
+    assert r.code == 1 and "http://" in r.err and "InvalidSchema" not in r.err and paire.loc.taches() == {}
+
+
+def test_le_client_refuse_une_adresse_sans_schema():
+    with pytest.raises(ValueError, match="http://"):
+        Client("127.0.0.1:8765", JETON)
+    Client("http://127.0.0.1:8765", JETON)
+    Client("https://todo.example.org/", JETON)
