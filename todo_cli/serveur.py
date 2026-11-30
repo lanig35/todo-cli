@@ -20,8 +20,9 @@ import re
 import subprocess
 import sys
 import threading
+import time
 
-from . import __version__, config
+from . import __version__, changements, config
 
 PREFIXE = "/api/v1"
 _RE_ID = re.compile(r"^[0-9a-fA-F-]{1,36}$")
@@ -33,6 +34,7 @@ _FILTRES_VALEUR = ("status", "search", "search_in", "tag", "any_tag", "not_tag",
                    "created_before", "done_after", "done_before", "due_before", "due_after", "sort", "limit", "start", "steps")
 _FILTRES_BOOLEENS = ("no_tag", "overdue", "today", "no_due", "blocked", "ready", "started", "not_started", "recurring",
                      "no_recurring", "has_notes", "no_notes", "has_files", "no_files", "all_projects")
+PAS_SURVEILLANCE = changements.PAS_SURVEILLANCE      # secondes entre deux regards sur le journal (long polling)
 _ENTIERS = ("limit", "start", "days", "n")
 
 # Champs d'une tâche acceptés en entrée (mêmes noms qu'en sortie) -> option de `add` / `task edit`
@@ -458,10 +460,51 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
             options += ["-n", request.args["n"]]
         return repondre({"tasks": moteur.json(["next"], projet_demande(), options)})
 
+    flux_ouverts = {"n": 0}
+    verrou_flux = threading.Lock()
+
     @app.get(PREFIXE + "/changes")
     def changements_():
-        options = options_requete(request.args, ("since", "limit", "tag", "status", "prio"), ("include_docs",))
-        return repondre(moteur.json(["changes"], projet_demande(), options))
+        args = request.args
+        mode = args.get("feed", "normal")
+        if mode not in ("normal", "longpoll"):
+            raise ErreurApi(400, "invalid_parameter", "« feed » doit valoir normal ou longpoll")
+        attente = args.get("timeout")
+        if attente is not None and not attente.isdigit():
+            raise ErreurApi(400, "invalid_parameter", "« timeout » doit être un entier (secondes)")
+        if attente is not None and mode == "normal":
+            raise ErreurApi(400, "invalid_parameter", "« timeout » ne s'applique qu'avec feed=longpoll")
+        reste = {k: v for k, v in args.items() if k not in ("feed", "timeout")}
+        options = options_requete(reste, ("since", "limit", "tag", "status", "prio"), ("include_docs",))
+        projet = projet_demande()
+        r = moteur.json(["changes"], projet, options)
+        if mode == "normal" or r["results"]:
+            return repondre(r)
+        maxi = reglages.obtenir("server", "changes_max_wait")
+        duree = min(int(attente) if attente is not None else maxi, maxi)
+        with verrou_flux:
+            if flux_ouverts["n"] >= reglages.obtenir("server", "changes_max_feeds"):
+                raise ErreurApi(503, "too_many_feeds", "trop de flux de changements ouverts, réessayer plus tard", )
+            flux_ouverts["n"] += 1
+        try:
+            return repondre(attendre_changements(projet, options, r, duree))
+        finally:
+            with verrou_flux:
+                flux_ouverts["n"] -= 1
+
+    def attendre_changements(projet, options, r, duree):
+        """Long polling : attend qu'une entrée de plus que `r["last_seq"]` apparaisse (surveillance du fichier), puis relit."""
+        dossier = moteur.json(["project", "current"], projet)["dossier"]
+        limite = time.monotonic() + duree
+        options = [o for o in options if not o.startswith("--since=")]
+        while time.monotonic() < limite:
+            if changements.derniere_sequence(dossier) > r["last_seq"]:
+                r = moteur.json(["changes"], projet, [*options, f"--since={r['last_seq']}"])
+                if r["results"]:
+                    return r
+            else:
+                time.sleep(PAS_SURVEILLANCE)
+        return r
 
     @app.get(PREFIXE + "/agenda")
     def agenda():

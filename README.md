@@ -902,7 +902,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /projects` | projets et compteurs (`project list`) |
 | `GET /tasks` | liste `{"tasks": […], "total": N}` (`total` : nombre de tâches après filtres, avant `start`/`limit`, pour paginer) ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
 | `POST /tasks` | ajoute une tâche → `201`, `Location`, `ETag` |
-| `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
+| `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio`, `feed=longpoll` + `timeout` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
@@ -1030,7 +1030,16 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/api/v1/changes?sin
 ```
 
 Le client mémorise `last_seq` et reprend de là. Les filtres jugent la tâche **telle qu'elle est maintenant** ; une tâche disparue depuis passe toujours.
-Le long polling (`feed=longpoll`), `todo changes --follow` et le flux SSE ne sont pas encore disponibles (étude « flux de changements », étapes 4 et 5).
+**Au fil de l'eau.**
+- `todo changes --follow` (`-f`) : comme `tail -f`, affiche les nouveaux changements dès qu'ils sont écrits (le journal est surveillé deux fois par seconde),
+  jusqu'à Ctrl-C ou `--duration SECONDES`. Sans `--since`, part de maintenant ; avec `--since N`, rejoue puis suit. `--format json` : un objet JSON par ligne
+  (une entrée), directement utilisable avec `jq` : `todo changes --follow --format json | jq -r .id`. Marche aussi pour les écritures faites directement avec la CLI, sans serveur.
+- **Long polling** : `GET /changes?since=N&feed=longpoll&timeout=25` répond tout de suite s'il y a des changements après `N` ; sinon la requête attend qu'il en arrive
+  (au plus `timeout` secondes, plafonné par `[server] changes_max_wait`, 30 par défaut) et répond, avec `results` vide si rien n'est venu. Rappeler avec le `last_seq`
+  reçu. Chaque requête en attente occupe un thread du serveur : `[server] changes_max_feeds` (4 par défaut) limite leur nombre, au-delà **503** `too_many_feeds`.
+  Gardez `changes_max_wait` sous le délai de votre proxy et de gunicorn (`--timeout 60` dans l'exemple de déploiement). En Python : `Client.attendre_changements(depuis, timeout=25)`.
+
+Le flux SSE (`feed=eventsource`) n'est pas encore disponible (étude « flux de changements », étape 5).
 
 ### Pagination de l'interface web et de la TUI
 
@@ -1845,6 +1854,8 @@ soon = 0
 | `steps` | `on_done` | `warn` (ou `ask`, `complete`, `refuse`) | `TODO_STEPS_ON_DONE` | `done --force` |
 | `steps` | `auto_done` | `false` | `TODO_STEPS_AUTO_DONE` | — |
 | `inbox` | `steps` | `true` | `TODO_INBOX_STEPS` | — |
+| `server` | `changes_max_wait` | `30` (secondes) | `TODO_SERVER_CHANGES_MAX_WAIT` | — |
+| `server` | `changes_max_feeds` | `4` | `TODO_SERVER_CHANGES_MAX_FEEDS` | — |
 | `changes` | `enabled` | `true` | `TODO_CHANGES_ENABLED` | — |
 | `changes` | `max_entries` | `10000` (par projet) | `TODO_CHANGES_MAX_ENTRIES` | — |
 | `changes` | `retention` | `90` (jours ; 0 = sans limite) | `TODO_CHANGES_RETENTION` | — |

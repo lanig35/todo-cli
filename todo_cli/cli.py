@@ -332,14 +332,46 @@ def _args_colonnes(p):
                         "(placé en tête s'il manque). Défaut : id,status,prio,due,tags,title,notes (ou [general] columns)")
 
 
-def _afficher_changements(args):
-    depuis = changements.derniere_sequence() if args.since == 'now' else args.since
+def _ligne_changement(e):
+    cible = e.get("id", "")[:8] or f"({e.get('command', '')})"
+    titre = f"  {e['task']['titre']}" if e.get("task") else ""
+    return f" {e['seq']:>6}  {e['time']}  {e['type']:<10} {cible}{'  supprimée' if e.get('deleted') else ''}{titre}"
+
+
+def _flux_ou_sortir(depuis, args):
     try:
-        r = changements.flux(depuis, args.limit or changements.LIMITE_DEFAUT, args.include_docs, args.tag, args.status, args.prio)
+        return changements.flux(depuis, args.limit or changements.LIMITE_DEFAUT, args.include_docs, args.tag, args.status, args.prio)
     except changements.FluxPerime as e:
         journal.echec("changes_gone")
         print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} {e}", file=sys.stderr)
         sys.exit(1)
+
+
+def _suivre_changements(args):
+    """`changes --follow` : affiche les entrées au fur et à mesure, jusqu'à Ctrl-C (ou --duration)."""
+    import time
+    depuis = changements.derniere_sequence() if args.since in (None, 'now') else args.since
+    fin = time.monotonic() + args.duration if args.duration else None
+    try:
+        while True:
+            r = _flux_ou_sortir(depuis, args)
+            for e in r["results"]:
+                print(json.dumps(e, ensure_ascii=False) if args.format == 'json' else _ligne_changement(e), flush=True)
+            depuis = r["last_seq"]
+            if len(r["results"]) >= (args.limit or changements.LIMITE_DEFAUT):
+                continue                                   # lot plein : il y en a probablement d'autres
+            if fin is not None and time.monotonic() >= fin:
+                return
+            time.sleep(changements.PAS_SURVEILLANCE)
+    except KeyboardInterrupt:
+        return
+
+
+def _afficher_changements(args):
+    if args.follow:
+        return _suivre_changements(args)
+    depuis = changements.derniere_sequence() if args.since == 'now' else (args.since or 0)
+    r = _flux_ou_sortir(depuis, args)
     if args.format == 'json':
         print(json.dumps(r, indent=2, ensure_ascii=False))
         return
@@ -347,9 +379,7 @@ def _afficher_changements(args):
         print(f" {couleurs.CLR_DIM}Aucun changement après la séquence {depuis}.{couleurs.CLR_RESET}")
         return
     for e in r["results"]:
-        cible = e.get("id", "")[:8] or f"({e.get('command', '')})"
-        titre = f"  {e['task']['titre']}" if e.get("task") else ""
-        print(f" {e['seq']:>6}  {e['time']}  {e['type']:<10} {cible}{'  supprimée' if e.get('deleted') else ''}{titre}")
+        print(_ligne_changement(e))
     print(f"\n {couleurs.CLR_DIM}last_seq = {r['last_seq']} (reprendre avec --since {r['last_seq']}){couleurs.CLR_RESET}")
 
 
@@ -637,8 +667,12 @@ def _sequence(valeur):
 
 
 def _args_changes(p):
-    p.add_argument('--since', type=_sequence, default=0, metavar='SEQ',
-                   help="Changements après cette séquence (défaut 0 : depuis le début du journal ; now : la dernière, donc aucun)")
+    p.add_argument('--since', type=_sequence, default=None, metavar='SEQ',
+                   help="Changements après cette séquence (défaut 0 : depuis le début du journal, ou now avec --follow ; now : la dernière, donc aucun)")
+    p.add_argument('--follow', '-f', action='store_true',
+                   help="Comme tail -f : attend et affiche les nouveaux changements au fil de l'eau (Ctrl-C pour arrêter). "
+                        "Avec --format json : un objet JSON par ligne (une entrée)")
+    p.add_argument('--duration', type=_entier_positif, default=None, metavar='SECONDES', help="Avec --follow : s'arrête après cette durée")
     p.add_argument('--limit', type=_entier_positif, default=None, metavar='N',
                    help=f"Au plus N entrées (défaut {changements.LIMITE_DEFAUT}, maximum {changements.LIMITE_MAX}) ; reprendre à `last_seq`")
     p.add_argument('--include-docs', action='store_true', dest='include_docs', help="Ajoute `task` : la tâche telle qu'elle est maintenant")

@@ -43,6 +43,7 @@ _SUPPRESSIONS = ("remove",)          # la tâche a quitté le projet
 GLOBALES = ("undo", "restore", "reset", "import", "seed", "archive", "unarchive",
             "inbox_add", "inbox_file", "inbox_mail", "inbox_fetch", "inbox_triage", "inbox_clear")
 MAX_DIFFERENCES = 1000               # au-delà, une seule entrée `resync` (le lecteur relit tout) plutôt que des milliers d'entrées
+PAS_SURVEILLANCE = 0.5               # secondes entre deux regards sur le journal (--follow)
 MARGE_PURGE = 0.1                    # on ne réécrit le fichier qu'après 10 % de dépassement de max_entries
 
 
