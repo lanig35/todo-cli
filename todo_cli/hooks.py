@@ -26,7 +26,7 @@ import shlex
 import subprocess
 import sys
 
-from . import config, couleurs, journal, reglages, verrou, webhook
+from . import changements, config, couleurs, journal, reglages, verrou, webhook
 from .stockage import _normaliser_tache
 
 EVENEMENTS = ("add", "done", "undone", "start", "unstart", "edit", "postpone", "remove", "move", "step_add", "step_done", "step_undone")
@@ -145,6 +145,9 @@ def declencher():
     """Lance les hooks de la commande qui vient de s'exécuter, si elle a modifié quelque chose. Ne lève jamais."""
     try:
         bilan = journal.bilan()
+        if bilan["modifie"] and bilan["commande"]:         # le journal des changements est tenu même sans hook, même depuis un hook
+            ids_complets = bilan["ids_complets"] if len(bilan["ids_complets"]) == len(bilan["ids"]) else []
+            changements.enregistrer(bilan["commande"], ids_complets, vers=bilan["champs"].get("to"))
         if (not bilan["modifie"] or os.environ.get("TODO_IN_HOOK") or not reglages.obtenir('hooks', 'enabled')
                 or not bilan["commande"]):
             return

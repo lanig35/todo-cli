@@ -97,6 +97,8 @@ def classer_echec(code, stderr):
         return 404, "unknown_id"
     if "n'existe pas" in texte or "introuvable" in texte:
         return 404, "not_found"
+    if "n'est plus conservé" in texte:
+        return 410, "changes_gone"
     if "verrou" in texte.lower():
         return 503, "db_locked"
     return 400, "bad_request"
@@ -455,6 +457,11 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
                 raise ErreurApi(400, "invalid_parameter", "« n » doit être un entier")
             options += ["-n", request.args["n"]]
         return repondre({"tasks": moteur.json(["next"], projet_demande(), options)})
+
+    @app.get(PREFIXE + "/changes")
+    def changements_():
+        options = options_requete(request.args, ("since", "limit", "tag", "status", "prio"), ("include_docs",))
+        return repondre(moteur.json(["changes"], projet_demande(), options))
 
     @app.get(PREFIXE + "/agenda")
     def agenda():

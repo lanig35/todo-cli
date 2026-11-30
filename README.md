@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
 | `admin` | `undo`, `restore`, `reset`, `seed`, `doctor` |
-| `data` | `export`, `import` |
+| `data` | `export`, `import`, `changes` (journal des changements ; raccourci `todo changes`) |
 
 Raccourcis : `todo add`, `list`, `show`, `done`, `next`, `agenda`, `undo`, `serve`, `tui` (= `task add`, `task list`, … `report agenda`,
 `admin undo`) ; `serve` et `tui` correspondent à `server serve` et `server tui`. `todo GROUPE --help` détaille un groupe.
@@ -902,6 +902,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /projects` | projets et compteurs (`project list`) |
 | `GET /tasks` | liste `{"tasks": […], "total": N}` (`total` : nombre de tâches après filtres, avant `start`/`limit`, pour paginer) ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
 | `POST /tasks` | ajoute une tâche → `201`, `Location`, `ETag` |
+| `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
@@ -1006,6 +1007,30 @@ sa propre **Swagger UI** sur `/api/v1/docs` (page publique ; le bouton « Author
 version fixée et empreintes SRI, donc le navigateur doit pouvoir joindre ce CDN). Les tests vérifient que
 le document décrit exactement les routes réelles et que les réponses respectent ses schémas. Réglage `[server] proxy`
 (`TODO_SERVER_PROXY`) : derrière un proxy HTTPS de confiance seulement.
+
+### Journal des changements
+
+Chaque projet tient un registre ordonné de ce qui a été modifié, `changes.jsonl` (à côté de la base, hors base : ni sauvegardé, ni touché par `restore`, `reset`
+ou `undo`). Une entrée par ligne : un numéro de **séquence** strictement croissant (propre au projet), l'identifiant de la tâche, le type de changement
+(`add`, `edit`, `done`, `undone`, `start`, `unstart`, `postpone`, `remove`, `move`, `step_*`…) et la date. **Jamais le contenu** : ni titres, ni descriptions.
+- `deleted: true` : la tâche a quitté le projet (suppression, déplacement vers un autre projet, archivage). Un `move` crée aussi une entrée dans le projet de destination.
+- Les commandes globales (`undo`, `restore`, `reset`, `import`, `archive`, `archive restore`, boîte) comparent la base avant/après : une entrée par tâche réellement
+  touchée. Au-delà de 1 000 tâches touchées, une seule entrée `resync` (sans `id`) : le lecteur doit tout relire.
+- Le journal est purgé au-delà de `[changes] max_entries` entrées ou de `[changes] retention` jours (la dernière entrée est toujours gardée : la séquence continue).
+  Un `since` plus ancien que la première entrée gardée, ou postérieur à la dernière, est refusé (CLI : code 1 ; API : **410 Gone**) : relire toutes les tâches, puis repartir de `last_seq`.
+- Désactivable par `[changes] enabled = false`.
+
+```bash
+todo changes                                  # tout le journal du projet courant (texte)
+todo changes --since 120 --limit 50 --format json   # {"results": [...], "last_seq": 170}, compatible jq
+todo changes --since now                      # point de départ : la dernière séquence, aucun résultat
+todo changes --since 170 --include-docs       # ajoute `task` : la tâche telle qu'elle est maintenant
+todo changes --tag pro --status todo          # filtres (les suppressions et `resync` passent toujours)
+curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/api/v1/changes?since=170&limit=100"
+```
+
+Le client mémorise `last_seq` et reprend de là. Les filtres jugent la tâche **telle qu'elle est maintenant** ; une tâche disparue depuis passe toujours.
+Le long polling (`feed=longpoll`), `todo changes --follow` et le flux SSE ne sont pas encore disponibles (étude « flux de changements », étapes 4 et 5).
 
 ### Pagination de l'interface web et de la TUI
 
@@ -1820,6 +1845,9 @@ soon = 0
 | `steps` | `on_done` | `warn` (ou `ask`, `complete`, `refuse`) | `TODO_STEPS_ON_DONE` | `done --force` |
 | `steps` | `auto_done` | `false` | `TODO_STEPS_AUTO_DONE` | — |
 | `inbox` | `steps` | `true` | `TODO_INBOX_STEPS` | — |
+| `changes` | `enabled` | `true` | `TODO_CHANGES_ENABLED` | — |
+| `changes` | `max_entries` | `10000` (par projet) | `TODO_CHANGES_MAX_ENTRIES` | — |
+| `changes` | `retention` | `90` (jours ; 0 = sans limite) | `TODO_CHANGES_RETENTION` | — |
 | `hooks` | `enabled` | `true` | `TODO_HOOKS_ENABLED` | — |
 | `hooks` | `timeout` | `10` (secondes) | `TODO_HOOKS_TIMEOUT` | — |
 | `hooks` | `webhook_url` | *(vide : désactivé)* | `TODO_HOOKS_WEBHOOK_URL` | — |

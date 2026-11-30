@@ -82,6 +82,13 @@ class Client:
         d = self._appel("GET", "/tasks", projet, {k: v for k, v in filtres.items() if v not in (None, "")})[0]
         return d["tasks"], d.get("total", len(d["tasks"]))
 
+    def changements(self, depuis=0, projet=None, **options):
+        """Journal des changements : `{"results": [...], "last_seq": N}` (options : limit, include_docs, tag, status, prio).
+
+        Lève ErreurClient (statut 410) si `depuis` n'est plus couvert par le journal : relire alors toutes les tâches.
+        """
+        return self._appel("GET", "/changes", projet, {"since": depuis, **{k: v for k, v in options.items() if v not in (None, "")}})[0]
+
     def tache(self, id_, projet=None):
         """(tâche, etag)."""
         donnees, h = self._appel("GET", f"/tasks/{id_}", projet)

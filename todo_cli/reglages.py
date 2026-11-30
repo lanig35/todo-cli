@@ -211,6 +211,13 @@ REGLAGES = (
             "Nombre maximal d'événements gardés dans la file du webhook (les plus anciens sont abandonnés).", minimum=1),
     Reglage("hooks", "webhook_retention", "int", 7,
             "Jours pendant lesquels un événement reste dans la file du webhook avant d'être abandonné.", minimum=1),
+    Reglage("changes", "enabled", "bool", True,
+            "Tient à jour le journal des changements (changes.jsonl, un par projet) : séquence ordonnée des tâches modifiées, "
+            "sans leur contenu. Base du flux `todo changes` et de `GET /changes`."),
+    Reglage("changes", "max_entries", "int", 10000,
+            "Nombre maximal d'entrées gardées par projet (les plus anciennes sont purgées ; la séquence continue).", minimum=10),
+    Reglage("changes", "retention", "int", 90,
+            "Jours pendant lesquels une entrée du journal des changements est gardée ; 0 = pas de limite d'âge.", minimum=0),
     Reglage("log", "level", "choix", "info",
             "Niveau du journal : off, error, warning, info (actions et erreurs) ou debug (ajoute les lectures).",
             choix=("off", "error", "warning", "info", "debug")),

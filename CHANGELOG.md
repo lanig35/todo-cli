@@ -3,6 +3,22 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.32.0] - 2026-11-30
+
+### Ajouté
+
+- **Journal des changements** (étapes 1 à 3 de l'étude « flux de changements ») : chaque projet tient `changes.jsonl`, un registre ordonné et en ajout seulement des tâches modifiées
+  (séquence par projet attribuée sous verrou, identifiant, type, date ; jamais le contenu des tâches). Tenu par le même point d'ancrage que les hooks, donc aussi quand aucun hook n'est configuré.
+  Les suppressions, déplacements et archivages portent `deleted: true` ; `undo`, `restore`, `reset`, `import`, `archive`, `archive restore` et la boîte comparent la base avant/après pour une entrée par tâche touchée
+  (une seule entrée `resync` au-delà de 1 000) ; l'archivage automatique est journalisé de même.
+- `todo changes` (ou `todo data changes`) : `--since N|now`, `--limit`, `--include-docs`, `--tag`, `--status`, `--prio`, `--format json` (`{"results", "last_seq"}`).
+- API : `GET /changes` (mêmes paramètres, OpenAPI mis à jour, `410` quand `since` n'est plus couvert) ; `Client.changements()`.
+- Réglages `[changes] enabled` (vrai par défaut), `max_entries` (10 000 par projet) et `retention` (90 jours) : purge qui garde toujours la dernière entrée.
+
+### Modifié
+
+- Chaque commande qui modifie une tâche écrit une ligne de plus dans `changes.jsonl` (désactivable par `[changes] enabled = false`).
+
 ## [3.31.0] - 2026-11-29
 
 ### Ajouté
@@ -846,6 +862,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.32.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.32.0
 [3.31.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.31.0
 [3.30.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.30.0
 [3.29.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.29.0
