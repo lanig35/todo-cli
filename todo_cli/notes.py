@@ -9,6 +9,7 @@ import json
 import sys
 from datetime import datetime
 from . import config
+from . import revision
 from .formats import imprimer_plain, tableau
 from . import couleurs, journal
 from .sauvegardes import sauvegarder_base
@@ -106,7 +107,7 @@ def commande_note(id_recherche, mots, fmt="text", modifier=None, supprimer=None)
         elif texte:
             resultat = ajouter_a(t, texte, "note")
         if ecriture:
-            db[cle] = json.dumps(t)
+            revision.ecrire(db, cle, t)
             journal.noter(ids=[cle], titres=[t['titre']], modifie=True)
 
     if ecriture:

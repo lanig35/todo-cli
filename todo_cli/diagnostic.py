@@ -25,6 +25,7 @@ import urllib.parse
 from datetime import datetime
 
 from . import config, couleurs, etapes, journal, reglages, vues
+from . import revision
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from .dates import _parse_date, _parser_recurrence, lire_instant
 from .echange import _DATE, _DATE_HEURE
@@ -63,6 +64,12 @@ def corrections(r, ids_connus):
     if (r.get("statut") or STATUT_A_FAIRE) == STATUT_A_FAIRE and r.get("date_terminee"):
         nouveau["date_terminee"] = None
         changements.append(("todo_with_done_date", f"tâche à faire avec une date de fin ({r['date_terminee']}) : date retirée"))
+
+    invalides = [c for c in revision.CHAMPS if c in r and not revision.valide(c, r[c])]
+    if invalides:
+        for c in invalides:
+            del nouveau[c]
+        changements.append(("invalid_revision", f"révision invalide ({', '.join(invalides)}) : retirée ; la tâche sera estampillée à sa prochaine écriture"))
 
     tags = r.get("tags")
     if tags is not None and not (isinstance(tags, list) and all(isinstance(x, str) for x in tags)):
@@ -369,7 +376,7 @@ def _ecrire(nom_base, reparations):
         return
     with dbm.open(nom_base, "w") as db:
         for id_, nouveau in reparations:
-            db[id_] = json.dumps(nouveau)
+            revision.ecrire(db, id_, nouveau)
 
 
 def reparer(reparations):

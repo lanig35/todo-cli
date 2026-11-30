@@ -2575,6 +2575,19 @@
           },
           "progression": {
             "$ref": "#/components/schemas/Progression"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Révision de la tâche (+1 à chaque enregistrement) ; absente tant que la tâche n'a pas été réécrite depuis la 4.1."
+          },
+          "origine": {
+            "type": "string",
+            "description": "Identifiant de la machine qui a écrit la dernière révision."
+          },
+          "maj": {
+            "type": "string",
+            "description": "Horloge hybride de la dernière révision (ordre lexicographique = ordre chronologique)."
           }
         }
       },

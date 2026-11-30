@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from outils import Todo, jour
+from outils import Todo, jour, sans_revision
 
 JOURNAL = {"TODO_LOG_TARGET": "file", "TODO_LOG_LEVEL": "info"}
 
@@ -100,8 +100,9 @@ def test_aller_retour_complet(source, destination, tmp_path):
     export(source, str(cible))
     r = destination("data", "import", str(cible))
     assert r.code == 0 and "3 ajoutée(s)" in r.sortie
-    assert destination.taches() == source.taches()
-    assert destination("archive", "list", "--format", "json").json() == source("archive", "list", "--format", "json").json()
+    assert {i: sans_revision(t) for i, t in destination.taches().items()} == {i: sans_revision(t) for i, t in source.taches().items()}
+    assert [sans_revision(t) for t in destination("archive", "list", "--format", "json").json()] == \
+           [sans_revision(t) for t in source("archive", "list", "--format", "json").json()]
 
 
 def test_reexport_identique(source, destination, tmp_path):

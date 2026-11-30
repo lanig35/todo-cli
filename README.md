@@ -50,7 +50,7 @@ Python 3.11 ou plus est requis (développé avec Python 3.13). Aucune dépendanc
 
 ```bash
 pipx install git+https://github.com/lanig35/todo-cli          # dernière version de main
-pipx install git+https://github.com/lanig35/todo-cli@v4.0.0  # une version précise (tag)
+pipx install git+https://github.com/lanig35/todo-cli@v4.1.0  # une version précise (tag)
 pipx upgrade todo-cli                                          # mise à jour ; pipx uninstall todo-cli pour retirer
 ```
 
@@ -795,7 +795,7 @@ Corps de la requête (une requête par commande, pas par tâche), en-têtes `Con
 
 ```json
 {"event": "done", "project": "default", "count": 1, "ids": ["0d6a0a67-16c5-4995-8e2b-eea56700c8ad"],
- "version": "4.0.0", "time": "2026-11-22T22:30:12+0100",
+ "version": "4.1.0", "time": "2026-11-22T22:30:12+0100",
  "tasks": [{"id": "0d6a0a67-…", "titre": "Rapport", "statut": "TERMINE", "priorite": "high", "tags": ["pro"], "…": "…"}]}
 ```
 
@@ -1787,6 +1787,9 @@ columns = id,status,prio,due,tags,title,notes   # colonnes de table/plain (list,
 lock_timeout = 10       # secondes d'attente si la base est utilisée par une autre instance
 batch_confirm = 5       # actions en lot par filtre : confirmation à partir de ce nombre de tâches (0 = jamais)
 
+[sync]
+machine =               # nom de cette machine pour la synchronisation (a-z, 0-9, - et _, 32 caractères) ; vide = identifiant aléatoire
+
 [attachments]
 max_size = 10           # taille maximale d'une pièce jointe, en Mo (0 = pas de limite)
 dir =                   # dossier des pièces jointes copiées (vide = attachments/ dans chaque projet)
@@ -1909,6 +1912,7 @@ soon = 0
 | `server` | `max_body` | `65536` (octets, minimum 1024) | `TODO_SERVER_MAX_BODY` | — |
 | `web` | `page_size` | `50` (0 = tout) | `TODO_WEB_PAGE_SIZE` | — |
 | `tui` | `chunk` | `200` (0 = tout) | `TODO_TUI_CHUNK` | — |
+| `sync` | `machine` | *(vide : identifiant aléatoire du fichier `machine_id`)* | `TODO_SYNC_MACHINE` | — |
 | `log` | `level` | `info` | `TODO_LOG_LEVEL` | `--log-level` |
 | `log` | `target` | `auto` | `TODO_LOG_TARGET` | — |
 | `log` | `file` | `~/.local/state/todo/todo.log` | `TODO_LOG_FILE` | — |
@@ -2094,7 +2098,7 @@ l'identifiant de la tâche concernée et un indicateur `reparable`. Le code de s
 | erreur | `dependency_cycle`, `self_dependency` | dépendances circulaires, tâche qui s'attend elle-même |
 | erreur | `unknown_db_format`, `views_file_invalid` | base DBM illisible ou format inconnu ; fichier des vues illisible |
 | erreur | `attachment_missing` | pièce jointe dont le fichier (copie ou lien) est introuvable |
-| avertissement | `invalid_priority`, `invalid_started`, `todo_with_done_date`, `invalid_tags`, `invalid_dependencies`, `invalid_steps` | valeurs incorrectes, **réparables** |
+| avertissement | `invalid_priority`, `invalid_started`, `todo_with_done_date`, `invalid_tags`, `invalid_dependencies`, `invalid_steps`, `invalid_revision` | valeurs incorrectes, **réparables** |
 | avertissement | `missing_title`, `invalid_due`, `invalid_recurrence`, `recurrence_without_due`, `invalid_dates` | titre, échéance, récurrence ou dates incorrects (à corriger avec `task edit`) |
 | avertissement | `too_many_steps` | plus de 20 étapes sur une tâche (signalé, jamais supprimé) |
 | avertissement | `duplicate_in_archive`, `archived_not_done` | tâche à la fois dans la liste et l'archive ; tâche archivée non terminée |
@@ -2223,6 +2227,7 @@ status checks to pass* (cocher `pytest (Python 3.13)`).
 | Vues enregistrées | `<dossier du projet>/views.json` |
 | Pièces jointes | `<dossier du projet>/attachments/<id de la tâche>/<nom>` (ou `<attachments.dir>/<projet>/<id de la tâche>/<nom>`) ; corbeille : `attachments/.trash/<id>/<horodatage>/` |
 | Journal (cible `file`) | `~/.local/state/todo/todo.log` |
+| Identité de la machine | `~/.local/share/todo/machine_id` (créé au premier enregistrement, droits `0600`) |
 | État du rappel | `~/.local/share/todo/remind_off`, `remind_last`, `remind_status` |
 | Archive (projet `default`) | `~/.local/share/todo/todo_archive*` |
 | Sauvegardes (projet `default`) | `~/.local/share/todo/backups/AAAAMMJJ_HHMMSS_µs/` (base et archive) |
@@ -2260,7 +2265,7 @@ illisible est ignorée avec un avertissement au lieu de faire échouer la comman
 ## Versions et compatibilité
 
 ```bash
-todo --version      # todo 4.0.0
+todo --version      # todo 4.1.0
 ```
 
 Les versions suivent le [versionnement sémantique](https://semver.org/lang/fr/) : `1.0.1` corrige un

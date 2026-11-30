@@ -9,6 +9,7 @@ import re
 import sys
 from datetime import datetime
 from . import couleurs, journal
+from . import revision
 from .formats import imprimer_plain, tableau
 
 LIMITE = 20                 # étapes par tâche
@@ -269,7 +270,7 @@ def _modifier(id_recherche, appliquer, fmt):
         except ErreurEtape as e:
             return _erreur(e.code, e.message, **e.champs)
         if resultat["modifie"]:
-            db[cle] = json.dumps(t)
+            revision.ecrire(db, cle, t)
     finally:
         db.close()
     if resultat["modifie"]:

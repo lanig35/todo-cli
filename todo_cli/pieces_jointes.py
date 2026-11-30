@@ -31,6 +31,7 @@ import time
 from datetime import datetime
 
 from . import config, couleurs, journal, reglages
+from . import revision
 from .dates import _decaler
 from .formats import imprimer_plain, tableau
 from .sauvegardes import sauvegarder_base
@@ -391,7 +392,7 @@ def ajouter(id_recherche, fichiers, commentaire=None, fmt="text", lien=False, sa
                 piece["commentaire"] = commentaire
             t['pieces_jointes'].append(piece)
             ajoutees.append(piece)
-        db[cle] = json.dumps(t)
+        revision.ecrire(db, cle, t)
     except OSError as e:
         for c in copies:
             if os.path.lexists(c):
@@ -556,7 +557,7 @@ def detacher(id_recherche, numero, fmt="text"):
         if probleme:
             return _erreur("invalid_attachment_number", probleme, index=numero)
         p = t['pieces_jointes'].pop(numero - 1)
-        db[cle] = json.dumps(t)
+        revision.ecrire(db, cle, t)
     finally:
         db.close()
     if not p.get('lien'):

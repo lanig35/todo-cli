@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from outils import SCRIPT, jour
+from outils import SCRIPT, jour, sans_revision
 
 
 def plain(todo, *args, env=None):
@@ -47,7 +47,8 @@ def test_conserve_statut_et_dates(pro):
     avant = pro("show", ident[:8], "--format", "json").json()
     pro("task", "move", ident[:8], "--to", "travail")
     apres = pro("show", ident[:8], "-p", "travail", "--format", "json").json()
-    assert apres == avant
+    assert sans_revision(apres) == sans_revision(avant)      # le déplacement est une nouvelle version : seule la révision change
+    assert apres["rev"] > avant["rev"]
 
 
 def test_deplace_plusieurs_et_bilan(pro):

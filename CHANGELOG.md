@@ -3,6 +3,26 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.1.0] - 2026-11-30
+
+Synchronisation, étape 1 : chaque tâche porte désormais une révision, et chaque machine une identité. Rien ne se synchronise encore ; c'est le socle des étapes suivantes.
+
+### Ajouté
+
+- **Révision par tâche** : champs `rev` (entier, +1 à chaque enregistrement), `origine` (machine qui a écrit) et `maj` (horloge hybride, ne recule jamais pour une tâche). Visibles dans `list --format json`, l'API REST et `show`, absents de l'export JSON.
+- **Identité de la machine** : réglage `[sync] machine` (`TODO_SYNC_MACHINE`), sinon identifiant aléatoire conservé dans `machine_id` à la racine du stockage.
+- `admin doctor` : `invalid_revision` (avertissement, réparable).
+
+### Modifié
+
+- Toute écriture de tâche (ajout, modification, étapes, notes, pièces jointes, archivage, déplacement, import) passe par un point d'entrée unique qui estampille la révision. Les tâches existantes sont estampillées à leur prochaine écriture.
+- `undo` et `restore` donnent aux tâches restaurées une révision supérieure à celle qu'elles remplacent ; les tâches inchangées ne sont pas touchées.
+- L'ETag d'une tâche change avec sa révision.
+
+### Compatibilité
+
+- Aucune rupture : les champs sont facultatifs à la lecture, une base de la 4.0 se lit telle quelle.
+
 ## [4.0.0] - 2026-11-30
 
 Version jalon : elle regroupe la série 3.x (étapes, pièces jointes, capture rapide, hooks et webhook, API REST, interface web, TUI, pagination, flux de changements) et ne change aucun comportement par rapport à la 3.35.0.
@@ -907,6 +927,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.1.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.1.0
 [4.0.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.0.0
 [3.35.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.35.0
 [3.34.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.34.0

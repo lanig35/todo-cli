@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
+from . import revision
 from . import couleurs, dependances, etapes, hooks, journal
 from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, _libelle_recurrence, _parse_date, _parser_recurrence, _prochaine_echeance, _resoudre_date, _sans_accents
 from . import notes as carnet
@@ -93,7 +94,7 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
         if hook_avant and not hooks.avant("add", id_tache, {**donnees_tache, "id": id_tache}):
             sys.exit(1)
         # Conversion du dictionnaire en chaîne JSON exploitable par DBM
-        db[id_tache] = json.dumps(donnees_tache)
+        revision.ecrire(db, id_tache, donnees_tache)
         journal.noter(ids=[id_tache], titres=[titre.strip()], modifie=True)
 
     if not silencieux:
@@ -134,7 +135,7 @@ def _creer_occurrence_suivante(db, t):
     if t['etapes']:
         nouvelle["etapes"] = etapes.copie_decochee(t['etapes'])        # la checklist recommence à chaque occurrence
     id_nouvelle = str(uuid.uuid4())
-    db[id_nouvelle] = json.dumps(nouvelle)
+    revision.ecrire(db, id_nouvelle, nouvelle)
     t['suivante'] = id_nouvelle
     return id_nouvelle, nouvelle['date_echeance']
 
@@ -178,7 +179,7 @@ def marquer_terminee(ids, note=None, forcer=False):
             occurrence = _creer_occurrence_suivante(db, t) if t['recurrence'] else None
             if note:
                 carnet.ajouter_a(t, note, "done")  # la note reste sur l'occurrence terminée, pas sur la suivante
-            db[key] = json.dumps(t)
+            revision.ecrire(db, key, t)
             print(f" {couleurs.CLR_DONE}🎉{couleurs.CLR_RESET} Tâche '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' validée !")
             if remarque_etapes:
                 print(f"    {remarque_etapes}")
@@ -238,7 +239,7 @@ def demarrer_taches(ids, instant=None, note=None):
             t['demarree'] = quand
             if note:
                 carnet.ajouter_a(t, note, "start")
-            db[key] = json.dumps(t)
+            revision.ecrire(db, key, t)
             print(f" {couleurs.CLR_TODO}▶️{couleurs.CLR_RESET}  Tâche '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' démarrée "
                   f"{couleurs.CLR_DIM}({quand}){couleurs.CLR_RESET}.")
             if attendues:
@@ -280,7 +281,7 @@ def annuler_demarrage(ids, note=None):
             t['demarree'] = None
             if note:
                 carnet.ajouter_a(t, note, "unstart")
-            db[key] = json.dumps(t)
+            revision.ecrire(db, key, t)
             print(f" {couleurs.CLR_TODO}⏹️{couleurs.CLR_RESET}  Démarrage de '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' annulé "
                   f"{couleurs.CLR_DIM}(c'était le {ancien}){couleurs.CLR_RESET}.")
             if note:
@@ -346,7 +347,7 @@ def rouvrir_tache(ids, note=None):
             t['demarree'] = None       # ... ni démarrée : le cycle repart de zéro (`task start` pour le relancer)
             if note:
                 carnet.ajouter_a(t, note, "undone")
-            db[key] = json.dumps(t)
+            revision.ecrire(db, key, t)
             print(f" {couleurs.CLR_TODO}↩️{couleurs.CLR_RESET}  Tâche '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' rouverte.")
             if note:
                 carnet.confirmer_ajout()
@@ -502,7 +503,7 @@ def modifier_tache(ids, titre=None, description=None, priorite=None, date_echean
                 print(f" {couleurs.CLR_DIM}ℹ️  Aucun changement : les valeurs fournies sont déjà celles de la tâche '{t['titre']}'.{couleurs.CLR_RESET}")
                 continue     # valeurs déjà en place : pas une erreur
 
-            db[key] = json.dumps(t)
+            revision.ecrire(db, key, t)
             journal.noter(ids=[key], titres=[t['titre']], modifie=True, fields=modifications)
             print(f" {couleurs.CLR_DONE}✏️{couleurs.CLR_RESET} Tâche '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' modifiée ({', '.join(modifications)}).")
             nb_ok += 1
@@ -616,7 +617,7 @@ def reporter_taches(ids, cible="+1d", note=None):
             t['ancre'] = None                       # le report décale la série : elle repart de la nouvelle échéance
             if note:
                 carnet.ajouter_a(t, note, "postpone")
-            db[key] = json.dumps(t)
+            revision.ecrire(db, key, t)
             print(f" {couleurs.CLR_TODO}📅{couleurs.CLR_RESET} Tâche '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' reportée : "
                   f"{ancienne or 'aucune échéance'} → {couleurs.CLR_BOLD}{nouvelle_txt}{couleurs.CLR_RESET}")
             if note:

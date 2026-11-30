@@ -18,7 +18,7 @@ from datetime import datetime
 from . import __version__
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import couleurs, etapes, journal
+from . import couleurs, etapes, journal, revision
 from .dates import _parser_recurrence, lire_instant
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_notes
@@ -238,6 +238,7 @@ def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text"):
     existantes_taches = {t['id'] for t in lues_taches}
     existantes_archive = {t['id'] for t in lues_archive}
     pieces = {t['id']: t['pieces_jointes'] for t in lues_taches + lues_archive}
+    versions = {t['id']: t for t in lues_taches + lues_archive}      # version actuelle de chaque tâche : la nouvelle lui est postérieure
     ajoutees = mises_a_jour = ignorees = 0
     plan = []
     for magasin, identifiant, enregistrement in valides:
@@ -275,7 +276,7 @@ def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text"):
                 for base in (db, archive):   # l'identifiant ne doit vivre que dans un seul des deux
                     if cle in base:
                         del base[cle]
-                (archive if magasin == "archive" else db)[cle] = json.dumps(enregistrement)
+                revision.ecrire(archive if magasin == "archive" else db, cle, enregistrement, versions.get(identifiant))
                 journal.noter(ids=[cle], titres=[enregistrement['titre']], modifie=True)
         journal.noter(modifie=True)
         sauvegarder_base()          # APRÈS fermeture des bases ; `undo` rétablit l'état précédent

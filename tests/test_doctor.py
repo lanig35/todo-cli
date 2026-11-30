@@ -5,6 +5,7 @@ import os
 import stat
 
 import pytest
+from outils import sans_revision
 
 
 def brut(todo, cle, **champs):
@@ -276,7 +277,7 @@ def test_fix_est_annulable_par_undo(abimee):
     avant = json.loads(contenu_base(abimee)[b"aaaa1111"])
     abimee("admin", "doctor", "--fix", "--yes")
     assert abimee("undo").code == 0
-    assert json.loads(contenu_base(abimee)[b"aaaa1111"]) == avant
+    assert sans_revision(json.loads(contenu_base(abimee)[b"aaaa1111"])) == avant     # même contenu : seule la révision a avancé
 
 
 def test_fix_repare_aussi_l_archive(todo):

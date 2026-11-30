@@ -41,6 +41,7 @@ _FICHIERS_RACINE = {
     "REMIND_OFF": "remind_off",            # présent = rappels désactivés (hors base : ni sauvegardé ni touché par restore/reset)
     "REMIND_LAST": "remind_last",          # date du dernier rappel affiché (--once-a-day)
     "REMIND_STATUS": "remind_status",      # résumé d'une ligne écrit par --write-status
+    "MACHINE_ID": "machine_id",            # identifiant de cette machine pour la synchronisation (voir revision.py)
 }
 
 _dossier = None            # dossier de stockage courant (None : pas encore résolu)
