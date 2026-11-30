@@ -3,6 +3,20 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.35.0] - 2026-11-30
+
+### Documentation
+
+- **Guide de déploiement** (`docs/deploiement.md`) : flux de changements derrière un proxy (étape 6 de l'étude). Budget de threads gunicorn : chaque flux long polling ou SSE garde un thread, donc
+  `--threads` ≥ `changes_max_feeds` + `changes_max_streams` + 4 (les exemples passent de 8 à **16** threads) ; bloc nginx dédié (`proxy_buffering off`, `proxy_read_timeout` > `changes_heartbeat`), `flush_interval -1` pour Caddy ;
+  limites à connaître (un thread par flux, journal borné, 410).
+
+### Tests
+
+- Robustesse du journal des changements : écritures concurrentes sur plusieurs projets et commandes (ni doublon ni trou de séquence), toute tâche créée présente dans le journal, une panne du journal
+  (fichier illisible, en lecture seule) ne fait pas échouer la commande, `undo` n'efface pas l'historique, projet sans journal, et **gunicorn réel** avec des flux SSE ouverts (requêtes ordinaires toujours servies,
+  `: keepalive`, limite de flux et 503).
+
 ## [3.34.0] - 2026-11-30
 
 ### Ajouté
@@ -881,6 +895,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.35.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.35.0
 [3.34.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.34.0
 [3.33.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.33.0
 [3.32.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.32.0

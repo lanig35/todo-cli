@@ -59,14 +59,27 @@ le cas des configurations ci-dessous) : sinon un client pourrait les falsifier. 
 La fabrique `todo_cli.serveur:creer_application()` lit les réglages `[server]` et l'environnement :
 
 ```bash
-/opt/todo/bin/gunicorn --workers 1 --threads 8 --timeout 60 --bind 127.0.0.1:8765 \
+/opt/todo/bin/gunicorn --workers 1 --threads 16 --timeout 60 --bind 127.0.0.1:8765 \
     --access-logfile - 'todo_cli.serveur:creer_application()'
 ```
 
 - `--workers 1` : voir plus haut (indispensable).
-- `--threads 8` : requêtes simultanées ; les lectures s'exécutent en parallèle, les écritures une par une.
+- `--threads 16` : requêtes simultanées ; les lectures s'exécutent en parallèle, les écritures une par une (et voir *Flux de changements* ci-dessous : les flux longs occupent des threads).
 - `--timeout 60` : doit **dépasser** `TODO_SERVER_TIMEOUT` (30 s), sinon gunicorn tue le processus avant la réponse 504 propre.
 - Socket Unix à la place d'un port : `--bind unix:/run/todo/todo.sock` (et `proxy_pass http://unix:/run/todo/todo.sock` côté nginx).
+
+### Flux de changements : budget de threads
+
+Le long polling (`GET /changes?feed=longpoll`) et les flux SSE (`feed=eventsource`, utilisés par la TUI et chaque onglet web ouvert sur la liste) **gardent un thread occupé**
+tant qu'ils sont connectés. Deux réglages bornent leur nombre : `[server] changes_max_feeds` (4) et `changes_max_streams` (4) ; au-delà, 503 `too_many_feeds`
+(la TUI et la page web continuent alors de fonctionner, sans mise à jour en direct). Pour que les requêtes ordinaires ne soient jamais affamées :
+
+> `--threads` ≥ `changes_max_feeds` + `changes_max_streams` + 4
+
+Avec les valeurs par défaut (4 + 4), c'est `--threads 12` au minimum : l'exemple `--threads 8` ci-dessus laisse **zéro** thread libre si les huit flux sont ouverts.
+Préférez `--threads 16`, ou baissez les deux limites (une équipe de deux personnes n'a pas besoin de 8 flux). Les threads gunicorn (`gthread`) sont légers : les augmenter ne coûte presque rien.
+Sans effet sur `--timeout` : en mode `gthread`, le délai de gunicorn surveille le processus, pas la durée d'une requête, et un flux SSE peut rester ouvert des heures.
+Pour couper tous les flux d'un coup, il suffit de redémarrer le service (les clients se reconnectent seuls, avec `Last-Event-ID`).
 
 ## 4. Service systemd
 
@@ -82,7 +95,7 @@ User=todo
 Group=todo
 EnvironmentFile=/etc/todo/todo.env
 WorkingDirectory=/var/lib/todo
-ExecStart=/opt/todo/bin/gunicorn --workers 1 --threads 8 --timeout 60 \
+ExecStart=/opt/todo/bin/gunicorn --workers 1 --threads 16 --timeout 60 \
     --bind 127.0.0.1:8765 --access-logfile - 'todo_cli.serveur:creer_application()'
 Restart=on-failure
 RestartSec=3
@@ -129,6 +142,7 @@ todo.example.org {
         max_size 64KB
     }
     reverse_proxy 127.0.0.1:8765 {
+        flush_interval -1                 # pas de tampon : indispensable au flux SSE des changements
         transport http {
             response_header_timeout 60s
         }
@@ -156,11 +170,22 @@ server {
         limit_req zone=todo_login burst=5 nodelay;
         include /etc/nginx/snippets/todo-proxy.conf;
     }
+    # Flux de changements (SSE de la TUI et de l'interface web, long polling) : sans tampon, connexion longue
+    location ~ ^/(api/v1/changes|events)$ {
+        include /etc/nginx/snippets/todo-proxy.conf;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 75s;           # > changes_heartbeat (15 s) et > changes_max_wait (30 s)
+    }
     location / {
         include /etc/nginx/snippets/todo-proxy.conf;
     }
 }
 ```
+
+Le serveur envoie déjà `X-Accel-Buffering: no` (nginx n'y met pas les réponses SSE en tampon même sans `proxy_buffering off`), mais le bloc ci-dessus rend l'intention explicite et fixe
+le délai de lecture : un proxy qui coupe une connexion silencieuse plus vite que `changes_heartbeat` provoque des reconnexions en boucle (sans perte : `Last-Event-ID`).
 
 `/etc/nginx/snippets/todo-proxy.conf` (et, dans le bloc `http {}` : `limit_req_zone $binary_remote_addr zone=todo_login:10m rate=10r/m;`) :
 
@@ -242,6 +267,8 @@ routes réelles et que les réponses respectent ses schémas.
 
 ## 10. Limites à connaître
 
+- Flux de changements : un thread par flux ouvert (voir *budget de threads* ci-dessus) ; le journal (`changes.jsonl`, un par projet) est borné par `[changes] max_entries` et `retention` : un client absent plus longtemps
+  reçoit 410 et doit relire toutes les tâches.
 - Pas de TLS dans l'application, pas de limitation de débit intégrée (voir `limit_req` ci-dessus) : c'est le rôle du proxy.
 - Un seul processus gunicorn (voir plus haut) ; chaque requête lance un sous-processus Python (quelques dizaines de ms) : adapté
   à un usage personnel ou d'équipe réduite, pas à une charge importante.
