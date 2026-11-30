@@ -192,3 +192,8 @@ class Todo:
     def sauvegardes(self):
         dossier = self.db_dir / "backups"
         return sorted(os.listdir(dossier)) if dossier.is_dir() else []
+
+
+def sans_revision(t):
+    """Copie d'une tâche (dict) sans les champs de révision `rev`, `origine` et `maj` (propres à chaque écriture)."""
+    return {k: v for k, v in t.items() if k not in ("rev", "origine", "maj")}

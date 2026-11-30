@@ -9,7 +9,7 @@ import json
 import re
 import sys
 from datetime import datetime
-from . import couleurs, journal
+from . import couleurs, journal, revision
 from .filtres import garder
 from .affichage import CHAMPS_RECHERCHE, _afficher_texte, correspond_recherche
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
@@ -97,7 +97,7 @@ def archiver_taches(ids=None, anciennete=None, tags=None, silencieux=False, bila
                 a_traiter.append((t['id'].encode('utf-8'), t))
 
         for cle, t in a_traiter:
-            archive[cle] = json.dumps({**_sans_id(t), 'date_archivage': horodatage})
+            revision.ecrire(archive, cle, {**_sans_id(t), 'date_archivage': horodatage})
             del db[cle]
             nb_ok += 1
             journal.noter(ids=[cle], titres=[t['titre']], modifie=True)
@@ -251,7 +251,7 @@ def desarchiver_taches(ids):
                 echecs += 1
                 continue
             t.pop('date_archivage', None)
-            db[cle] = json.dumps(t)
+            revision.ecrire(db, cle, t)
             del archive[cle]
             journal.noter(ids=[cle], titres=[t['titre']], modifie=True)
             print(f" 📤 Tâche récupérée : '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}'.")

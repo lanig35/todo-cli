@@ -1,14 +1,15 @@
 """Sauvegardes automatiques, rotation, restauration et remise à zéro de la base."""
 import dbm
 import glob
+import json
 import os
 import re
 import shutil
 import sys
 from datetime import datetime
 from . import config
-from . import couleurs, journal
-from .stockage import _charger_taches, _lire_archive, _lire_taches
+from . import couleurs, journal, revision
+from .stockage import _charger_taches, _lire_archive, _lire_taches, _normaliser_tache
 
 
 # Chaque sauvegarde est un sous-dossier horodaté : backups/AAAAMMJJ_HHMMSS_µs/
@@ -137,6 +138,37 @@ def lister_sauvegardes():
     print(f" {couleurs.CLR_CYAN}──────────────────────────────────{couleurs.CLR_RESET}")
     print(f" {couleurs.CLR_DIM}Restaurer : todo admin restore <numéro>   (1 = la plus récente){couleurs.CLR_RESET}\n")
 
+def _reestampiller_apres_restauration(avant):
+    """Revient en arrière dans le contenu, jamais dans la révision : une tâche restaurée est une nouvelle version.
+
+    `avant` : les tâches d'avant la restauration ({id: tâche}). Une tâche dont le contenu a changé (ou qui
+    reparaît) reçoit une révision postérieure à l'ancienne et à celle de la sauvegarde ; une tâche
+    identique garde sa révision actuelle (elle n'a pas changé).
+    """
+    for nom_base in (config.DB_NAME, config.ARCHIVE_NAME):
+        if not glob.glob(f"{nom_base}*"):
+            continue
+        with dbm.open(nom_base, 'w') as db:
+            for cle in list(db.keys()):
+                try:
+                    brut = json.loads(db[cle].decode('utf-8'))
+                    t = _normaliser_tache(db[cle])
+                except ValueError:
+                    continue
+                if not isinstance(brut, dict):
+                    continue
+                ancien = avant.get(cle.decode('utf-8', errors='replace'))
+                if ancien is None or revision.contenu_sans_revision(ancien) != revision.contenu_sans_revision(t):
+                    revision.ecrire(db, cle, brut, ancien)     # nouvelle version (sur l'entrée telle qu'elle est stockée)
+                elif revision.lire(brut) != revision.lire(ancien):
+                    for champ in revision.CHAMPS:               # même contenu : la version actuelle reste la plus récente
+                        if champ in ancien:
+                            brut[champ] = ancien[champ]
+                        else:
+                            brut.pop(champ, None)
+                    db[cle] = json.dumps(brut)
+
+
 def restaurer_base(reference=None, confirmer=True):
     """Liste les sauvegardes (sans argument) ou restaure celle désignée.
 
@@ -179,6 +211,7 @@ def restaurer_base(reference=None, confirmer=True):
     filet = sauvegarder_base(rotation=False)
 
     # 2. Remplacement des fichiers de la base par ceux de la sauvegarde
+    avant = {t['id']: t for t in _lire_taches() + _lire_archive()}    # versions d'avant : celles de la sauvegarde leur seront postérieures
     try:
         # La base ET l'archive reviennent à l'état de la sauvegarde : sans cela, une tâche
         # archivée depuis pourrait exister à la fois dans la liste restaurée et dans l'archive.
@@ -193,6 +226,8 @@ def restaurer_base(reference=None, confirmer=True):
         if filet:
             print(f"    L'état précédent est conservé dans : {filet}")
         sys.exit(1)
+
+    _reestampiller_apres_restauration(avant)
 
     # 3. Nouvelle sauvegarde de l'état restauré (avec rotation)
     sauvegarder_base()

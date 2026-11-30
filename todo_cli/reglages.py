@@ -230,6 +230,9 @@ REGLAGES = (
             "Nombre maximal d'entrées gardées par projet (les plus anciennes sont purgées ; la séquence continue).", minimum=10),
     Reglage("changes", "retention", "int", 90,
             "Jours pendant lesquels une entrée du journal des changements est gardée ; 0 = pas de limite d'âge.", minimum=0),
+    Reglage("sync", "machine", "texte", "",
+            "Identifiant de cette machine, inscrit dans les tâches qu'elle modifie (synchronisation entre machines) ; minuscules, chiffres, - et _, "
+            "32 caractères au plus. Vide : identifiant tiré au hasard à la première écriture et gardé dans le fichier machine_id du stockage."),
     Reglage("log", "level", "choix", "info",
             "Niveau du journal : off, error, warning, info (actions et erreurs) ou debug (ajoute les lectures).",
             choix=("off", "error", "warning", "info", "debug")),

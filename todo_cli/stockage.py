@@ -6,7 +6,7 @@ import os
 import sys
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
-from . import couleurs, etapes, journal
+from . import couleurs, etapes, journal, revision
 from .dates import _parser_recurrence, lire_instant
 
 
@@ -102,6 +102,11 @@ def _normaliser_tache(brut):
     t['notes'] = _normaliser_notes(t.get('notes'))  # journal daté de la tâche (absent des anciennes tâches)
     t['pieces_jointes'] = _normaliser_pieces(t.get('pieces_jointes'))  # fichiers joints (absents des anciennes tâches)
     t['etapes'] = etapes.normaliser(t.get('etapes'))  # checklist (absente des anciennes tâches ; voir etapes.py)
+    for champ, valeur in zip(revision.CHAMPS, revision.lire(t)):   # révision (4.1) : absente des tâches jamais réécrites depuis
+        if valeur in (0, ""):
+            t.pop(champ, None)         # absente ou invalide : la tâche vaut « jamais estampillée »
+        else:
+            t[champ] = valeur
     return t
 
 def _charger_taches(db):
