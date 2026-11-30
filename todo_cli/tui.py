@@ -12,6 +12,7 @@ import textwrap
 import threading
 import unicodedata
 
+from . import reglages
 from .client import ErreurClient, depuis_reglages
 from .tui_modele import Etat
 
@@ -22,6 +23,7 @@ AIDE_FICHE = ("j/k défiler · [ ] étape · Espace cocher · + ajouter · E tex
 TEXTE_AIDE = [
     ("Liste", ""),
     ("  j k ↑ ↓ PgUp PgDn Home End", "naviguer"),
+    ("  « n sur N tâches »", "liste chargée par blocs ([tui] chunk) : la suite arrive en descendant, End charge tout"),
     ("  Entrée / l", "ouvrir la fiche"),
     ("  ✎2 ⧉1 [2/5]", "dans la liste : nombre de notes, de pièces jointes, étapes cochées / total"),
     ("  a", "ajouter (saisie rapide : « Appeler Paul demain !high #pro »)"),
@@ -293,7 +295,7 @@ class Ecran:
             self.ecrire(0, 0, "Terminal trop petit")
             s.refresh()
             return
-        titre = {"liste": f" todo · {e.nom_projet()} · {e.libelle_filtres()} · {len(e.taches)} tâche(s)",
+        titre = {"liste": f" todo · {e.nom_projet()} · {e.libelle_filtres()} · {self.compte_taches()}",
                  "fiche": f" todo · {e.nom_projet()} · fiche", "page": f" todo · {self.titre_page}",
                  "aide": " todo · aide"}[self.mode]
         s.attron(curses.A_REVERSE)
@@ -421,6 +423,17 @@ class Ecran:
     def charger(self):
         self.faire(self.etat.charger)
 
+    def compte_taches(self):
+        e = self.etat
+        if e.reste():
+            return f"{len(e.taches)} sur {e.total} tâches"
+        return f"{len(e.taches)} tâche(s)"
+
+    def suite_si_besoin(self):
+        """Charge le bloc suivant quand la sélection approche de la fin de ce qui est chargé."""
+        if self.etat.besoin_suite():
+            self.faire(self.etat.charger_suite)
+
     def tache_cible(self):
         return self.etat.fiche or self.etat.courante()
 
@@ -479,16 +492,18 @@ class Ecran:
             return False
         if c in ("j", curses.KEY_DOWN):
             e.bouger(1)
+            self.suite_si_besoin()
         elif c in ("k", curses.KEY_UP):
             e.bouger(-1)
         elif c == curses.KEY_NPAGE:
             e.bouger(h - 4)
+            self.suite_si_besoin()
         elif c == curses.KEY_PPAGE:
             e.bouger(-(h - 4))
         elif c == curses.KEY_HOME:
             e.aller(False)
         elif c == curses.KEY_END:
-            e.aller(True)
+            self.faire(e.aller, True)
         elif c in ("\n", "\r", curses.KEY_ENTER, "l", curses.KEY_RIGHT):
             if e.courante() and self.faire(e.ouvrir_fiche):
                 self.mode, self.defilement = "fiche", 0
@@ -653,6 +668,6 @@ def lancer(url=None, projet=None):
     locale.setlocale(locale.LC_ALL, "")
 
     def corps(scr):
-        Ecran(scr, Etat(client, projet)).boucle()
+        Ecran(scr, Etat(client, projet, bloc=reglages.obtenir("tui", "chunk"))).boucle()
     curses.wrapper(corps)
     return 0

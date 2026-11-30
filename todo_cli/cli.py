@@ -466,6 +466,8 @@ def _args_list(p):
                                   "Réglage : [list] limit (formats text et table seulement)")
     p.add_argument('--start', type=_entier_positif, default=None, metavar='N',
                              help="Commencer à la tâche n°N de la liste (la numérotation affichée commence à 1)")
+    p.add_argument('--with-total', action='store_true', dest='with_total',
+                             help="Avec --format json : émet {\"total\", \"start\", \"tasks\"} ; total = nombre de tâches après filtres, avant --start/--limit")
     p.add_argument('--pager', action=argparse.BooleanOptionalAction, default=None,
                              help="Utilise (--pager) ou non (--no-pager) un pager (less) quand l'affichage dépasse l'écran. Réglage : [general] pager")
     p.add_argument('--sort', choices=['alpha', 'status', 'priority', 'due'], help='Critère de tri')
@@ -1438,7 +1440,7 @@ def main():
         lister_taches(args.status, args.search, args.sort, args.format,
                       retard=args.overdue, aujourdhui=args.today,
                       retards_en_premier=reglages.obtenir('list', 'overdue_first', args.overdue_first),
-                      limite=_limite_liste(args), debut=args.start,
+                      limite=_limite_liste(args), debut=args.start, avec_total=args.with_total,
                       pager=reglages.obtenir('general', 'pager', args.pager), champs=args.search_in or CHAMPS_RECHERCHE,
                       avant=avant, apres=apres, filtres=filtres, colonnes=_colonnes_effectives(args))
     elif args.commande == 'show':

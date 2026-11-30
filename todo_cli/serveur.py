@@ -439,7 +439,8 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
     @app.get(PREFIXE + "/tasks")
     def lister():
         options = options_requete(request.args, _FILTRES_VALEUR, _FILTRES_BOOLEENS)
-        return repondre({"tasks": moteur.json(["list"], projet_demande(), options)})
+        r = moteur.json(["list"], projet_demande(), [*options, "--with-total"])
+        return repondre({"tasks": r["tasks"], "total": r["total"]})
 
     @app.get(PREFIXE + "/tasks/<id_>")
     def afficher(id_):

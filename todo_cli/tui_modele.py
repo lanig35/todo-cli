@@ -11,9 +11,12 @@ LIBELLES_ACTION = {"done": "Tâche terminée", "undone": "Tâche rouverte", "sta
 
 
 class Etat:
-    def __init__(self, client, projet=None):
+    def __init__(self, client, projet=None, bloc=0):
         self.client = client
         self.projet = projet                   # None = projet courant du serveur
+        self.bloc = max(0, bloc or 0)          # taille d'un bloc de chargement ; 0 = tout charger d'un coup
+        self.total = 0                         # nombre de tâches correspondant aux filtres (>= len(self.taches))
+        self.charges = 0                       # tâches déjà chargées : un rechargement en relit autant
         self.statut, self.recherche, self.tag, self.prio, self.tri = "todo", "", "", "", ""
         self.taches, self.sel = [], 0
         self.boite = False                     # vrai : la liste est la boîte de capture (tâches à trier), pas les filtres habituels
@@ -58,16 +61,51 @@ class Etat:
         return self.taches[self.sel] if 0 <= self.sel < len(self.taches) else None
 
     def charger(self, garder=None):
-        """Relit la liste (et les projets) ; garde la sélection sur la même tâche si elle existe encore."""
+        """Relit la liste (et les projets) ; garde la sélection sur la même tâche si elle existe encore.
+
+        Avec des blocs, relit au moins un bloc et autant de tâches qu'il y en avait de chargées
+        (sauf si `self.charges` a été remis à 0 par un changement de filtre ou de projet).
+        """
         garder = garder or (self.courante() or {}).get("id")
-        taches, ok = self._essayer(lambda: self.client.boite(self.projet) if self.boite else self.client.taches(self.projet, **self.filtres()))
+        if self.boite:
+            taches, ok = self._essayer(lambda: self.client.boite(self.projet))
+            total = len(taches or [])
+        else:
+            limite = max(self.bloc, self.charges) if self.bloc else None
+            page, ok = self._essayer(lambda: self.client.taches_page(self.projet, limit=limite, **self.filtres()))
+            if not ok:
+                return False
+            taches, total = page
         if not ok:
             return False
-        self.taches = taches
+        self.taches, self.total, self.charges = taches, total, len(taches)
         self.sel = next((i for i, t in enumerate(taches) if t["id"] == garder), min(self.sel, max(len(taches) - 1, 0)))
         donnees, ok = self._essayer(self.client.projets)
         if ok:
             self.projets, self.courant = donnees.get("projets", []), donnees.get("courant", "")
+        return True
+
+    def reste(self):
+        """Nombre de tâches pas encore chargées."""
+        return 0 if self.boite else max(0, self.total - len(self.taches))
+
+    def besoin_suite(self, marge=5):
+        """Vrai si la sélection approche de la fin des tâches chargées et qu'il en reste à charger."""
+        return bool(self.reste()) and self.sel >= len(self.taches) - 1 - marge
+
+    def charger_suite(self, tout=False):
+        """Charge le bloc suivant (ou tout le reste) à la suite de la liste."""
+        if not self.reste():
+            return True
+        limite = self.reste() if tout or not self.bloc else self.bloc
+        page, ok = self._essayer(lambda: self.client.taches_page(
+            self.projet, limit=limite, start=len(self.taches) + 1, **self.filtres()))
+        if not ok:
+            return False
+        suite, total = page
+        connus = {t["id"] for t in self.taches}
+        self.taches += [t for t in suite if t["id"] not in connus]
+        self.total, self.charges = max(total, len(self.taches)), len(self.taches)
         return True
 
     def nom_projet(self):
@@ -78,37 +116,45 @@ class Etat:
             self.sel = max(0, min(len(self.taches) - 1, self.sel + delta))
 
     def aller(self, fin):
+        if fin:
+            self.charger_suite(tout=True)          # « fin » = vraiment la dernière tâche, pas celle du bloc chargé
         self.sel = max(len(self.taches) - 1, 0) if fin else 0
 
     def cycler_statut(self):
         self.statut = STATUTS[(STATUTS.index(self.statut) + 1) % len(STATUTS)]
+        self.charges = 0
         return self.charger()
 
     def cycler_tri(self):
         self.tri = TRIS[(TRIS.index(self.tri) + 1) % len(TRIS)]
+        self.charges = 0
         return self.charger()
 
     def cycler_prio(self):
         ordre = ("",) + PRIORITES
         self.prio = ordre[(ordre.index(self.prio) + 1) % len(ordre)]
+        self.charges = 0
         return self.charger()
 
     def definir_recherche(self, texte):
         self.recherche = texte.strip()
+        self.charges = 0
         return self.charger()
 
     def definir_tag(self, texte):
         self.tag = texte.strip().lstrip("#")
+        self.charges = 0
         return self.charger()
 
     def reinitialiser_filtres(self):
         self.statut, self.recherche, self.tag, self.prio, self.tri = "todo", "", "", "", ""
+        self.charges = 0
         return self.charger()
 
     def changer_projet(self, nom):
         ancien = self.projet
         self.projet = nom or None
-        self.sel = 0
+        self.sel, self.charges = 0, 0
         if not self.charger():
             self.projet = ancien
             return False
@@ -203,7 +249,7 @@ class Etat:
     def basculer_boite(self):
         """Alterne entre la liste habituelle et la boîte de capture (tâches à trier, la plus ancienne d'abord)."""
         self.boite = not self.boite
-        self.sel = 0
+        self.sel, self.charges = 0, 0
         ok = self.charger()
         if not ok:
             self.boite = not self.boite                # échec : on reste où l'on était
