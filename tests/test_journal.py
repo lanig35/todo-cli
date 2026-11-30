@@ -216,7 +216,7 @@ def test_entree_corrompue(jr):
 
 @pytest.mark.parametrize("args, detail", [
     (["add", "X", "--prio", "urgent"], "invalid choice"),
-    (["list", "--limit", "0"], "--limit"),
+    (["list", "--limit", "-1"], "--limit"),
     (["done"], "Indiquez au moins un identifiant"),
     (["--inconnue"], "unrecognized"),
 ])
