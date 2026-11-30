@@ -168,6 +168,12 @@ REGLAGES = (
     Reglage("server", "proxy", "bool", False,
             "Derrière un proxy HTTPS de confiance (nginx, Caddy…) : lit X-Forwarded-For/Proto/Host et marque le cookie de session « Secure »."),
     Reglage("server", "timeout", "int", 30, "Secondes accordées à une requête avant de l'interrompre (erreur 504).", minimum=1),
+    Reglage("server", "changes_max_wait", "int", 30,
+            "Long polling de `GET /changes` : durée maximale d'une attente, en secondes (le paramètre `timeout` ne peut pas la dépasser). "
+            "À garder sous le délai du proxy ou de gunicorn (--timeout).", minimum=1),
+    Reglage("server", "changes_max_feeds", "int", 4,
+            "Nombre maximal de requêtes `GET /changes?feed=longpoll` en attente en même temps (chacune occupe un thread) ; au-delà : 503.",
+            minimum=1),
     Reglage("server", "max_body", "int", 65536, "Taille maximale du corps d'une requête, en octets.", minimum=1024),
     Reglage("steps", "on_done", "choix", "warn",
             "Terminer (`done`) une tâche qui a encore des étapes à cocher : warn (on la termine et on prévient), ask (confirmation ; "

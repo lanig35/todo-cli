@@ -44,7 +44,7 @@ class Client:
         self.session.headers["Accept"] = "application/json"
 
     # ------------------------------------------------------------------ bas niveau
-    def _appel(self, methode, chemin, projet=None, params=None, corps=None, etag=None):
+    def _appel(self, methode, chemin, projet=None, params=None, corps=None, etag=None, delai=None):
         """Retourne (JSON, en-têtes) ou lève ErreurClient."""
         parametres = dict(params or {})
         if projet:
@@ -52,7 +52,7 @@ class Client:
         entetes = {"If-Match": etag} if etag else {}
         try:
             r = self.session.request(methode, self.base + chemin, params=parametres, json=corps, headers=entetes,
-                                     timeout=self.delai)
+                                     timeout=delai or self.delai)
         except self.requests.exceptions.Timeout:
             raise ErreurClient(0, "timeout", "le serveur ne répond pas (délai dépassé)") from None
         except self.requests.exceptions.RequestException as e:
@@ -88,6 +88,14 @@ class Client:
         Lève ErreurClient (statut 410) si `depuis` n'est plus couvert par le journal : relire alors toutes les tâches.
         """
         return self._appel("GET", "/changes", projet, {"since": depuis, **{k: v for k, v in options.items() if v not in (None, "")}})[0]
+
+    def attendre_changements(self, depuis, projet=None, timeout=25, **options):
+        """Long polling : attend jusqu'à `timeout` secondes un changement après `depuis` (liste vide à l'expiration).
+
+        Même résultat que `changements` ; rappeler avec `last_seq` pour continuer. Une erreur 503 (`too_many_feeds`) invite à réessayer plus tard.
+        """
+        params = {"since": depuis, "feed": "longpoll", "timeout": timeout, **{k: v for k, v in options.items() if v not in (None, "")}}
+        return self._appel("GET", "/changes", projet, params, delai=timeout + max(self.delai, 10))[0]
 
     def tache(self, id_, projet=None):
         """(tâche, etag)."""

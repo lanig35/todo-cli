@@ -3,6 +3,15 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [3.33.0] - 2026-11-30
+
+### Ajouté
+
+- **Long polling du journal des changements** (étape 4 de l'étude) : `GET /changes?feed=longpoll&timeout=S` attend qu'un changement arrive après `since` (surveillance du fichier, deux fois par seconde)
+  au lieu de répondre une liste vide ; `results` vide à l'expiration. Réglages `[server] changes_max_wait` (30 s, plafond du `timeout`) et `changes_max_feeds` (4 requêtes en attente au plus ; au-delà 503 `too_many_feeds`).
+  OpenAPI mis à jour ; `Client.attendre_changements()`.
+- `todo changes --follow` (`-f`) : affiche les nouveaux changements au fil de l'eau, `--duration` pour s'arrêter seul ; avec `--format json`, un objet JSON par ligne. Sans `--since`, part de maintenant.
+
 ## [3.32.0] - 2026-11-30
 
 ### Ajouté
@@ -862,6 +871,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[3.33.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.33.0
 [3.32.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.32.0
 [3.31.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.31.0
 [3.30.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.30.0
