@@ -3,6 +3,18 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.0.0] - 2026-11-30
+
+Version jalon : elle regroupe la série 3.x (étapes, pièces jointes, capture rapide, hooks et webhook, API REST, interface web, TUI, pagination, flux de changements) et ne change aucun comportement par rapport à la 3.35.0.
+
+### Compatibilité
+
+- **Aucune rupture** : commandes, options, sorties `--format json`, codes de sortie, réglages, format d'export JSON et bases existantes sont inchangés. Le passage à une version majeure marque l'étape franchie ; une base de la 3.x se lit telle quelle.
+
+### Modifié
+
+- Numéro de version (`todo --version`) et exemples de la documentation (`@v4.0.0`).
+
 ## [3.35.0] - 2026-11-30
 
 ### Documentation
@@ -895,6 +907,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.0.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.0.0
 [3.35.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.35.0
 [3.34.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.34.0
 [3.33.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.33.0
