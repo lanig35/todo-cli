@@ -12,26 +12,33 @@ lance `todo sync --receive`) qui arbitre entre sa version et la nôtre.
   la version perdante est écrasé, et **signalé** dans le rapport (`ecrasees`), jamais en silence.
 - **Suppressions** : par les tombes (étape 2) ; une tombe plus récente que la version supprime, une version plus récente que la
   tombe est gardée. Une suppression qui emporte une version non échangée est signalée comme un écrasement.
-- Les tâches archivées chez celui qui arbitre ne sont pas touchées (l'archive relève de l'étape 5). Les pièces jointes ne voyagent
-  pas, seules leurs métadonnées (le lien vers un fichier local est retiré).
-- Un projet absent de la référence n'est créé que sur demande explicite (`--push --create-project`).
+- **Archive** : l'emplacement (liste ou archive) fait partie de la version. Archiver ou récupérer une tâche en change la révision,
+  donc la version la plus récente décide aussi de l'endroit où la tâche vit : elle est déplacée en conséquence. La référence expose
+  son archive (`GET /archive`) et marque dans le flux les tâches archivées (`archived`). Une tâche archivée ici est envoyée comme
+  les autres, avec `archivee: true`. Les deux machines doivent être en 4.5 ou plus.
+- Les pièces jointes ne voyagent pas, seules leurs métadonnées (le lien vers un fichier local est retiré).
+- Un projet absent de la référence n'est créé que sur demande explicite (`--push --create-project`). Le nom du projet distant est
+  retenu dans l'état de synchronisation : renommer le projet ici ne casse donc pas le lien (le renommage et la suppression d'un
+  projet ne sont pas propagés).
 
 La lecture ou l'envoi par le réseau se fait hors verrou ; le verrou local n'est tenu que le temps d'appliquer.
 """
 import dbm
+import glob
 import hashlib
 import json
 import os
 import sys
 import time
 
-from . import changements, client, config, couleurs, echange, journal, pieces_jointes, reglages, revision, tombes, verrou
+from . import __version__, changements, client, config, couleurs, echange, journal, pieces_jointes, reglages, revision, tombes, verrou
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_pieces, _normaliser_tache
 
 TRANCHE = 500          # tâches lues par requête lors d'une lecture complète
 LIMITE_JOURNAL = 1000  # entrées du journal lues par requête
 LOT_ENVOI = 200        # tâches envoyées par requête au push
+VERSION_MINIMALE = (4, 5, 0)    # la référence doit connaître l'archive (GET /archive, `archived` dans le flux, `archivee` au push)
 
 
 def fichier_etat(url, projet_distant):
@@ -76,6 +83,38 @@ def _ecrire_etat(fichier, url, projet, last_seq, base):
     os.replace(temporaire, fichier)
 
 
+def projet_distant_par_defaut(url):
+    """Projet de la référence lié au projet local courant : celui que l'état de synchronisation retient pour cette adresse.
+
+    Le lien survit ainsi à un renommage du projet local. Sans état, ou si plusieurs projets distants sont liés (dont le nom du
+    projet local), c'est le nom du projet local.
+    """
+    noms = []
+    for fichier in glob.glob(os.path.join(config.DB_DIR, "sync_*.json")):
+        try:
+            with open(fichier, encoding="utf-8") as f:
+                brut = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(brut, dict) and brut.get("url") == url.rstrip("/") and isinstance(brut.get("projet"), str) and brut["projet"]:
+            noms.append(brut["projet"])
+    local = config.projet()
+    return local if local in noms or len(set(noms)) != 1 else noms[0]
+
+
+def _version_reference(c):
+    """Message d'erreur si la référence est trop ancienne pour échanger l'archive, sinon None (une version illisible passe)."""
+    try:
+        brut = str(c.sante().get("version", ""))
+        version = tuple(int(x) for x in brut.split(".")[:3])
+    except (ValueError, AttributeError):
+        return None
+    if version < VERSION_MINIMALE:
+        return (f"la référence est en {brut} : la synchronisation de l'archive demande la "
+                f"{'.'.join(map(str, VERSION_MINIMALE))} ou plus des deux côtés (ici {__version__})")
+    return None
+
+
 # ------------------------------------------------------------------------------------------------ lecture distante
 def _lire_journal(c, projet, depuis):
     """Tâches changées depuis `depuis` d'après le journal : `(taches, dernière séquence, tout_relire)`."""
@@ -86,21 +125,25 @@ def _lire_journal(c, projet, depuis):
             if e.get("type") == "resync":
                 relire = True
             if "task" in e and e.get("id"):
-                taches[e["id"]] = e["task"]
+                taches[e["id"]] = {**e["task"], "archivee": True} if e.get("archived") else e["task"]
         courant = r["last_seq"]
         if len(r["results"]) < LIMITE_JOURNAL:
             return taches, courant, relire
 
 
 def _lire_toutes(c, projet):
-    taches, debut = {}, 1
-    while True:
-        page, total = c.taches_page(projet, limit=TRANCHE, start=debut)
-        for t in page:
-            taches[t["id"]] = t
-        debut += len(page)
-        if not page or debut > total:
-            return taches
+    """Toutes les tâches de la référence : la liste, puis l'archive (marquée `archivee`)."""
+    taches = {}
+    for lire, marque in ((c.taches_page, False), (c.archive_page, True)):
+        debut = 1
+        while True:
+            page, total = lire(projet, limit=TRANCHE, start=debut)
+            for t in page:
+                taches[t["id"]] = {**t, "archivee": True} if marque else t
+            debut += len(page)
+            if not page or debut > total:
+                break
+    return taches
 
 
 def lire_distant(c, projet, depuis, complet=False):
@@ -125,8 +168,8 @@ def lire_distant(c, projet, depuis, complet=False):
 
 # ------------------------------------------------------------------------------------------------ arbitrage
 def _enregistrement(r):
-    """Tâche reçue -> (identifiant, enregistrement prêt pour la base, révision conservée), ou (None, raison)."""
-    identifiant, rec = echange._valider({**r, "id": r.get("id")}, False)
+    """Tâche reçue -> (identifiant, enregistrement prêt pour la base), ou (None, raison). Archivée : `date_archivage` y figure."""
+    identifiant, rec = echange._valider({**r, "id": r.get("id")}, bool(r.get("archivee")))
     if identifiant is None:
         return None, rec
     rec["pieces_jointes"] = [{k: v for k, v in p.items() if k != "lien"} for p in _normaliser_pieces(r.get("pieces_jointes"))]
@@ -161,6 +204,11 @@ def fusionner_notes(gagnante, autre):
     return sorted([*gagnante, *en_plus], key=lambda n: n.get("date", "")), len(en_plus)
 
 
+def _en_archive(enregistrement):
+    """Un enregistrement archivé porte `date_archivage` ; jamais une tâche de la liste (`unarchive` la retire)."""
+    return "date_archivage" in enregistrement
+
+
 def _stocke(t):
     """Une tâche lue en base, sans son identifiant : la forme qu'on y écrit."""
     return {k: v for k, v in t.items() if k != "id"}
@@ -171,7 +219,8 @@ def planifier(entrantes, tombes_entrantes, bases, base_connue=True):
 
     `entrantes` {id: tâche} et `tombes_entrantes` {id: tombe} viennent de l'autre machine ; `bases` {id: (rev, origine, maj)} est la
     version commune la plus récente connue. Retourne `(actions, bilan, tombes_a_adopter, tombes_a_oublier)` ; `actions` :
-    ("ecrire", id, enregistrement) ou ("supprimer", id, "taches"|"archive"). `bilan["resultats"]` donne le sort de chaque identifiant.
+    ("ecrire", id, enregistrement) dans la liste, ("archiver", id, enregistrement) dans l'archive (la tâche quitte alors l'autre
+    emplacement), ou ("supprimer", id, "taches"|"archive"). `bilan["resultats"]` donne le sort de chaque identifiant.
     Pour chaque identifiant la version la plus récente parmi la locale (ou l'archivée), l'entrante et la tombe l'emporte ; à
     égalité, la locale puis la tombe passent avant l'entrante.
     """
@@ -179,13 +228,19 @@ def planifier(entrantes, tombes_entrantes, bases, base_connue=True):
     archivees = {t["id"]: t for t in _lire_archive()}
     tombes_locales = tombes.lire()
     machine = revision.machine()
-    bilan = {"ajoutees": 0, "mises_a_jour": 0, "supprimees": 0, "identiques": 0, "conservees": 0, "fusionnees": 0, "ignorees": 0,
+    bilan = {"ajoutees": 0, "mises_a_jour": 0, "supprimees": 0, "identiques": 0, "conservees": 0, "fusionnees": 0, "archivees": 0,
              "ecrasees": [], "invalides": [], "resultats": {}}
     actions, a_adopter, a_oublier = [], {}, []
 
     def non_echangee(v, base):
         """Cette version n'a pas encore été vue de l'autre machine."""
         return _empreinte(v) != base if base_connue else v.get("origine") == machine
+
+    def ecrire(identifiant, enregistrement):
+        """Planifie l'écriture d'une version, dans l'emplacement que cette version indique."""
+        archive = _en_archive(enregistrement)
+        actions.append(("archiver" if archive else "ecrire", identifiant, enregistrement))
+        bilan["archivees"] += archive
 
     def ecrase(identifiant, perdante, locale_v, entrante_v, cause):
         """Note qu'une version est perdue au profit d'une autre. `perdante` : "locale" (la nôtre) ou "entrante" (celle qui arrive)."""
@@ -221,18 +276,18 @@ def planifier(entrantes, tombes_entrantes, bases, base_connue=True):
             if _empreinte(r) == _empreinte(vivante):
                 bilan["identiques"] += 1
                 sort["statut"] = "identique"
-            elif locale is not None and non_echangee(locale, base) and diverge:
-                notes, ajoutees = fusionner_notes(locale["notes"], r["notes"])
+            elif non_echangee(vivante, base) and diverge:
+                notes, ajoutees = fusionner_notes(vivante["notes"], r["notes"])
                 if ajoutees:                                                   # divergence : les notes des deux sont gardées
-                    fusion = revision.estampiller({**_stocke(locale), "notes": notes}, locale, r)
-                    actions.append(("ecrire", identifiant, fusion))
+                    fusion = revision.estampiller({**_stocke(vivante), "notes": notes}, vivante, r)
+                    ecrire(identifiant, fusion)
                     bilan["fusionnees"] += 1
-                    if not _meme_contenu({**r, "notes": []}, {**locale, "notes": []}):
-                        ecrase(identifiant, "entrante", locale, r, "fusionnee")
+                    if not _meme_contenu({**r, "notes": []}, {**vivante, "notes": []}):
+                        ecrase(identifiant, "entrante", vivante, r, "fusionnee")
                     sort["statut"] = "fusionnee"
                     continue
-                if not _meme_contenu(r, locale):
-                    ecrase(identifiant, "entrante", locale, r, "remplacee")
+                if not _meme_contenu(r, vivante):
+                    ecrase(identifiant, "entrante", vivante, r, "remplacee")
                 bilan["conservees"] += 1
                 sort["statut"] = "rejetee"
             else:
@@ -252,37 +307,40 @@ def planifier(entrantes, tombes_entrantes, bases, base_connue=True):
         else:  # la version entrante l'emporte
             if tombe_l is not None:
                 a_oublier.append(identifiant)
-            if archivee is not None and locale is None:
-                bilan["ignorees"] += 1       # tâche archivée ici : l'archive se synchronise à l'étape 5
-                sort["statut"] = "ignoree"
-                continue
-            if locale is None:
+            if vivante is None:
                 bilan["ajoutees"] += 1
-                actions.append(("ecrire", identifiant, r))
+                ecrire(identifiant, r)
                 sort["statut"] = "acceptee"
                 continue
             bilan["mises_a_jour"] += 1
             sort["statut"] = "acceptee"
             ecrite = r
-            if non_echangee(locale, base) and diverge:
-                notes, ajoutees = fusionner_notes(r["notes"], locale["notes"])
+            if non_echangee(vivante, base) and diverge:
+                notes, ajoutees = fusionner_notes(r["notes"], vivante["notes"])
                 if ajoutees:
-                    ecrite = revision.estampiller({**r, "notes": notes}, locale, r)
+                    ecrite = revision.estampiller({**r, "notes": notes}, vivante, r)
                     bilan["fusionnees"] += 1
                     sort["statut"] = "fusionnee"
-                if not _meme_contenu({**r, "notes": []}, {**locale, "notes": []}):
-                    ecrase(identifiant, "locale", locale, r, "remplacee")
-            actions.append(("ecrire", identifiant, ecrite))
+                if not _meme_contenu({**r, "notes": []}, {**vivante, "notes": []}):
+                    ecrase(identifiant, "locale", vivante, r, "remplacee")
+            ecrire(identifiant, ecrite)
     return actions, bilan, a_adopter, a_oublier
 
 
 def appliquer(actions, a_adopter, a_oublier):
-    """Écrit le plan (verrou exclusif déjà pris). Les tâches supprimées vont à la corbeille des pièces jointes comme avec `remove`."""
+    """Écrit le plan (verrou exclusif déjà pris). Les tâches supprimées vont à la corbeille des pièces jointes comme avec `remove`.
+
+    Une tâche écrite dans un emplacement est retirée de l'autre, APRÈS l'écriture (comme `archive add` : une interruption laisse un
+    doublon récupérable plutôt qu'une tâche perdue).
+    """
     with dbm.open(config.DB_NAME, "c") as db, dbm.open(config.ARCHIVE_NAME, "c") as archive:
         for action, identifiant, objet in actions:
             cle = identifiant.encode("utf-8")
-            if action == "ecrire":
-                revision.recopier(db, cle, objet)
+            if action in ("ecrire", "archiver"):
+                cible, autre = (db, archive) if action == "ecrire" else (archive, db)
+                revision.recopier(cible, cle, objet)
+                if cle in autre:
+                    del autre[cle]
                 journal.noter(ids=[cle], titres=[objet["titre"]], modifie=True)
             else:
                 base = db if objet == "taches" else archive
@@ -326,6 +384,7 @@ def _message_reseau(e, envoi=False):
     if e.code == "not_found" and "projet" in e.message:
         texte += (" — ajoutez --create-project pour le créer sur la référence" if envoi
                   else " — pour le créer sur la référence en y envoyant vos tâches : todo sync --push --create-project")
+        texte += " (renommé sur la référence ? indiquez son nouveau nom avec --remote-project)"
     return texte
 
 
@@ -335,11 +394,14 @@ def tirer(url=None, projet_distant=None, complet=False, simuler=False):
     c, url_effective = _client(url)
     if c is None:
         return _erreur("invalid_parameter", url_effective), None
-    projet_distant = projet_distant or config.projet()
+    projet_distant = projet_distant or projet_distant_par_defaut(url_effective)
     fichier = fichier_etat(url_effective, projet_distant)
     etat = lire_etat(fichier)
     base_connue = bool(etat and etat["base"] is not None)
     try:
+        trop_ancienne = _version_reference(c)
+        if trop_ancienne:
+            return _erreur("sync_failed", trop_ancienne), None
         distantes, tombes_distantes, dernier, lecture_complete = lire_distant(
             c, projet_distant, etat["last_seq"] if etat else None, complet or not base_connue)
     except client.ErreurClient as e:
@@ -382,8 +444,8 @@ def afficher_pull(r):
         morceaux.append(f"{r['fusionnees']} avec notes fusionnées")
     if r["conservees"]:
         morceaux.append(f"{r['conservees']} gardée(s) (version locale plus récente)")
-    if r["ignorees"]:
-        morceaux.append(f"{r['ignorees']} ignorée(s) (archivées ici)")
+    if r["archivees"]:
+        morceaux.append(f"dont {r['archivees']} dans l'archive")
     if r["identiques"]:
         morceaux.append(f"{r['identiques']} déjà à jour")
     mode = "Simulation" if r["simulation"] else "Synchronisation"
@@ -396,7 +458,7 @@ def _a_envoyer(base):
     """`(tâches à envoyer, tombes à envoyer)` : ce que la référence n'a pas encore vu. Lecture sous verrou partagé, brève."""
     verrou.prendre(verrou.PARTAGE, reglages.obtenir("general", "lock_timeout"))
     try:
-        locales = _lire_taches()
+        locales = [*_lire_taches(), *({**t, "archivee": True} for t in _lire_archive())]
         tombes_locales = tombes.lire()
     finally:
         verrou.liberer()
@@ -418,23 +480,26 @@ def pousser(url=None, projet_distant=None, creer_projet=False, simuler=False):
     c, url_effective = _client(url)
     if c is None:
         return _erreur("invalid_parameter", url_effective), None
-    projet_distant = projet_distant or config.projet()
+    projet_distant = projet_distant or projet_distant_par_defaut(url_effective)
     fichier = fichier_etat(url_effective, projet_distant)
     etat = lire_etat(fichier)
     base = dict(etat["base"] or {}) if etat else {}
     taches, tombes_a_envoyer = _a_envoyer(base)
     total = {"envoyees": len(taches), "tombes": len(tombes_a_envoyer), "ajoutees": 0, "mises_a_jour": 0, "supprimees": 0, "identiques": 0,
-             "conservees": 0, "fusionnees": 0, "ignorees": 0, "ecrasees": [], "invalides": []}
+             "conservees": 0, "fusionnees": 0, "archivees": 0, "ecrasees": [], "invalides": []}
     resultats = {}
     lots = [taches[i:i + LOT_ENVOI] for i in range(0, len(taches), LOT_ENVOI)] or [[]]
     try:
+        trop_ancienne = _version_reference(c)
+        if trop_ancienne:
+            return _erreur("sync_failed", trop_ancienne), None
         for numero, lot in enumerate(lots):
             corps = {"tasks": [{"task": _pour_envoi(t), "base": list(base[t["id"]]) if t["id"] in base else None} for t in lot],
                      "tombstones": tombes_a_envoyer if numero == 0 else {}}
             if not lot and not corps["tombstones"]:
                 continue
             r = c.pousser(projet_distant, corps, creer_projet=creer_projet, simulation=simuler)
-            for cle in ("ajoutees", "mises_a_jour", "supprimees", "identiques", "conservees", "fusionnees", "ignorees"):
+            for cle in ("ajoutees", "mises_a_jour", "supprimees", "identiques", "conservees", "fusionnees", "archivees"):
                 total[cle] += r.get(cle, 0)
             total["ecrasees"] += r.get("ecrasees", [])
             total["invalides"] += r.get("invalides", [])
@@ -468,8 +533,8 @@ def afficher_push(r):
         morceaux.append(f"{r['fusionnees']} avec notes fusionnées")
     if r["conservees"]:
         morceaux.append(f"{r['conservees']} refusée(s) (la référence est plus récente : `todo sync --pull` les récupère)")
-    if r["ignorees"]:
-        morceaux.append(f"{r['ignorees']} ignorée(s) (archivées sur la référence)")
+    if r["archivees"]:
+        morceaux.append(f"dont {r['archivees']} dans l'archive de la référence")
     if r["identiques"]:
         morceaux.append(f"{r['identiques']} déjà à jour")
     mode = "Simulation" if r["simulation"] else "Envoi"

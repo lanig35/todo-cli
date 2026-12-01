@@ -89,6 +89,11 @@ class Client:
         d = self._appel("GET", "/tasks", projet, {k: v for k, v in filtres.items() if v not in (None, "")})[0]
         return d["tasks"], d.get("total", len(d["tasks"]))
 
+    def archive_page(self, projet=None, **filtres):
+        """(tâches archivées de la tranche demandée, total) : `limit` et `start`."""
+        d = self._appel("GET", "/archive", projet, {k: v for k, v in filtres.items() if v not in (None, "")})[0]
+        return d["tasks"], d.get("total", len(d["tasks"]))
+
     def changements(self, depuis=0, projet=None, **options):
         """Journal des changements : `{"results": [...], "last_seq": N}` (options : limit, include_docs, tag, status, prio).
 

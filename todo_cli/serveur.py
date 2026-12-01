@@ -446,6 +446,13 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
         r = moteur.json(["list"], projet_demande(), [*options, "--with-total"])
         return repondre({"tasks": r["tasks"], "total": r["total"]})
 
+    @app.get(PREFIXE + "/archive")
+    def archive_():
+        """Tâches archivées du projet (lecture par tranches, comme /tasks) : la synchronisation les relit pour suivre l'archivage."""
+        options = options_requete(request.args, ("limit", "start"), ())
+        r = moteur.json(["archive", "list"], projet_demande(), [*options, "--with-total"])
+        return repondre({"tasks": r["tasks"], "total": r["total"]})
+
     @app.get(PREFIXE + "/tasks/<id_>")
     def afficher(id_):
         tache = moteur.json(["show"], projet_demande(), positionnels=[identifiant(id_)])

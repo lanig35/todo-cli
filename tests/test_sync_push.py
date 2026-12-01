@@ -222,14 +222,15 @@ def test_supprimer_une_version_de_la_reference_non_echangee_est_signale(paire):
     assert b["supprimees"] == 1 and [(e["cause"], e["perdante"]) for e in b["ecrasees"]] == [("supprimee", "locale")]
 
 
-def test_une_tache_archivee_sur_la_reference_n_est_pas_touchee(paire):
+def test_une_version_locale_plus_recente_sort_la_tache_de_l_archive_de_la_reference(paire):
     synchro_initiale(paire, "A")
     ident = paire.ref.une("A")["id"]
     paire.ref("task", "done", ident[:8])
     paire.ref("archive", "add")
     paire.loc("task", "edit", ident[:8], "--title", "locale")
     b = pousse(paire)
-    assert b["ignorees"] == 1 and paire.ref.taches() == {}
+    assert b["mises_a_jour"] == 1 and paire.ref.une("locale")["id"] == ident
+    assert paire.ref("archive", "list", "--format", "json").json() == []
 
 
 # ---------------------------------------------------------------- simulation et projets

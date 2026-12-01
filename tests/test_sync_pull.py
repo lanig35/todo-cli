@@ -275,7 +275,7 @@ def test_une_suppression_supprime_aussi_la_version_archivee_ici(paire):
     assert b["supprimees"] == 1 and paire.loc("archive", "list", "--format", "json").json() == []
 
 
-def test_une_tache_archivee_ici_n_est_pas_touchee_par_une_version_distante(paire):
+def test_une_version_distante_plus_recente_sort_la_tache_de_l_archive(paire):
     paire.ref("add", "A")
     paire.bilan()
     ident = paire.ref.une("A")["id"]
@@ -283,8 +283,8 @@ def test_une_tache_archivee_ici_n_est_pas_touchee_par_une_version_distante(paire
     paire.loc("archive", "add")
     paire.ref("task", "edit", ident[:8], "--title", "A2")
     b = paire.bilan()
-    assert b["ignorees"] == 1 and ident not in paire.loc.taches()
-    assert [t["titre"] for t in paire.loc("archive", "list", "--format", "json").json()] == ["A"]
+    assert b["mises_a_jour"] == 1 and paire.loc.une("A2")["id"] == ident
+    assert paire.loc("archive", "list", "--format", "json").json() == []
 
 
 # ---------------------------------------------------------------- simulation, erreurs, effets de bord

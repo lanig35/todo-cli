@@ -269,7 +269,7 @@ def desarchiver_taches(ids):
 
 
 def lister_archive(recherche=None, fmt="text", pager=True, champs=CHAMPS_RECHERCHE, filtres=None,
-                   tri=None, limite=None, debut=None, colonnes=None):
+                   tri=None, limite=None, debut=None, colonnes=None, avec_total=False):
     """Affiche l'archive (la plus récemment terminée en premier), éventuellement filtrée.
 
     recherche / champs : texte cherché ; filtres : options de
@@ -293,7 +293,8 @@ def lister_archive(recherche=None, fmt="text", pager=True, champs=CHAMPS_RECHERC
         taches = taches[(debut or 1) - 1:][:limite or None]
 
     if fmt == "json":
-        print(json.dumps(taches, indent=2, ensure_ascii=False))
+        sortie = {"total": total, "start": debut or 1, "tasks": taches} if avec_total else taches
+        print(json.dumps(sortie, indent=2, ensure_ascii=False))
         return
     if fmt == "plain" or (fmt == "table" and taches):
         sortie_taches(fmt, taches, colonnes)

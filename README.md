@@ -903,6 +903,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /tasks` | liste `{"tasks": […], "total": N}` (`total` : nombre de tâches après filtres, avant `start`/`limit`, pour paginer) ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
 | `POST /tasks` | ajoute une tâche → `201`, `Location`, `ETag` |
 | `POST /sync/push` | reçoit les tâches et tombes d'une autre machine et arbitre (la plus récente gagne, notes fusionnées) ; `create_project=true`, `dry_run=true` (voir *Synchronisation entre machines*) |
+| `GET /archive` | tâches archivées `{"tasks": […], "total": N}` ; `limit`, `start` (la synchronisation s'en sert pour suivre l'archivage) |
 | `GET /tombstones` | tombes des tâches supprimées `{"tombstones": {id: {rev, origine, maj, supprimee}}}` (voir *Synchronisation entre machines*) |
 | `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio`, `feed=longpoll` + `timeout`, `feed=eventsource` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
@@ -1129,7 +1130,7 @@ machine un nom distinct et lisible (`[sync] machine`, sinon un identifiant aléa
 | version écrasée dont le contenu diffère | **signalée** dans le rapport (`ecrasees`, avec `perdante` : `locale` = celle de la machine qui arbitre, `entrante` = celle qui arrive) : rien n'est écrasé en silence |
 | tâche supprimée d'un côté (tombe plus récente que la tâche de l'autre) | supprimée aussi ; une suppression qui emporte une version non échangée est signalée comme un écrasement |
 | tâche modifiée après avoir été supprimée ailleurs | elle revient (la tombe est plus ancienne) |
-| tâche archivée chez celui qui arbitre | non touchée (`ignorees`) : l'archive se synchronise dans une version suivante |
+| tâche archivée ou récupérée de l'archive d'un côté | l'**emplacement fait partie de la version** : archiver ou récupérer change la révision, donc la version la plus récente décide aussi de l'endroit où la tâche vit ; elle est déplacée en conséquence (`archivees` compte celles écrites dans l'archive) |
 
 Seules les notes sont fusionnées : tout autre champ (titre, échéance, statut, étapes…) de la version perdante est écrasé, et signalé.
 Une note modifiée par une machine et gardée telle quelle par l'autre apparaît dans ses deux versions après fusion.
@@ -1143,8 +1144,15 @@ Une note modifiée par une machine et gardée telle quelle par l'autre apparaît
 - **Réseau avant verrou** : on lit ou on envoie sans verrou local ; il n'est pris que le temps d'appliquer. Un pull est sauvegardé
   comme toute écriture : `todo undo` l'annule (les tâches retirées par l'annulation comptent alors comme supprimées ici).
   Un envoi ne modifie jamais la base locale ; il se fait par lots de 200 tâches.
+- **Archive** : elle se synchronise comme la liste. La référence l'expose (`GET /archive`) et marque dans le flux les tâches passées à
+  l'archive (`archived: true` avec `include_docs`). Une tâche terminée puis archivée ici avant son premier envoi arrive donc terminée
+  et archivée sur la référence. Archiver ne crée pas de tombe ; purger l'archive (`archive purge`) en crée une, comme `remove`.
+  **Les deux machines doivent être en 4.5 ou plus** : une référence plus ancienne est refusée avec un message.
 - **Projets** : un projet absent de la référence n'est jamais créé silencieusement (une faute de frappe créerait un projet de plus) :
   sans `--create-project`, l'envoi s'arrête avec un message qui l'indique. Un projet absent d'ici se crée à la main (`project create`).
+  Le nom du projet distant est retenu dans `sync_<empreinte>.json` : **renommer le projet ici ne casse pas le lien** (il continue de
+  se synchroniser avec le même projet de la référence). Le renommage et la suppression d'un projet ne sont **pas propagés** ; si la
+  référence renomme ou supprime le sien, l'erreur le dit et `--remote-project NOM` désigne le nouveau.
 - **Pièces jointes** : elles ne voyagent pas. Seules leurs métadonnées sont copiées (sans le lien vers un fichier local) ; placez
   `[attachments] dir` dans un dossier que vous synchronisez déjà par ailleurs.
 - **Côté référence** : l'envoi passe par `POST /sync/push` (même jeton que le reste de l'API), qui lance `todo sync --receive` ;
