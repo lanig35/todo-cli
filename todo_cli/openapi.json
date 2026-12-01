@@ -549,6 +549,82 @@
         }
       }
     },
+    "/archive": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tâches"
+        ],
+        "operationId": "listArchive",
+        "summary": "Lister l'archive",
+        "description": "Les tâches archivées du projet, la plus récemment terminée en premier, par tranches (`limit`, `start`). Sert à la synchronisation (`todo sync`) : l'archivage fait partie de la version d'une tâche. Un paramètre inconnu est refusé (`400`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre maximal de tâches.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "description": "Rang de la première tâche.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tâches archivées.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tasks",
+                    "total"
+                  ],
+                  "properties": {
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Tache"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Nombre de tâches archivées, avant application de `start` et `limit` (sert à paginer)."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
     "/tasks/{id}": {
       "get": {
         "security": [
@@ -3216,7 +3292,7 @@
           },
           "deleted": {
             "type": "boolean",
-            "description": "Vrai : la tâche n'est plus dans ce projet (suppression, déplacement, archivage)."
+            "description": "Vrai : la tâche n'est plus dans la liste de ce projet (suppression, déplacement, archivage)."
           },
           "command": {
             "type": "string",
@@ -3224,7 +3300,11 @@
           },
           "task": {
             "$ref": "#/components/schemas/Tache",
-            "description": "Avec `include_docs` : la tâche telle qu'elle est maintenant (absente si elle n'existe plus)."
+            "description": "Avec `include_docs` : la tâche telle qu'elle est maintenant (absente si elle n'existe plus ; version archivée si `archived`)."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Avec `include_docs` et `deleted` : la tâche est maintenant dans l'archive ; `task` donne sa version archivée (elle porte `date_archivage`)."
           }
         }
       },
@@ -3309,6 +3389,10 @@
                   "description": "Version de la référence que l'expéditeur a vue en dernier pour cette tâche ([rev, origine, maj]), null s'il ne la connaît pas.",
                   "items": {},
                   "nullable": true
+                },
+                "archivee": {
+                  "type": "boolean",
+                  "description": "Vrai : la tâche est archivée chez l'expéditeur ; la référence l'écrit dans son archive (si cette version l'emporte)."
                 }
               }
             }
@@ -3346,8 +3430,9 @@
           "fusionnees": {
             "type": "integer"
           },
-          "ignorees": {
-            "type": "integer"
+          "archivees": {
+            "type": "integer",
+            "description": "Tâches écrites dans l'archive par cette synchronisation (comprises dans les autres compteurs)."
           },
           "ecrasees": {
             "type": "array",
@@ -3396,7 +3481,7 @@
           },
           "resultats": {
             "type": "object",
-            "description": "Sort de chaque identifiant : `statut` = acceptee, fusionnee, identique, rejetee, supprimee, ignoree ou invalide.",
+            "description": "Sort de chaque identifiant : `statut` = acceptee, fusionnee, identique, rejetee, supprimee ou invalide.",
             "additionalProperties": {
               "type": "object",
               "properties": {

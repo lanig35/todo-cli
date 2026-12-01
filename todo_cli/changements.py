@@ -10,7 +10,8 @@ en ajout seulement, une entrée JSON par ligne :
 - `seq` : numéro strictement croissant, propre au projet, attribué sous un verrou de fichier (plusieurs `todo` peuvent
   écrire en même temps). Il ne redescend jamais, même après une purge.
 - `type` : la commande qui a modifié la tâche (add, edit, done, undone, start, unstart, postpone, remove, move, step_add…).
-  `deleted: true` : la tâche n'est plus dans ce projet (suppression ou déplacement vers un autre projet).
+  `deleted: true` : la tâche n'est plus dans la liste de ce projet (suppression, déplacement vers un autre projet ou archivage).
+  Avec `include_docs`, une tâche qui est maintenant dans l'archive porte en plus `archived: true` et `task` (sa version archivée).
 - `resync` (sans `id`) : une commande a modifié la base sans désigner de tâche (import, restore, undo…) ; un lecteur du flux
   doit tout relire. `command` donne la commande en cause.
 - Le journal ne contient jamais le contenu des tâches (ni titres, ni descriptions) : seulement des identifiants.
@@ -288,6 +289,26 @@ def _taches_courantes():
     return {t["id"]: etapes.avec_progression(t) for t in dependances.annoter(_lire_taches())}
 
 
+def _archivees(identifiants):
+    """{id: tâche archivée} pour ceux des `identifiants` qui sont dans l'archive du projet courant ({} si elle manque ou est illisible)."""
+    from .stockage import _normaliser_tache
+    trouvees = {}
+    try:
+        if not (os.path.exists(config.ARCHIVE_NAME) or os.path.exists(config.ARCHIVE_NAME + ".db")):
+            return trouvees
+        with dbm.open(config.ARCHIVE_NAME, "r") as archive:
+            for i in identifiants:
+                try:
+                    brut = archive.get(i.encode("utf-8"))
+                    if brut is not None:
+                        trouvees[i] = {**_normaliser_tache(brut), "id": i}
+                except ValueError:
+                    continue
+    except Exception:
+        pass
+    return trouvees
+
+
 def flux(depuis=0, limite=LIMITE_DEFAUT, inclure=False, tag=None, statut=None, prio=None, dossier=None):
     """Lecture instantanée du journal : `{"results": [...], "last_seq": N}`, au plus `limite` entrées de `seq` > `depuis`.
 
@@ -318,4 +339,7 @@ def flux(depuis=0, limite=LIMITE_DEFAUT, inclure=False, tag=None, statut=None, p
         if inclure and t is not None and not e.get("deleted"):
             e = {**e, "task": t}
         resultats.append(e)
+    if inclure:             # une tâche sortie de la liste est peut-être dans l'archive : on la joint (`archived`)
+        archivees = _archivees({e["id"] for e in resultats if e.get("deleted") and e.get("id")})
+        resultats = [{**e, "archived": True, "task": archivees[e["id"]]} if e.get("deleted") and e.get("id") in archivees else e for e in resultats]
     return {"results": resultats, "last_seq": derniere}

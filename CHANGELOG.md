@@ -3,6 +3,25 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.5.0] - 2026-12-01
+
+Synchronisation, étape 5a : **l'archive** et le **lien avec le projet distant**. Les récurrences et le garde-fou de `reset` / `import --replace` suivent (étape 5b).
+
+### Ajouté
+
+- **L'archive se synchronise.** L'emplacement (liste ou archive) fait partie de la version d'une tâche : archiver ou récupérer change la révision, donc la version la plus récente décide aussi de l'endroit où la tâche vit, au pull comme au push. Corrige un cas muet : une tâche terminée puis archivée avant son premier envoi restait « à faire » sur la référence. Le bilan indique `archivees`.
+- API : **`GET /archive`** (`limit`, `start`, `total`) et **`Client.archive_page()`** ; `archive list --format json --with-total` ; dans le flux de changements, une tâche passée à l'archive porte `archived: true` et, avec `include_docs`, sa version archivée dans `task` ; `archivee` dans les tâches de `POST /sync/push`.
+- **Le projet distant est retenu** dans l'état de synchronisation : renommer le projet local ne casse plus le lien avec la référence. Le message d'un projet introuvable suggère `--remote-project` (renommage sur la référence).
+
+### Modifié
+
+- `todo sync` vérifie la version de la référence (`GET /health`) : en dessous de la 4.5.0, il s'arrête avec un message (les deux machines doivent connaître l'archive).
+- Le bilan ne contient plus `ignorees` (les tâches archivées n'étaient ignorées que jusqu'à cette version) ; le statut `ignoree` de `resultats` disparaît.
+
+### Compatibilité
+
+- Mettez la référence à jour **avant** les autres machines. Le renommage et la suppression d'un projet ne sont pas propagés (décision de conception).
+
 ## [4.4.0] - 2026-11-30
 
 Synchronisation, étape 4 : **`todo sync --push`**. Une machine envoie à la machine de référence ce qu'elle n'a pas encore vu ; la référence arbitre. Avec `--pull`, la synchronisation devient bidirectionnelle.
@@ -995,6 +1014,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.5.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.5.0
 [4.4.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.4.0
 [4.3.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.3.1
 [4.3.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.3.0

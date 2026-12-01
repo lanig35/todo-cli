@@ -1018,6 +1018,8 @@ def _args_archive_lister(p):
     p.add_argument('--search', type=str, default=None, help="Recherche dans l'archive (titre, description, tags, notes), sans accents ni casse")
     p.add_argument('--search-in', type=_champs_recherche, default=None, metavar='CHAMPS', help=_AIDE_SEARCH_IN)
     _args_archive_filtres(p)
+    p.add_argument('--with-total', action='store_true', dest='with_total',
+                   help="Avec --format json : émet {\"total\", \"start\", \"tasks\"} ; total = nombre de tâches après filtres, avant --start/--limit")
     p.add_argument('--pager', action=argparse.BooleanOptionalAction, default=None,
                    help="Utilise (--pager) ou non (--no-pager) un pager (less) quand l'affichage dépasse l'écran. Réglage : [general] pager")
     p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie")
@@ -1076,7 +1078,7 @@ _RAPPEL_DEFAUTS = dict(limit=None, soon=None, once_a_day=False, write_status=Fal
 _ARCHIVE_DEFAUTS = dict(ids=[], anciennete=None, tags_archive=None, purge=False, lister=False, search=None, search_in=None, yes=False, pager=None, format=None,
                      tag=None, any_tag=None, no_tag=False, not_tag=None, prio=None, not_prio=None, recurring=False,
                      no_recurring=False, created_after=None, created_before=None, filtre_id=None, has_notes=False, no_notes=False, has_files=False, no_files=False, steps=None, started=False, not_started=False, done_after=None, done_before=None,
-                     archived_after=None, archived_before=None, sort=None, limit=None, start=None, columns=None)
+                     archived_after=None, archived_before=None, sort=None, limit=None, start=None, columns=None, with_total=False)
 
 # (groupe, aide, [(verbe, canon, constructeur, aide, valeurs par défaut)])
 _GROUPES = [
@@ -1714,7 +1716,8 @@ def main():
                 sys.exit(1)
             lister_archive(args.search, args.format, pager=reglages.obtenir('general', 'pager', args.pager),
                            champs=args.search_in or CHAMPS_RECHERCHE, filtres=_filtres_communs(args, archive=True),
-                           tri=args.sort, limite=args.limit, debut=args.start, colonnes=_colonnes_effectives(args))
+                           tri=args.sort, limite=args.limit, debut=args.start, colonnes=_colonnes_effectives(args),
+                           avec_total=args.with_total)
         else:
             tags_archive = _liste(getattr(args, 'tags_archive', None))
             if args.ids and (args.anciennete or tags_archive):
