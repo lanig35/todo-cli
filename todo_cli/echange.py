@@ -18,7 +18,7 @@ from datetime import datetime
 from . import __version__
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import couleurs, etapes, journal, revision, tombes
+from . import couleurs, etapes, garde, journal, revision, tombes
 from .dates import _parser_recurrence, lire_instant
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_notes
@@ -206,13 +206,14 @@ def _valider(entree, archive):
 
 
 # --------------------------------------------------------------------------- import : application
-def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text"):
+def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text", propager=False):
     """Importe un fichier JSON.
 
     mode : "ajouter" (défaut : les identifiants déjà présents sont ignorés), "mettre_a_jour" (le contenu
     du fichier remplace la tâche portant le même identifiant, où qu'elle soit) ou "remplacer" (la liste et
     l'archive sont vidées d'abord). `simuler` ne modifie rien. Retourne False si le fichier est inutilisable
-    ou si des entrées sont invalides.
+    ou si des entrées sont invalides. Sur un projet synchronisé, `remplacer` demande le nom du projet (ou `propager`, avec `-y` :
+    voir `garde.py`) puisque ses suppressions se propageraient.
     """
     if mode == "remplacer" and confirmer and source == "-" and not simuler:
         return _erreur("invalid_combination", "--replace lit la confirmation au clavier : avec `-` (entrée standard), ajoutez -y.")
@@ -264,6 +265,8 @@ def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text"):
         if reponse != 'y':
             print(" ❌ Opération annulée.")
             return False
+    if not simuler and mode == "remplacer" and supprimees and not garde.confirmer_propagation(supprimees, interactif=confirmer, propager=propager):
+        return False
 
     if not simuler and (plan or supprimees):
         with dbm.open(config.DB_NAME, 'c') as db, dbm.open(config.ARCHIVE_NAME, 'c') as archive:

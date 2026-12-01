@@ -3490,6 +3490,10 @@
                 }
               }
             }
+          },
+          "projet_a_creer": {
+            "type": "boolean",
+            "description": "Simulation (`dry_run`) avec `create_project` : le projet n'existe pas sur la référence et serait créé ; rien n'est arbitré, chaque tâche valide serait ajoutée."
           }
         }
       }

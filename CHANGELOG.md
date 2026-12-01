@@ -3,6 +3,27 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.6.0] - 2026-12-01
+
+Synchronisation, étape 5b : **récurrences**, **`undo` propagé** et **garde-fou** des opérations qui vident un projet synchronisé.
+
+### Corrigé
+
+- **L'occurrence créée en terminant une tâche récurrente n'apparaissait pas dans le journal des changements** : un pull incrémental ne la recevait jamais (il fallait une lecture complète). `done` (et les commandes d'étapes qui terminent) ajoute maintenant une entrée `add` pour l'occurrence suivante.
+
+- **`sync --push --create-project --dry-run` échouait** (« le projet n'existe pas ») quand le projet est absent de la référence : la simulation ne crée pas le projet, mais l'arbitrage s'exécutait quand même sur un projet inexistant. La référence répond maintenant par un bilan simulé (tout serait ajouté, `projet_a_creer: true`) et le client l'indique. Correction **côté référence** : mettez-la à jour.
+
+### Ajouté
+
+- **Identifiant déterministe de l'occurrence suivante** (UUID v5 dérivé de l'identifiant de la tâche terminée) : deux machines qui terminent la même tâche récurrente avant de se synchroniser créent la même occurrence, arbitrée comme une seule tâche (plus de doublon). Si l'occurrence existe déjà (reçue d'une autre machine, ou archivée), `done` la relie sans en créer une deuxième ; `undo` puis `done` recrée la même.
+- **Garde-fou `reset` / `data import --replace`** sur un projet synchronisé (un état `sync_*.json` existe) : la commande annonce le nombre de suppressions qui se propageront et l'adresse concernée, puis demande de **taper le nom du projet**. Sans terminal, `import --replace -y` est refusé (code 1, `sync_guard` au journal) sauf avec la nouvelle option **`--propagate`**. `--dry-run` ne demande rien ; un projet jamais synchronisé se comporte comme avant.
+- Tests : `undo` envoyé comme une modification ordinaire (modification annulée, suppression annulée à la référence).
+- README : complétion sous **Git Bash** (`ARGCOMPLETE_USE_TEMPFILES=1`).
+
+### Compatibilité
+
+- Les occurrences déjà créées gardent leur identifiant aléatoire ; seules les suivantes sont déterministes. `admin restore` n'est pas couvert par le garde-fou.
+
 ## [4.5.0] - 2026-12-01
 
 Synchronisation, étape 5a : **l'archive** et le **lien avec le projet distant**. Les récurrences et le garde-fou de `reset` / `import --replace` suivent (étape 5b).
@@ -1014,6 +1035,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.6.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.6.0
 [4.5.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.5.0
 [4.4.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.4.0
 [4.3.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.3.1

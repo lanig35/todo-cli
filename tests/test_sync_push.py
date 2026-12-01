@@ -257,6 +257,26 @@ def test_create_project_cree_le_projet_et_envoie(paire):
     assert [t["titre"] for t in paire.ref("list", "-p", "perso", "--format", "json").json()] == ["A"]
 
 
+def test_dry_run_avec_create_project_simule_la_creation_sans_rien_creer(paire):
+    paire.loc("project", "create", "perso")
+    paire.loc("add", "A", "-p", "perso")
+    paire.loc("add", "B", "-p", "perso")
+    r = paire.loc("sync", "--push", paire.url, "--create-project", "--dry-run", "-p", "perso", "--format", "json", env={"TODO_CLIENT_TOKEN": JETON})
+    assert r.code == 0, r.err
+    d = r.json()
+    assert d["simulation"] and d["projet_a_creer"] and d["ajoutees"] == 2 and d["invalides"] == []
+    assert "perso" not in paire.ref("project", "list").out and paire.etat() == []
+    texte = paire.loc("sync", "--push", paire.url, "--create-project", "--dry-run", "-p", "perso", env={"TODO_CLIENT_TOKEN": JETON})
+    assert texte.code == 0 and "il serait créé" in texte.out
+
+
+def test_dry_run_sans_create_project_sur_un_projet_absent_propose_l_option(paire):
+    paire.loc("project", "create", "perso")
+    paire.loc("add", "A", "-p", "perso")
+    r = paire.loc("sync", "--push", paire.url, "--dry-run", "-p", "perso", env={"TODO_CLIENT_TOKEN": JETON})
+    assert r.code == 1 and "--create-project" in r.err
+
+
 def test_create_project_sur_un_projet_existant_est_sans_effet(paire):
     paire.ref("project", "create", "perso")
     paire.loc("project", "create", "perso")

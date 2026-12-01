@@ -22,7 +22,7 @@ import sys
 import threading
 import time
 
-from . import __version__, changements, config, tombes
+from . import __version__, changements, config, synchro, tombes
 
 PREFIXE = "/api/v1"
 _RE_ID = re.compile(r"^[0-9a-fA-F-]{1,36}$")
@@ -483,7 +483,10 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
         creer = request.args.get("create_project") == "true"
         simuler = request.args.get("dry_run") == "true"
         with moteur.ecriture:
-            if creer and projet and not simuler and projet not in [p["projet"] for p in moteur.json(["project", "list"])["projets"]]:
+            absent = creer and projet and projet not in [p["projet"] for p in moteur.json(["project", "list"])["projets"]]
+            if absent and simuler:                  # simulation : rien n'est créé, tout serait ajouté
+                return repondre(synchro.bilan_projet_absent(corps))
+            if absent:
                 moteur.ecrire(["project", "create"], None, [], [projet])
             r = moteur.ecrire(["sync"], projet, ["--receive", *(["--dry-run"] if simuler else [])], entree=json.dumps(corps))
         return repondre(r)

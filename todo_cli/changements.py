@@ -10,6 +10,7 @@ en ajout seulement, une entrée JSON par ligne :
 - `seq` : numéro strictement croissant, propre au projet, attribué sous un verrou de fichier (plusieurs `todo` peuvent
   écrire en même temps). Il ne redescend jamais, même après une purge.
 - `type` : la commande qui a modifié la tâche (add, edit, done, undone, start, unstart, postpone, remove, move, step_add…).
+  Terminer une tâche récurrente ajoute aussi une entrée `add` pour l'occurrence suivante qu'elle crée.
   `deleted: true` : la tâche n'est plus dans la liste de ce projet (suppression, déplacement vers un autre projet ou archivage).
   Avec `include_docs`, une tâche qui est maintenant dans l'archive porte en plus `archived: true` et `task` (sa version archivée).
 - `resync` (sans `id`) : une commande a modifié la base sans désigner de tâche (import, restore, undo…) ; un lecteur du flux
@@ -248,6 +249,25 @@ def _ecrire_differences(commande, avant, apres):
         ajouter([{"type": commande, **d} for d in diff])
 
 
+def _occurrences_creees(ids):
+    """Occurrences suivantes (à faire) des tâches `ids` : terminer une tâche récurrente en crée une, que la commande ne désigne pas."""
+    from .stockage import _normaliser_tache
+    trouvees = []
+    try:
+        with dbm.open(config.DB_NAME, "r") as db:
+            for i in ids:
+                brut = db.get(i.encode("utf-8")) if isinstance(i, str) else db.get(i)
+                if brut is None:
+                    continue
+                suivante = _normaliser_tache(brut).get("suivante")
+                autre = db.get(suivante.encode("utf-8")) if suivante else None
+                if autre is not None and suivante not in ids and _normaliser_tache(autre)["statut"] == config.STATUT_A_FAIRE:
+                    trouvees.append(suivante)
+    except Exception:
+        pass
+    return trouvees
+
+
 def enregistrer(commande, ids, vers=None):
     """Journalise une commande qui vient de modifier quelque chose (appelé par `hooks.declencher`). Ne lève jamais.
 
@@ -266,6 +286,8 @@ def enregistrer(commande, ids, vers=None):
         if ids:
             sortant = commande in _SUPPRESSIONS or (commande == "move" and vers)
             entrees = [{"id": i, "type": commande, **({"deleted": True} if sortant else {})} for i in ids]
+            if commande == "done" or commande.startswith("step"):      # l'occurrence suivante d'une tâche récurrente est nouvelle : le flux doit la dire
+                entrees += [{"id": i, "type": "add"} for i in _occurrences_creees(ids)]
         else:
             entrees = [{"type": "resync", "command": commande}]
         ajouter(entrees)
