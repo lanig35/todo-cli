@@ -1,0 +1,11 @@
+# Synchronisation par cron (sans service permanent). À adapter, puis `crontab -e`.
+# cron n'a pas votre PATH ni vos variables : chemin complet de `todo`, jeton et adresse explicites (ou [client] url dans le fichier de
+# configuration). `flock -n` évite deux synchronisations en même temps ; la sortie n'est écrite (et donc envoyée par cron à MAILTO) qu'en cas d'erreur.
+TODO_CLIENT_TOKEN=le-jeton-de-la-reference
+MAILTO=vous@example.org
+
+# Toutes les 15 minutes : tirer puis envoyer (le projet courant)
+*/15 * * * *  flock -n /tmp/todo-sync.lock /home/vous/.local/bin/todo sync --pull --push https://todo.example.org >/dev/null
+
+# Un autre projet, chaque heure
+0 * * * *     flock -n /tmp/todo-sync-perso.lock /home/vous/.local/bin/todo -p perso sync --pull --push https://todo.example.org >/dev/null

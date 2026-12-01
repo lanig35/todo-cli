@@ -1,0 +1,16 @@
+# Synchronisation périodique sans processus permanent : toutes les 15 minutes, et peu après le démarrage.
+#
+#   cp todo-sync-oneshot.service ~/.config/systemd/user/todo-sync-oneshot.service
+#   cp todo-sync.timer ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now todo-sync.timer
+#   systemctl --user list-timers todo-sync.timer
+[Unit]
+Description=todo-cli : synchronisation périodique
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Unit=todo-sync-oneshot.service
+
+[Install]
+WantedBy=timers.target

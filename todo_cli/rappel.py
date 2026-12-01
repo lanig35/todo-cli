@@ -9,7 +9,7 @@ crontab. Trois fichiers d'état vivent dans le dossier de stockage, hors de la b
 import json
 import os
 from datetime import datetime
-from . import boite, couleurs, reglages, journal
+from . import boite, couleurs, garde, reglages, journal
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
 from .dates import _jours_restants, _libelle_echeance
@@ -232,6 +232,50 @@ def texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, revue=False, a_t
     return "\n".join(lignes)
 
 
+# --------------------------------------------------------------------------- synchronisation
+def synchronisation(maintenant=None):
+    """Dernière synchronisation du projet courant, ou None s'il n'a jamais été synchronisé (aucun état `sync_*.json`).
+
+    `{"liens": [{url, projet, derniere}], "derniere": ISO|None, "heures": float|None, "ancienne": bool}` : `derniere` est la plus récente des
+    synchronisations (pull ou push réussi), `ancienne` vrai au-delà de `[sync] stale_after` heures (0 : jamais).
+    """
+    liens = garde.etats()
+    if not liens:
+        return None
+    maintenant = maintenant or datetime.now()
+    dates = []
+    for lien in liens:
+        try:
+            dates.append(datetime.fromisoformat(lien["derniere"]))
+        except (TypeError, ValueError):
+            continue
+    derniere = max(dates) if dates else None
+    heures = (maintenant - derniere).total_seconds() / 3600 if derniere else None
+    limite = reglages.obtenir("sync", "stale_after")
+    return {"liens": liens, "derniere": derniere.isoformat(timespec="seconds") if derniere else None,
+            "heures": round(heures, 2) if heures is not None else None,
+            "ancienne": bool(limite) and (heures is None or heures > limite)}
+
+
+def _duree_ecoulee(heures):
+    if heures < 1:
+        return f"{max(1, round(heures * 60))} min"
+    if heures < 48:
+        return f"{round(heures)} h"
+    return f"{round(heures / 24)} j"
+
+
+def _ligne_synchro(sync):
+    """La ligne « dernière synchronisation » du rappel : en alerte si elle est ancienne, discrète sinon ; '' s'il n'y a rien à dire."""
+    if not sync:
+        return ""
+    quand = f"il y a {_duree_ecoulee(sync['heures'])}" if sync["heures"] is not None else "date inconnue"
+    lieu = sync["liens"][0]["url"] if len(sync["liens"]) == 1 else f"{len(sync['liens'])} références"
+    if sync["ancienne"]:
+        return f" {couleurs.CLR_DEL}⚠️  Dernière synchronisation {quand}{couleurs.CLR_RESET} {couleurs.CLR_DIM}({lieu}) → todo sync --pull --push{couleurs.CLR_RESET}"
+    return f" {couleurs.CLR_DIM}🔄 Dernière synchronisation {quand} ({lieu}){couleurs.CLR_RESET}"
+
+
 # --------------------------------------------------------------------------- commande
 def _taches_json(taches, aujourdhui):
     """Les tâches telles que `list --format json` les décrit, plus `jours_restants` (négatif = en retard)."""
@@ -263,6 +307,7 @@ def rappel_json(bientot=0):
         "retards": _taches_json(retards, aujourdhui),
         "aujourdhui": _taches_json(du_jour, aujourdhui),
         "a_venir": _taches_json(a_venir, aujourdhui),
+        "synchronisation": synchronisation(),
     }
 
 
@@ -301,6 +346,9 @@ def rappeler(limite=5, bientot=0, une_fois_par_jour=False, ecrire_statut=False, 
         return
 
     texte = texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, jour_de_revue(aujourdhui), non_tries)
+    sync = synchronisation()
+    if sync and (texte or sync["ancienne"]):          # discrète avec le rappel ; seule, uniquement pour signaler une synchronisation ancienne
+        texte = "\n".join(x for x in (texte, _ligne_synchro(sync)) if x)
     if not texte:
         return
     if une_fois_par_jour:

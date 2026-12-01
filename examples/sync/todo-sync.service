@@ -1,0 +1,25 @@
+# Suivi continu : `todo sync --follow` garde cette machine synchronisée avec la référence (service utilisateur systemd).
+#
+# Installation :
+#   mkdir -p ~/.config/systemd/user ~/.config/todo
+#   cp todo-sync.service ~/.config/systemd/user/
+#   printf 'TODO_CLIENT_TOKEN=le-jeton-de-la-reference\n' > ~/.config/todo/sync.env ; chmod 600 ~/.config/todo/sync.env
+#   systemctl --user daemon-reload && systemctl --user enable --now todo-sync
+#   loginctl enable-linger "$USER"        # (facultatif) continuer hors session
+#
+# Adaptez l'adresse de la référence, le chemin de `todo` (`command -v todo`) et le projet (-p).
+# Un projet absent de la référence est créé au premier envoi avec --create-project (retirez-le ensuite si vous voulez).
+[Unit]
+Description=todo-cli : synchronisation continue avec la machine de référence
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/todo/sync.env
+ExecStart=%h/.local/bin/todo -p default sync --follow https://todo.example.org --interval 300
+# SIGTERM (arrêt du service) termine d'abord la synchronisation en cours ; un échec au démarrage (jeton, adresse) arrête le service.
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

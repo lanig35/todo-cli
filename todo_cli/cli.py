@@ -683,7 +683,13 @@ def _args_sync(p):
                    help="Projet de la référence à lire (défaut : le projet courant, de même nom)")
     p.add_argument('--full', action='store_true', help="Relire toutes les tâches au lieu de reprendre au point de reprise")
     p.add_argument('--dry-run', action='store_true', help="Indique ce qui changerait, sans rien modifier ni garder de point de reprise")
-    p.add_argument('--format', choices=FORMATS, default=None, help="Format du bilan (json : compatible jq)")
+    p.add_argument('--follow', '-f', nargs='?', const='', default=None, metavar='URL',
+                   help="Reste actif et synchronise dès que quelque chose change (flux de la référence, journal local), jusqu'à Ctrl-C ou SIGTERM. "
+                        "Sans --pull ni --push : les deux sens ; sans URL : [client] url. Ne se combine pas avec --dry-run ni --full")
+    p.add_argument('--interval', type=_entier_ou_zero, default=None, metavar='SECONDES',
+                   help="Avec --follow : secondes entre deux synchronisations de contrôle, même sans événement (0 : aucune). Réglage : [sync] interval")
+    p.add_argument('--duration', type=_entier_positif, default=None, metavar='SECONDES', help="Avec --follow : s'arrête après cette durée")
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format du bilan (json : compatible jq ; avec --follow : un objet par synchronisation qui a changé quelque chose)")
 
 
 def _args_changes(p):
@@ -1651,6 +1657,22 @@ def main():
     elif args.commande == 'sync':
         if args.receive:
             succes = synchro.recevoir(args.dry_run)
+        elif args.follow is not None and (args.dry_run or args.full):
+            journal.echec("invalid_combination")
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --follow ne se combine pas avec --dry-run ni --full.", file=sys.stderr)
+            sys.exit(2)
+        elif (args.interval is not None or args.duration) and args.follow is None:
+            journal.echec("invalid_combination")
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --interval et --duration s'utilisent avec --follow.", file=sys.stderr)
+            sys.exit(2)
+        elif args.follow is not None:
+            sens = tuple(s for s, v in (("pull", args.pull), ("push", args.push)) if v is not None) or ("pull", "push")
+            if args.create_project and "push" not in sens:
+                journal.echec("invalid_combination")
+                print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --create-project s'utilise avec --push.", file=sys.stderr)
+                sys.exit(2)
+            succes = synchro.suivre(args.follow or args.pull or args.push or "", args.remote_project, args.create_project, sens, args.interval, args.duration,
+                                    args.format or "text")
         elif args.pull is None and args.push is None:
             journal.echec("missing_argument")
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} indiquez le sens : `todo sync --pull [URL]`, `--push [URL]` ou les deux.", file=sys.stderr)

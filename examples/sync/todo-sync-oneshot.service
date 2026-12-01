@@ -1,0 +1,10 @@
+# Une synchronisation (tirer puis envoyer), lancée par todo-sync.timer. Alternative sobre à `sync --follow`.
+# Installation : voir todo-sync.timer.
+[Unit]
+Description=todo-cli : une synchronisation avec la machine de référence
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/todo/sync.env
+ExecStart=%h/.local/bin/todo -p default sync --pull --push https://todo.example.org

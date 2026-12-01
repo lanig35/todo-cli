@@ -28,7 +28,9 @@ import glob
 import hashlib
 import json
 import os
+import signal
 import sys
+import threading
 import time
 
 from . import __version__, changements, client, config, couleurs, echange, journal, pieces_jointes, reglages, revision, tombes, verrou
@@ -542,6 +544,133 @@ def afficher_push(r):
     print(f" 📤 {mode} vers {r['url']} (projet {r['projet']}, {r['envoyees']} tâche(s) et {r['tombes']} tombe(s) présentées) : " + ", ".join(morceaux) + ".")
     if r.get("projet_a_creer"):
         print(f"    Le projet '{r['projet']}' n'existe pas sur la référence : il serait créé (--create-project).")
+
+
+# ------------------------------------------------------------------------------------------------ suivi continu
+GROUPEMENT = 1.5         # secondes d'attente après un événement : une rafale de changements ne fait qu'une synchronisation
+PAS_LOCAL = 1.0          # secondes entre deux regards sur le journal local
+ATTENTE_MAX = 300        # attente maximale entre deux essais après un échec (doublée à chaque échec)
+
+
+def _actif(bilan):
+    """Le bilan d'un sens contient-il quelque chose à dire ?"""
+    return bool(bilan) and any(bilan.get(c) for c in ("ajoutees", "mises_a_jour", "supprimees", "fusionnees", "ecrasees", "invalides"))
+
+
+def suivre(url=None, projet_distant=None, creer_projet=False, sens=("pull", "push"), intervalle=None, duree=None, fmt="text"):
+    """`todo sync --follow` : reste en fonctionnement et synchronise dès que quelque chose change, jusqu'à Ctrl-C, SIGTERM ou `duree`.
+
+    Déclencheurs : un changement sur la référence (flux SSE `GET /changes?feed=eventsource`, reprise automatique après une coupure),
+    un changement local (journal des changements du projet, regardé toutes les `PAS_LOCAL` secondes) et, toutes les `intervalle`
+    secondes (`[sync] interval`, 0 = jamais), une synchronisation de contrôle. Les déclencheurs rapprochés sont groupés (`GROUPEMENT`).
+    Le premier échec (adresse, jeton, projet) arrête tout, code 1 ; ensuite une panne réseau se rattrape seule, avec une attente qui
+    double jusqu'à `ATTENTE_MAX`. Retourne True si le suivi s'est arrêté normalement.
+    """
+    c, url_effective = _client(url)
+    if c is None:
+        return _erreur("invalid_parameter", url_effective)
+    projet_distant = projet_distant or projet_distant_par_defaut(url_effective)
+    intervalle = reglages.obtenir("sync", "interval") if intervalle is None else intervalle
+    arret, reveil = threading.Event(), threading.Event()
+    etat_flux = {"erreur": None}
+
+    def ecouter():
+        try:
+            for _ in c.suivre_changements("now", projet_distant, arret=arret):
+                reveil.set()
+        except client.ErreurClient as e:                       # 401, 503 (trop de flux), 410… : on continue avec les seuls autres déclencheurs
+            etat_flux["erreur"] = e
+            reveil.set()
+        except Exception as e:                                 # le flux ne doit jamais faire tomber le suivi
+            etat_flux["erreur"] = e
+            reveil.set()
+
+    ancien = None
+    if threading.current_thread() is threading.main_thread():
+        ancien = signal.signal(signal.SIGTERM, lambda *_: (arret.set(), reveil.set()))     # arrêt propre (systemd) : on finit la synchronisation en cours
+    flux = threading.Thread(target=ecouter, daemon=True, name="sync-flux")
+    flux.start()
+
+    def horodatage():
+        return time.strftime("%H:%M:%S")
+
+    def cycle(premier=False):
+        """Une synchronisation (tirer puis envoyer) ; True si elle a réussi. Un message est écrit seulement s'il y a quelque chose à dire."""
+        bilans, ok = {}, True
+        if "pull" in sens:
+            _, bilans["pull"] = tirer(url_effective, projet_distant, False, False)
+            ok = bilans["pull"] is not None             # une tâche invalide est signalée mais ne compte pas comme une panne
+        if ok and "push" in sens:
+            _, bilans["push"] = pousser(url_effective, projet_distant, creer_projet if premier else False, False)
+            ok = bilans["push"] is not None
+        if any(_actif(b) for b in bilans.values()):
+            if fmt == "json":
+                print(json.dumps({"heure": horodatage(), **{k: v for k, v in bilans.items() if v is not None}}, ensure_ascii=False), flush=True)
+            else:
+                print(f" 🕒 {horodatage()}", flush=True)
+                if _actif(bilans.get("pull")):
+                    afficher_pull(bilans["pull"])
+                if _actif(bilans.get("push")):
+                    afficher_push(bilans["push"])
+        return ok
+
+    fin = time.monotonic() + duree if duree else None
+    try:
+        if not cycle(premier=True):
+            arret.set()
+            return False
+        sequence_locale = changements.derniere_sequence()
+        prochain_controle = time.monotonic() + intervalle if intervalle else None
+        echecs, prochain_essai = 0, 0.0
+        if fmt != "json":
+            print(f" 🔁 Suivi de {url_effective} (projet {projet_distant}) : Ctrl-C pour arrêter.", flush=True)
+        while not arret.is_set():
+            maintenant = time.monotonic()
+            if fin is not None and maintenant >= fin:
+                break
+            echeances = [PAS_LOCAL] + ([fin - maintenant] if fin is not None else []) + \
+                        ([prochain_controle - maintenant] if prochain_controle is not None else []) + ([prochain_essai - maintenant] if echecs else [])
+            declencheur = reveil.wait(max(0.0, min(echeances)))
+            if arret.is_set():
+                break
+            if etat_flux["erreur"] is not None:
+                print(f" {couleurs.CLR_DEL}⚠️{couleurs.CLR_RESET} Flux de la référence interrompu ({etat_flux['erreur']}) : "
+                      f"suivi par vérifications périodiques seulement.", file=sys.stderr, flush=True)
+                etat_flux["erreur"] = None
+                if not intervalle:
+                    intervalle = 60            # sans flux ni vérification périodique, plus rien ne viendrait de la référence
+                    prochain_controle = time.monotonic()
+            maintenant = time.monotonic()
+            local = "push" in sens and changements.derniere_sequence() != sequence_locale
+            controle = prochain_controle is not None and maintenant >= prochain_controle
+            if echecs:                                  # panne en cours : on ne réessaie qu'à l'heure prévue
+                reveil.clear()
+                if maintenant < prochain_essai:
+                    continue
+            elif not (declencheur or local or controle):
+                continue
+            elif declencheur or local:
+                arret.wait(GROUPEMENT)                  # laisse arriver la suite d'une rafale
+                if arret.is_set():
+                    break
+            reveil.clear()
+            if cycle():
+                if echecs and fmt != "json":
+                    print(f" ✅ {horodatage()} Synchronisation rétablie.", flush=True)
+                echecs = 0
+            else:
+                echecs += 1
+                prochain_essai = time.monotonic() + min(ATTENTE_MAX, 5 * 2 ** min(echecs - 1, 6))
+            sequence_locale = changements.derniere_sequence()
+            if intervalle:
+                prochain_controle = time.monotonic() + intervalle
+    except KeyboardInterrupt:
+        pass
+    finally:
+        arret.set()
+        if ancien is not None:
+            signal.signal(signal.SIGTERM, ancien)
+    return True
 
 
 # ------------------------------------------------------------------------------------------------ côté référence

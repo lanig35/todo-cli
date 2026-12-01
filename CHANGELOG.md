@@ -3,6 +3,22 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.7.0] - 2026-12-01
+
+Synchronisation, étape 6 : **automatisation**. `todo sync --follow` garde une machine synchronisée sans intervention ; `reminder` signale une synchronisation ancienne.
+
+### Ajouté
+
+- **`todo sync --follow [URL]`** (`-f`) : reste actif jusqu'à Ctrl-C, SIGTERM ou `--duration SECONDES`. Synchronise au démarrage, puis dès que la référence change (flux SSE, reprise automatique après une coupure), dès que le journal local change, et toutes les `--interval` secondes par une synchronisation de contrôle. Les changements rapprochés sont groupés. `--pull` / `--push` restreignent le sens (les deux par défaut), `--create-project` vaut pour le premier envoi, `--format json` émet un objet par synchronisation utile.
+- **Robustesse** : un échec au premier essai (adresse, jeton, projet) arrête tout (code 1) ; une panne ensuite est rattrapée seule (essais espacés de 5 s doublés jusqu'à 5 min, « Synchronisation rétablie ») ; un flux refusé (503) laisse les vérifications périodiques ; SIGTERM termine la synchronisation en cours (arrêt propre sous systemd).
+- Réglages **`[sync] interval`** (300 s ; 0 = seulement sur événement) et **`[sync] stale_after`** (24 h ; 0 = pas d'alerte), `--interval`.
+- **`reminder check`** : ligne « 🔄 Dernière synchronisation il y a … » pour les projets déjà synchronisés, en alerte (même sans autre rappel) au-delà de `stale_after` ; `--format json` : clé `synchronisation` (`liens`, `derniere`, `heures`, `ancienne`, ou `null`).
+- **`examples/sync/`** : service systemd `--follow`, timer + service oneshot, crontab avec `flock`.
+
+### Compatibilité
+
+- Aucune rupture. `--interval` et `--duration` sans `--follow`, ou `--follow` avec `--dry-run` / `--full`, sont refusés (code 2).
+
 ## [4.6.0] - 2026-12-01
 
 Synchronisation, étape 5b : **récurrences**, **`undo` propagé** et **garde-fou** des opérations qui vident un projet synchronisé.
@@ -1035,6 +1051,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.7.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.7.0
 [4.6.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.6.0
 [4.5.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.5.0
 [4.4.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.4.0
