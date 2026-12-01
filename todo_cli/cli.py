@@ -596,6 +596,9 @@ def _args_import(p):
     mode_import.add_argument('--replace', action='store_true', help="Vide la liste et l'archive avant d'importer (confirmation demandée)")
     p.add_argument('--dry-run', action='store_true', help="Indique ce qui serait importé, sans rien modifier")
     p.add_argument('-y', '--yes', action='store_true', help="Ne pas demander de confirmation (avec --replace)")
+    p.add_argument('--propagate', action='store_true',
+                   help="Avec --replace sur un projet synchronisé : confirme que les suppressions se propageront à la référence "
+                        "(sans cela, -y est refusé et la confirmation demande le nom du projet)")
     p.add_argument('--format', choices=FORMATS, default=None, help="Format du bilan (json : compatible jq)")
 
 
@@ -1625,7 +1628,7 @@ def main():
         succes = exporter(args.fichier, not args.no_archive, args.force)
     elif args.commande == 'import':
         mode = 'mettre_a_jour' if args.update else ('remplacer' if args.replace else 'ajouter')
-        succes = importer(args.fichier, mode, args.dry_run, not args.yes, args.format)
+        succes = importer(args.fichier, mode, args.dry_run, not args.yes, args.format, args.propagate)
     elif args.commande == 'restore':
         restaurer_base(args.backup, confirmer=not args.yes)
     elif args.commande == 'done':

@@ -486,7 +486,7 @@ def pousser(url=None, projet_distant=None, creer_projet=False, simuler=False):
     base = dict(etat["base"] or {}) if etat else {}
     taches, tombes_a_envoyer = _a_envoyer(base)
     total = {"envoyees": len(taches), "tombes": len(tombes_a_envoyer), "ajoutees": 0, "mises_a_jour": 0, "supprimees": 0, "identiques": 0,
-             "conservees": 0, "fusionnees": 0, "archivees": 0, "ecrasees": [], "invalides": []}
+             "conservees": 0, "fusionnees": 0, "archivees": 0, "ecrasees": [], "invalides": [], "projet_a_creer": False}
     resultats = {}
     lots = [taches[i:i + LOT_ENVOI] for i in range(0, len(taches), LOT_ENVOI)] or [[]]
     try:
@@ -503,6 +503,7 @@ def pousser(url=None, projet_distant=None, creer_projet=False, simuler=False):
                 total[cle] += r.get(cle, 0)
             total["ecrasees"] += r.get("ecrasees", [])
             total["invalides"] += r.get("invalides", [])
+            total["projet_a_creer"] = total["projet_a_creer"] or bool(r.get("projet_a_creer"))
             resultats.update(r.get("resultats", {}))
     except client.ErreurClient as e:
         return _erreur("sync_failed", f"envoi à la référence impossible ({_message_reseau(e, envoi=True)})"), None
@@ -539,9 +540,33 @@ def afficher_push(r):
         morceaux.append(f"{r['identiques']} déjà à jour")
     mode = "Simulation" if r["simulation"] else "Envoi"
     print(f" 📤 {mode} vers {r['url']} (projet {r['projet']}, {r['envoyees']} tâche(s) et {r['tombes']} tombe(s) présentées) : " + ", ".join(morceaux) + ".")
+    if r.get("projet_a_creer"):
+        print(f"    Le projet '{r['projet']}' n'existe pas sur la référence : il serait créé (--create-project).")
 
 
 # ------------------------------------------------------------------------------------------------ côté référence
+def bilan_projet_absent(corps):
+    """Bilan d'une SIMULATION d'envoi vers un projet qui n'existe pas encore (`--dry-run --create-project`) : tout serait créé.
+
+    Le projet n'étant pas créé pour une simulation, il n'y a rien à arbitrer : chaque tâche valide serait ajoutée.
+    """
+    bilan = {"simulation": True, "ajoutees": 0, "mises_a_jour": 0, "supprimees": 0, "identiques": 0, "conservees": 0, "fusionnees": 0,
+             "archivees": 0, "ecrasees": [], "invalides": [], "resultats": {}, "projet_a_creer": True}
+    for entree in corps.get("tasks", []):
+        brute = entree.get("task") if isinstance(entree, dict) else None
+        if not isinstance(brute, dict):
+            bilan["invalides"].append({"id": "", "raison": "ce n'est pas un objet"})
+            continue
+        identifiant, rec = _enregistrement(brute)
+        if identifiant is None:
+            bilan["invalides"].append({"id": str(brute.get("id", "")), "raison": rec})
+            continue
+        bilan["ajoutees"] += 1
+        bilan["archivees"] += _en_archive(rec)
+        bilan["resultats"][identifiant] = {"statut": "acceptee"}
+    return bilan
+
+
 def recevoir(simuler=False):
     """`todo sync --receive` (lancé par `POST /sync/push`) : arbitre ce que lui envoie une autre machine, JSON sur l'entrée standard."""
     try:

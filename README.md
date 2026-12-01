@@ -1016,6 +1016,7 @@ le document décrit exactement les routes réelles et que les réponses respecte
 Chaque projet tient un registre ordonné de ce qui a été modifié, `changes.jsonl` (à côté de la base, hors base : ni sauvegardé, ni touché par `restore`, `reset`
 ou `undo`). Une entrée par ligne : un numéro de **séquence** strictement croissant (propre au projet), l'identifiant de la tâche, le type de changement
 (`add`, `edit`, `done`, `undone`, `start`, `unstart`, `postpone`, `remove`, `move`, `step_*`…) et la date. **Jamais le contenu** : ni titres, ni descriptions.
+- Terminer une tâche récurrente ajoute une entrée `add` pour l'occurrence suivante qu'elle crée (la commande ne la désigne pas, mais un lecteur du flux doit la voir).
 - `deleted: true` : la tâche a quitté le projet (suppression, déplacement vers un autre projet, archivage). Un `move` crée aussi une entrée dans le projet de destination.
 - Les commandes globales (`undo`, `restore`, `reset`, `import`, `archive`, `archive restore`, boîte) comparent la base avant/après : une entrée par tâche réellement
   touchée. Au-delà de 1 000 tâches touchées, une seule entrée `resync` (sans `id`) : le lecteur doit tout relire.
@@ -1153,6 +1154,16 @@ Une note modifiée par une machine et gardée telle quelle par l'autre apparaît
   Le nom du projet distant est retenu dans `sync_<empreinte>.json` : **renommer le projet ici ne casse pas le lien** (il continue de
   se synchroniser avec le même projet de la référence). Le renommage et la suppression d'un projet ne sont **pas propagés** ; si la
   référence renomme ou supprime le sien, l'erreur le dit et `--remote-project NOM` désigne le nouveau.
+- **Récurrences** : l'occurrence suivante d'une tâche récurrente a un identifiant **déterministe** (dérivé de celui de la tâche terminée),
+  jamais tiré au hasard. Si deux machines terminent la même tâche avant de se synchroniser, elles créent donc la même occurrence, que la
+  synchronisation arbitre comme une seule tâche (la plus récente gagne) : pas de doublon. Terminer ici une tâche dont l'occurrence est déjà
+  arrivée d'une autre machine ne la double pas non plus. `undo` puis `done` recrée la même occurrence.
+- **`undo` et `restore`** : ils réestampillent les tâches touchées ; l'annulation d'une modification, ou d'une suppression déjà envoyée, est
+  donc envoyée à la prochaine synchronisation comme n'importe quelle modification (et ressuscite la tâche à la référence).
+- **Garde-fou** : sur un projet déjà synchronisé (un état `sync_*.json` existe), `admin reset` et `data import --replace` vident la liste, donc
+  enregistrent une tombe par tâche : ces suppressions se propageraient à la référence. La commande l'annonce (nombre de suppressions, adresse) et
+  demande en plus de **taper le nom du projet**. Sans terminal, `data import --replace -y` est **refusé** (code 1) sauf avec `--propagate`.
+  `--dry-run` ne demande rien. `undo` rétablit toujours l'état d'avant. `admin restore` n'est pas couvert.
 - **Pièces jointes** : elles ne voyagent pas. Seules leurs métadonnées sont copiées (sans le lien vers un fichier local) ; placez
   `[attachments] dir` dans un dossier que vous synchronisez déjà par ailleurs.
 - **Côté référence** : l'envoi passe par `POST /sync/push` (même jeton que le reste de l'API), qui lance `todo sync --receive` ;
@@ -2019,6 +2030,18 @@ echo 'eval "$(register-python-argcomplete todo)"' >> ~/.bashrc        # bash
 register-python-argcomplete --shell fish todo > ~/.config/fish/completions/todo.fish   # fish
 ```
 
+**Git Bash sous Windows.** Les propositions d'`argcomplete` passent par les descripteurs de fichier 8 et 9, que Windows ne transmet pas à
+un programme Python natif : sans réglage, Tab ne propose que des fichiers (et ajoute `.exe`). `argcomplete` sait passer par un fichier
+temporaire à la place ; dans `~/.bash_profile` (après l'activation du venv), mettez :
+
+```bash
+export ARGCOMPLETE_USE_TEMPFILES=1
+eval "$(register-python-argcomplete todo)"
+```
+
+Il faut une commande `todo` (installée par `pip install -e ".[completion]"` ou `pipx`) : `python todo.py` ne se complète pas, l'enregistrement
+ne valant que pour le nom exact `todo`. Non officiellement pris en charge par `argcomplete` sous Windows, mais vérifié avec cette variable.
+
 Appuyer sur Tab ne produit **jamais** d'erreur ni de trace, n'écrit rien dans le journal ni dans les logs, et ne
 crée aucun dossier : en cas de problème, la complétion est simplement vide. `_ARC_DEBUG=1 todo <Tab>` affiche
 alors la raison. Une version récente d'`argcomplete` est nécessaire : les 3.1.x livrées avec certaines
@@ -2241,6 +2264,7 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `verrou.py` | verrou `flock` de la base (partagé en lecture, exclusif en écriture ; un par projet) |
 | `rappel.py` | commande `remind` (rappel des retards) |
 | `prochaine.py` | commande `next` |
+| `garde.py` | garde-fou de `reset` / `import --replace` sur un projet synchronisé (liens de synchronisation, confirmation par le nom du projet) |
 | `deplacement.py` | `task move` : déplacement de tâches entre projets, dépendances et sauvegardes |
 | `projets.py` | groupe `project` : current, list, create, use, rename, delete (corbeille) |
 | `diagnostic.py` | `admin doctor` : diagnostic de la base, du stockage et de la configuration, réparations sûres |

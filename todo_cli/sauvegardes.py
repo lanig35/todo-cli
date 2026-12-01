@@ -8,7 +8,7 @@ import shutil
 import sys
 from datetime import datetime
 from . import config
-from . import couleurs, journal, revision, tombes
+from . import couleurs, garde, journal, revision, tombes
 from .stockage import _charger_taches, _lire_archive, _lire_taches, _normaliser_tache
 
 
@@ -75,6 +75,8 @@ def reinitialiser_base(avec_archive=False):
         reponse = ""
     if reponse != 'y':
         print(" ❌ Opération annulée.")
+        return
+    if not garde.confirmer_propagation(nb_taches + nb_archive):      # projet synchronisé : le nom du projet est demandé en plus
         return
 
     sauvegarder_base()  # Sauvegarde de l'état AVANT purge (bases fermées) : liste et archive

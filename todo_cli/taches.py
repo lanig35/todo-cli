@@ -110,12 +110,30 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
         sauvegarder_base()
     return id_tache
 
-def _creer_occurrence_suivante(db, t):
-    """Crée l'occurrence suivante d'une tâche récurrente qui vient d'être terminée.
+def id_occurrence_suivante(identifiant):
+    """Identifiant de l'occurrence qui suit la tâche `identifiant` : toujours le même (UUID v5), jamais tiré au hasard.
+
+    Deux machines qui terminent la même tâche récurrente avant de se synchroniser créent ainsi la MÊME occurrence suivante, que la
+    synchronisation arbitre comme une seule tâche, au lieu d'en créer deux.
+    """
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"todo-cli:suivante:{identifiant}"))
+
+
+def _existe_dans_archive(cle):
+    try:
+        with dbm.open(config.ARCHIVE_NAME, 'r') as archive:
+            return cle in archive
+    except (*dbm.error, OSError):
+        return False
+
+
+def _creer_occurrence_suivante(db, t, identifiant):
+    """Crée l'occurrence suivante d'une tâche récurrente (`identifiant`) qui vient d'être terminée.
 
     Copie titre, description, priorité, tags et récurrence ; la nouvelle échéance est
-    calculée par _prochaine_echeance. Renseigne t['suivante'] et retourne
-    (id, échéance), ou None si la date sort de la plage supportée.
+    calculée par _prochaine_echeance. L'identifiant est déterministe (`id_occurrence_suivante`) : si cette occurrence existe déjà
+    (reçue d'une autre machine qui a terminé la tâche avant nous, ou archivée), on la relie sans en créer une deuxième.
+    Renseigne t['suivante'] et retourne (id, échéance), ou None si la date sort de la plage supportée.
     """
     try:
         prochaine = _prochaine_echeance(t, datetime.now().date())
@@ -134,7 +152,14 @@ def _creer_occurrence_suivante(db, t):
     }
     if t['etapes']:
         nouvelle["etapes"] = etapes.copie_decochee(t['etapes'])        # la checklist recommence à chaque occurrence
-    id_nouvelle = str(uuid.uuid4())
+    id_nouvelle = id_occurrence_suivante(identifiant)
+    cle = id_nouvelle.encode('utf-8')
+    if cle in db or _existe_dans_archive(cle):
+        t['suivante'] = id_nouvelle
+        try:
+            return id_nouvelle, _normaliser_tache(db[cle])['date_echeance'] if cle in db else None
+        except ValueError:
+            return id_nouvelle, None
     revision.ecrire(db, id_nouvelle, nouvelle)
     t['suivante'] = id_nouvelle
     return id_nouvelle, nouvelle['date_echeance']
@@ -176,7 +201,7 @@ def marquer_terminee(ids, note=None, forcer=False):
             attendues = dependances.en_attente(db, t)
             t['statut'] = STATUT_TERMINE
             t['date_terminee'] = datetime.now().strftime("%Y-%m-%d %H:%M")
-            occurrence = _creer_occurrence_suivante(db, t) if t['recurrence'] else None
+            occurrence = _creer_occurrence_suivante(db, t, key.decode('utf-8')) if t['recurrence'] else None
             if note:
                 carnet.ajouter_a(t, note, "done")  # la note reste sur l'occurrence terminée, pas sur la suivante
             revision.ecrire(db, key, t)
@@ -189,7 +214,7 @@ def marquer_terminee(ids, note=None, forcer=False):
             if note:
                 carnet.confirmer_ajout()
             if occurrence:
-                print(f"    {couleurs.CLR_CYAN}↻ Prochaine occurrence : {occurrence[1]}{couleurs.CLR_RESET} {couleurs.CLR_DIM}(id: {occurrence[0][:8]}){couleurs.CLR_RESET}")
+                print(f"    {couleurs.CLR_CYAN}↻ Prochaine occurrence : {occurrence[1] or 'déjà créée'}{couleurs.CLR_RESET} {couleurs.CLR_DIM}(id: {occurrence[0][:8]}){couleurs.CLR_RESET}")
             elif t['recurrence']:
                 print(f"    {couleurs.CLR_DEL}⚠️ Prochaine occurrence non créée : date hors limites.{couleurs.CLR_RESET}")
             nb_ok += 1
