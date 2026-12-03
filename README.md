@@ -1141,8 +1141,16 @@ Une note modifiée par une machine et gardée telle quelle par l'autre apparaît
   de la référence vue la dernière fois, et la séquence de son journal. Il permet de n'envoyer que ce qui a changé, de ne demander
   que les changements depuis ce point, et de reconnaître une divergence. S'il manque ou est abîmé, ou si le journal de la référence
   ne couvre plus le point de reprise (410), tout est relu ; rien n'est perdu.
-- **Une machine qui revient après longtemps** : les tombes sont gardées `[sync] tombstone_retention` mois (3 par défaut). Une machine
-  absente plus longtemps risque de voir revenir une tâche supprimée entre-temps : gardez cette durée supérieure à vos absences.
+- **Une machine qui revient après longtemps** : si le journal de la référence ne couvre plus le point de reprise, tout est relu et les
+  suppressions voyagent par les tombes, gardées `[sync] tombstone_retention` mois (3 par défaut). Au-delà, la suppression n'est plus transmise :
+  la tâche reste chez la machine absente, sans être renvoyée tant qu'on ne la modifie pas, puis revient à la référence. Gardez cette durée
+  supérieure à vos absences (0 = jamais purgées) et faites un `--pull --dry-run` en rebranchant une machine très ancienne.
+- **Horloges** : l'ordre des versions repose sur une horloge hybride qui ne recule jamais pour une même tâche, donc une machine en **retard** ne fait
+  rien reculer. Une machine en **avance** gagne en revanche les conflits tant que l'écart dure ; pour un `--pull --push` enchaîné, le pull annonce
+  « gardée(s) » mais le push ne nomme pas la version perdue à la référence (un `--push` seul la nomme). Gardez NTP actif.
+- **Pannes en cours d'échange** : une coupure à n'importe quel appel laisse chaque base saine (un pull n'avance son point de reprise qu'une fois
+  les tâches appliquées ; un envoi se fait par lots indépendants) ; l'échange suivant converge. Les tests rejouent la panne à chaque appel d'un échange complet.
+- **Mise en place et dépannage** : voir le [guide de déploiement](docs/deploiement.md#10-synchroniser-plusieurs-machines).
 - **Réseau avant verrou** : on lit ou on envoie sans verrou local ; il n'est pris que le temps d'appliquer. Un pull est sauvegardé
   comme toute écriture : `todo undo` l'annule (les tâches retirées par l'annulation comptent alors comme supprimées ici).
   Un envoi ne modifie jamais la base locale ; il se fait par lots de 200 tâches.
