@@ -236,6 +236,12 @@ REGLAGES = (
     Reglage("sync", "tombstone_retention", "int", 3,
             "Mois pendant lesquels la trace d'une tâche supprimée (sa tombe) est gardée pour la synchronisation ; passé ce délai, "
             "une machine restée hors ligne plus longtemps pourrait ressusciter la tâche. 0 = ne jamais purger.", minimum=0),
+    Reglage("sync", "interval", "int", 300,
+            "`todo sync --follow` : secondes entre deux synchronisations de contrôle, faites même sans événement (elles rattrapent un événement "
+            "manqué après une coupure). 0 = seulement sur événement (flux de la référence ou modification locale).", minimum=0),
+    Reglage("sync", "stale_after", "int", 24,
+            "Heures après lesquelles `reminder` signale que la dernière synchronisation est ancienne (projets déjà synchronisés) ; 0 = pas d'alerte.",
+            minimum=0),
     Reglage("log", "level", "choix", "info",
             "Niveau du journal : off, error, warning, info (actions et erreurs) ou debug (ajoute les lectures).",
             choix=("off", "error", "warning", "info", "debug")),

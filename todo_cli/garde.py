@@ -1,4 +1,4 @@
-"""Garde-fou des opérations qui vident un projet synchronisé (`reset`, `import --replace`).
+"""Garde-fou des opérations qui vident un projet synchronisé (`reset`, `import --replace`) et liens de synchronisation du projet (`etats`).
 
 Sur une machine synchronisée, vider le projet enregistre une tombe par tâche (voir `tombes.py`) : à la prochaine synchronisation ces
 suppressions se propagent à la référence, ou y sont déjà. Avant de les faire, on le dit et on demande une confirmation plus forte
@@ -26,6 +26,21 @@ def liens():
         if isinstance(brut, dict) and isinstance(brut.get("url"), str) and isinstance(brut.get("projet"), str):
             trouves.add((brut["url"], brut["projet"]))
     return sorted(trouves)
+
+
+def etats():
+    """Les synchronisations de ce projet : `[{"url", "projet", "derniere"}]` (`derniere` : AAAA-MM-JJTHH:MM:SS, heure locale ; None si inconnue)."""
+    trouves = []
+    for fichier in sorted(glob.glob(os.path.join(config.DB_DIR, "sync_*.json"))):
+        try:
+            with open(fichier, encoding="utf-8") as f:
+                brut = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(brut, dict) and isinstance(brut.get("url"), str) and isinstance(brut.get("projet"), str):
+            derniere = brut.get("derniere") if isinstance(brut.get("derniere"), str) else None
+            trouves.append({"url": brut["url"], "projet": brut["projet"], "derniere": derniere})
+    return trouves
 
 
 def confirmer_propagation(nombre, interactif=True, propager=False):

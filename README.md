@@ -1115,6 +1115,7 @@ todo sync --pull --full                            # relit toutes les tâches au
 todo sync --push --create-project -p perso         # crée le projet « perso » sur la référence s'il n'y existe pas
 todo sync --pull --remote-project travail          # lit le projet « travail » de la référence dans le projet courant
 todo sync --pull --format json                     # bilan : ajoutees, mises_a_jour, supprimees, conservees, fusionnees, ecrasees…
+todo sync --follow https://todo.example.org        # reste actif : synchronise dès que quelque chose change (Ctrl-C pour arrêter)
 ```
 
 L'adresse doit commencer par `http://` ou `https://` (HTTPS hors réseau privé : le jeton circule dans chaque requête). Chaque tâche
@@ -1166,6 +1167,19 @@ Une note modifiée par une machine et gardée telle quelle par l'autre apparaît
   `--dry-run` ne demande rien. `undo` rétablit toujours l'état d'avant. `admin restore` n'est pas couvert.
 - **Pièces jointes** : elles ne voyagent pas. Seules leurs métadonnées sont copiées (sans le lien vers un fichier local) ; placez
   `[attachments] dir` dans un dossier que vous synchronisez déjà par ailleurs.
+- **Suivi continu** : `todo sync --follow [URL]` reste actif jusqu'à Ctrl-C, SIGTERM ou `--duration`. Une première synchronisation a lieu tout de suite
+  (`--pull` et/ou `--push` choisissent le sens, les deux par défaut ; `--create-project` vaut pour ce premier envoi). Ensuite, il synchronise quand
+  la **référence** change (flux SSE `GET /changes?feed=eventsource`, reprise automatique après une coupure), quand le **journal local** change (regardé
+  chaque seconde), et toutes les `--interval` secondes (`[sync] interval`, 300 par défaut, 0 = jamais) par une synchronisation de contrôle qui rattrape un
+  événement manqué. Les changements rapprochés sont groupés en une seule synchronisation. Une ligne est écrite à chaque synchronisation qui a changé
+  quelque chose (`--format json` : un objet par synchronisation). Un échec au **premier** essai (adresse, jeton, projet) arrête tout (code 1) ; une panne
+  survenue ensuite se rattrape seule (essais espacés de 5 s, doublés jusqu'à 5 min, puis « Synchronisation rétablie »). Si le flux est refusé
+  (trop de flux ouverts, 503), le suivi continue avec les seules vérifications périodiques. SIGTERM finit la synchronisation en cours avant de s'arrêter
+  (arrêt propre sous systemd). Ne se combine pas avec `--dry-run` ni `--full`.
+- **Automatiser** : des exemples prêts à copier (service systemd `--follow`, timer systemd, cron avec `flock`) sont dans [`examples/sync/`](examples/sync/).
+- **Dernière synchronisation** : `todo reminder check` ajoute « 🔄 Dernière synchronisation il y a 2 h » au rappel des projets déjà synchronisés, et la
+  signale en alerte (même seule) au-delà de `[sync] stale_after` heures (24 ; 0 = jamais), pour repérer une automatisation en panne.
+  `reminder check --format json` donne `synchronisation` (`liens`, `derniere`, `heures`, `ancienne`), ou `null` pour un projet jamais synchronisé.
 - **Côté référence** : l'envoi passe par `POST /sync/push` (même jeton que le reste de l'API), qui lance `todo sync --receive` ;
   les écritures sont sérialisées avec celles de l'API. Les hooks et le webhook de la référence se déclenchent comme pour toute modification.
 - Une tâche invalide est signalée (stderr) et sautée (code de sortie 1) ; les autres sont appliquées.
@@ -1381,6 +1395,7 @@ Le document contient `date`, `actif`, `desactive_par` (la liste des interrupteur
 rappels), `bientot_jours`, `compteurs` et trois listes `retards`, `aujourdhui`, `a_venir`. Chaque
 tâche a les champs de `list --format json` plus `jours_restants` (négatif = en retard). Si les rappels
 sont désactivés, les listes sont vides et `desactive_par` en donne la raison.
+Le champ `synchronisation` décrit la dernière synchronisation (`liens`, `derniere`, `heures`, `ancienne`) ou vaut `null` pour un projet jamais synchronisé.
 
 Avec `--enable`, `--disable` ou `--status`, `--format json` décrit l'état des rappels :
 `{"actif": …, "desactive_par": […], "dernier_rappel": …}`. Il ne se combine pas avec `--once-a-day`
@@ -1866,6 +1881,8 @@ batch_confirm = 5       # actions en lot par filtre : confirmation à partir de 
 [sync]
 machine =               # nom de cette machine pour la synchronisation (a-z, 0-9, - et _, 32 caractères) ; vide = identifiant aléatoire
 tombstone_retention = 3 # mois de conservation des tombes (traces des tâches supprimées) ; 0 = jamais purgées
+interval = 300         # `sync --follow` : secondes entre deux synchronisations de contrôle ; 0 = seulement sur événement
+stale_after = 24       # heures avant que `reminder` signale une synchronisation ancienne ; 0 = pas d'alerte
 
 [attachments]
 max_size = 10           # taille maximale d'une pièce jointe, en Mo (0 = pas de limite)
@@ -1991,6 +2008,8 @@ soon = 0
 | `tui` | `chunk` | `200` (0 = tout) | `TODO_TUI_CHUNK` | — |
 | `sync` | `machine` | *(vide : identifiant aléatoire du fichier `machine_id`)* | `TODO_SYNC_MACHINE` | — |
 | `sync` | `tombstone_retention` | `3` (mois ; 0 = jamais purgées) | `TODO_SYNC_TOMBSTONE_RETENTION` | — |
+| `sync` | `interval` | `300` (secondes ; 0 = seulement sur événement) | `TODO_SYNC_INTERVAL` | `--interval` |
+| `sync` | `stale_after` | `24` (heures ; 0 = pas d'alerte) | `TODO_SYNC_STALE_AFTER` | — |
 | `log` | `level` | `info` | `TODO_LOG_LEVEL` | `--log-level` |
 | `log` | `target` | `auto` | `TODO_LOG_TARGET` | — |
 | `log` | `file` | `~/.local/state/todo/todo.log` | `TODO_LOG_FILE` | — |
