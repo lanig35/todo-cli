@@ -3,6 +3,23 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.8.0] - 2026-12-03
+
+Synchronisation, étape 7 : **scénarios à deux instances** et **guide de déploiement**. Aucun changement de comportement.
+
+### Ajouté
+
+- `tests/test_sync_scenarios.py` (19 tests, référence réelle + machine locale en sous-processus) : partition réseau avec modifications, notes et suppressions des deux côtés ;
+  longue absence (journal purgé, tombe encore valide, tombe expirée) ; panne simulée à chacun des sept premiers appels d'un échange complet, suivie d'une reprise qui converge ;
+  dérive d'horloge (machine en avance, en retard, écriture après recul) ; séquence mixte (modifications, notes, suppression, archive, récurrence terminée des deux côtés).
+- `docs/deploiement.md`, section 10 « Synchroniser plusieurs machines » : prérequis, première synchronisation, marche courante, absences et reprise, dépannage (pare-feu Windows, proxy, jeton, projet), limites.
+- README : paragraphes « Horloges » et « Pannes en cours d'échange », « Une machine qui revient après longtemps » réécrit d'après le comportement constaté.
+
+### Comportements constatés et documentés (inchangés)
+
+- Après expiration d'une tombe (`[sync] tombstone_retention`), la suppression n'est plus transmise : la tâche reste chez la machine absente, sans être renvoyée tant qu'elle n'y est pas modifiée, puis revient à la référence.
+- Avec une horloge en avance, la machine fautive gagne les conflits ; un `--pull --push` enchaîné annonce « gardée(s) » au pull mais ne nomme pas la version perdue à la référence (un `--push` seul la nomme).
+
 ## [4.7.0] - 2026-12-01
 
 Synchronisation, étape 6 : **automatisation**. `todo sync --follow` garde une machine synchronisée sans intervention ; `reminder` signale une synchronisation ancienne.
@@ -1051,6 +1068,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.8.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.8.0
 [4.7.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.7.0
 [4.6.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.6.0
 [4.5.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.5.0

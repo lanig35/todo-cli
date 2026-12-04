@@ -265,7 +265,92 @@ npx @openapitools/openapi-generator-cli generate -i openapi.json -g typescript-f
 Postman, Insomnia, Bruno et Redoc l'importent directement. Les tests du projet vérifient que le document décrit exactement les
 routes réelles et que les réponses respectent ses schémas.
 
-## 10. Limites à connaître
+## 10. Synchroniser plusieurs machines
+
+`todo sync` fait de l'instance décrite ci-dessus la **machine de référence** : les autres machines (portable, poste de bureau, Raspberry…)
+se synchronisent avec elle, en étoile. Les règles de fusion sont dans le README (« Synchronisation entre machines ») ; cette section
+décrit la mise en place et l'exploitation.
+
+### Prérequis
+
+- **Versions** : toutes les machines en 4.5 ou plus (archive), 4.6 ou plus de préférence côté référence (correction de `--dry-run --create-project`).
+  Le client refuse une référence trop ancienne avec un message clair.
+- **Un nom par machine** : `[sync] machine = "portable"` (minuscules, chiffres, `-` et `_`). Sans réglage, un identifiant aléatoire est gardé dans
+  `machine_id` ; il suffit, mais des noms lisibles rendent les rapports d'écrasement compréhensibles.
+- **Horloges à l'heure** (NTP activé partout). L'horloge hybride tolère un décalage, mais une machine en **avance** gagne les conflits qu'elle
+  ne devrait pas gagner (voir « Limites »).
+- **Jeton** : celui de la référence (`TODO_SERVER_TOKEN`), donné aux clients dans `TODO_CLIENT_TOKEN` ou `[client] token` (fichier de
+  configuration lisible par vous seul, jamais en argument). **HTTPS** dès que le trafic sort du réseau privé (section 5).
+- **Réseau** : la référence doit écouter sur une interface joignable (`--host 0.0.0.0` sans proxy, sur un réseau de confiance) et son port
+  doit passer le pare-feu (voir « Dépannage »).
+
+### Première synchronisation
+
+Faites une copie de la base de chaque côté avant de commencer (section 7 ; les écritures d'un pull restent aussi annulables par `todo undo`), puis, depuis le client :
+
+```bash
+export TODO_CLIENT_TOKEN=…
+URL=https://todo.example.org
+todo sync --pull --dry-run "$URL"                         # ce qui arriverait ici, sans rien modifier
+todo sync --pull "$URL"                                   # la référence fait foi pour ce qu'elle a déjà
+todo sync --push --create-project --dry-run "$URL"        # ce qui partirait vers la référence
+todo sync --push --create-project "$URL"                  # crée le projet à la référence s'il y manque, puis envoie
+```
+
+Si les deux machines ont déjà des tâches, c'est normal : chaque tâche est comparée par identifiant, et deux tâches créées séparément restent deux tâches.
+
+### Marche courante
+
+| Besoin | Solution | Fichiers |
+|---|---|---|
+| modifications visibles en quelques secondes | `todo sync --follow` en service | `examples/sync/todo-sync.service` |
+| pas de processus permanent, référence parfois injoignable | timer systemd toutes les 15 min | `todo-sync.timer` + `todo-sync-oneshot.service` |
+| pas de systemd | cron avec `flock` | `examples/sync/crontab.txt` |
+
+Surveillez avec `todo reminder check` (ligne « Dernière synchronisation », alerte au-delà de `[sync] stale_after` heures) et, pour un service,
+`journalctl --user -u todo-sync -f`. Une coupure de la référence ne demande aucune intervention : le suivi reprend seul (essais espacés de 5 s
+jusqu'à 5 min).
+
+### Absences et reprise
+
+- **Absence courte** : rien à faire, le prochain échange reprend au point de reprise.
+- **Absence plus longue que le journal** (`[changes] max_entries` / `retention`, 410) : le client relit tout automatiquement. Les suppressions
+  ne se perdent pas : elles voyagent par les **tombes**, conservées `[sync] tombstone_retention` mois (3 par défaut).
+- **Absence plus longue que les tombes** : la suppression n'est plus transmise. La tâche reste chez la machine absente et revient à la référence
+  dès qu'on la modifie là-bas. Avant de rebrancher une machine absente depuis plus longtemps que `tombstone_retention`, faites
+  `todo sync --pull --dry-run` et relisez ce qu'elle a encore ; augmentez la durée (ou `0` = jamais purgées) si vos absences sont longues.
+- **Base locale abîmée ou restaurée** : `todo sync --pull --full` relit tout ; `sync_<empreinte>.json` peut être supprimé sans perte (tout est relu).
+- Après une restauration de la **référence** depuis une sauvegarde (`admin restore`, non couvert par le garde-fou), faites `todo sync --pull --full`
+  sur chaque client avant tout envoi.
+
+### Dépannage
+
+| Symptôme | Cause probable | Vérification |
+|---|---|---|
+| délai dépassé, rien dans les journaux du serveur | pare-feu de la référence | `curl -v --max-time 5 URL/api/v1/health` depuis le client |
+| `connection refused` | le serveur n'écoute que `127.0.0.1` | `ss -ltn` / `netstat -an` : il faut `0.0.0.0:PORT` |
+| `curl` répond mais `todo` expire | variable de proxy (`HTTP_PROXY`, `HTTPS_PROXY` en majuscules : lues par `todo`, pas par `curl`) | `env \| grep -i proxy`, puis `NO_PROXY=adresse-de-la-référence` |
+| 401 | jeton absent ou différent | `TODO_CLIENT_TOKEN`, ou `[client] token` |
+| `le projet 'x' n'existe pas` | projet absent de la référence (ou renommé là-bas) | `--create-project`, ou `--remote-project NOM` |
+| « référence trop ancienne » | référence avant 4.5 | mise à jour de la référence (section 8) |
+| 503 sur le flux | trop de flux ouverts (budget de threads, section 3) | le suivi continue avec les vérifications périodiques |
+
+**Windows** : ouvrir le port dans le pare-feu avec une règle entrante pour le profil réseau réellement utilisé
+(`Get-NetConnectionProfile` : un réseau « Public » bloque tout par défaut), par exemple
+`New-NetFirewallRule -DisplayName "todo serve" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Private`. Une règle de blocage
+sur `python.exe` (popup du pare-feu refusée) l'emporte sur toute règle d'autorisation.
+
+### Limites
+
+- Topologie en étoile uniquement ; un seul arbitre (la référence).
+- La version la plus récente gagne **par tâche entière** ; seules les notes sont fusionnées. Chaque écrasement est signalé, avec une nuance :
+  un `--pull --push` enchaîné qui garde la version locale annonce « gardée(s) » côté pull, mais ne nomme pas la version perdue à la référence
+  (un `--push` seul la nomme).
+- **Horloge en avance** : une machine dont l'horloge avance gagne les conflits tant que l'écart dure, même contre une modification réellement
+  plus récente. Une horloge en retard ne fait jamais reculer une tâche (l'horloge hybride ne recule pas pour une même tâche).
+- Renommage et suppression de projet, pièces jointes (fichiers) et `admin restore` ne sont pas propagés ni couverts ; voir le README.
+
+## 11. Limites à connaître
 
 - Flux de changements : un thread par flux ouvert (voir *budget de threads* ci-dessus) ; le journal (`changes.jsonl`, un par projet) est borné par `[changes] max_entries` et `retention` : un client absent plus longtemps
   reçoit 410 et doit relire toutes les tâches.
