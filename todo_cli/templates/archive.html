@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf, priorite %}
+{% block titre %}Archive{% endblock %}
+{% block contenu %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Archive <small class="text-body-secondary fs-6">{{ nav().courant }} · {{ pagination.total }} tâche{{ 's' if pagination.total > 1 }}{% if pagination.pages > 1 %} · {{ pagination.premiere }}–{{ pagination.derniere }}{% endif %}</small></h1>
+</div>
+
+<form method="get" action="{{ url_for('page_archive') }}" class="row g-2 mb-3">
+  <div class="col-md-4"><input class="form-control" type="search" name="q" value="{{ filtres.q }}" placeholder="Rechercher (titre, description, tags, notes)…" aria-label="Rechercher dans l'archive"></div>
+  <div class="col-6 col-md-2"><input class="form-control" name="tag" value="{{ filtres.tag }}" placeholder="Tag" aria-label="Tag"></div>
+  <div class="col-6 col-md-2"><input class="form-control" name="older" value="{{ filtres.older }}" placeholder="Plus de 30d, 6m…" aria-label="Terminées depuis au moins" pattern="[0-9]{1,4}[dwmy]" title="Durée : 30d, 2w, 6m, 1y"></div>
+  <div class="col-6 col-md-2">
+    <select class="form-select" name="sort" aria-label="Tri">
+      <option value="">Tri : terminées récemment</option>
+      <option value="archived"{% if filtres.sort == 'archived' %} selected{% endif %}>Archivées récemment</option>
+      <option value="alpha"{% if filtres.sort == 'alpha' %} selected{% endif %}>Alphabétique</option>
+      <option value="priority"{% if filtres.sort == 'priority' %} selected{% endif %}>Priorité</option>
+    </select></div>
+  <div class="col-12"><button class="btn btn-outline-secondary btn-sm">Filtrer</button>
+    <a class="btn btn-link btn-sm" href="{{ url_for('page_archive') }}">Réinitialiser</a></div>
+</form>
+
+<div class="card shadow-sm"><div class="card-body p-2 p-md-3">
+{% if not taches %}
+<p class="text-body-secondary my-4">Aucune tâche archivée{% if filtres.q or filtres.tag or filtres.older %} pour ces critères{% endif %}.</p>
+{% else %}
+<div class="table-responsive">
+<table class="table table-hover align-middle">
+  <thead><tr><th>Tâche</th><th>Priorité</th><th>Terminée</th><th>Archivée</th><th>Tags</th><th class="text-end">Actions</th></tr></thead>
+  <tbody>
+  {% for t in taches %}
+  <tr>
+    <td><a href="{{ url_for('detail_archive', id_=t.id) }}" class="text-decoration-none">{{ t.titre }}</a>
+      {% if t.notes %}<span class="badge text-bg-light border ms-1" title="{{ t.notes|length }} note{{ 's' if t.notes|length > 1 }}">📝 {{ t.notes|length }}</span>{% endif %}</td>
+    <td>{{ priorite(t.priorite) }}</td>
+    <td>{{ (t.date_terminee or '—')[:10] }}</td>
+    <td>{{ (t.date_archivage or '—')[:10] }}</td>
+    <td>{% for tag in t.tags %}<a class="badge text-bg-light border text-decoration-none" href="{{ url_for('page_archive', tag=tag) }}">{{ tag }}</a> {% endfor %}</td>
+    <td class="text-end text-nowrap">
+      <form method="post" action="{{ url_for('form_restaurer', id_=t.id) }}" class="d-inline">
+        {{ csrf() }}
+        <button class="btn btn-sm btn-outline-secondary" title="Remettre dans la liste" aria-label="Restaurer {{ t.titre }}">↩ Restaurer</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+</div></div>
+{% if pagination.pages > 1 %}
+<nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Pagination">
+  {% if pagination.page > 1 %}<a class="btn btn-outline-secondary btn-sm" rel="prev" href="{{ url_for('page_archive', page=pagination.page - 1, **pagination.params) }}">← Précédent</a>
+  {% else %}<span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">← Précédent</span>{% endif %}
+  <span class="text-body-secondary small">Page {{ pagination.page }} sur {{ pagination.pages }} · tâches {{ pagination.premiere }}–{{ pagination.derniere }} sur {{ pagination.total }}</span>
+  {% if pagination.page < pagination.pages %}<a class="btn btn-outline-secondary btn-sm" rel="next" href="{{ url_for('page_archive', page=pagination.page + 1, **pagination.params) }}">Suivant →</a>
+  {% else %}<span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Suivant →</span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

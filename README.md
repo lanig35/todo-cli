@@ -970,6 +970,12 @@ description ; case « texte tel quel » pour désactiver la saisie rapide) et la
 « ✓ Trié » (retire le tag, voir *Capture rapide*). L'affichage suit le thème clair ou sombre du
 système et s'adapte au téléphone.
 
+**Archive.** Le menu **Archive** ouvre les tâches archivées du projet affiché : recherche (titre, description, tags, notes), tag, ancienneté
+(« terminées depuis au moins 30d, 2w, 6m, 1y »), tri (terminées ou archivées récemment, alphabétique, priorité), pagination comme la liste
+(`[web] page_size`). Une ligne s'ouvre en **fiche en lecture** (dates, étapes, notes, pièces jointes) ; **↩ Restaurer** la remet dans la liste, et
+**Supprimer définitivement** (avec confirmation) la retire de l'archive : comme `todo archive purge`, la suppression laisse une tombe, donc elle
+se propage aux machines synchronisées, et `todo undo` la rétablit tant qu'aucune autre modification n'a eu lieu.
+
 **Étapes (checklist).** La fiche d'une tâche a une section **Étapes** : barre de progression (`<progress>`, sans JavaScript ni style en ligne),
 une case ☐ / ☑ par étape (un clic coche ou décoche), le texte modifiable en place (✎), les boutons ↑ ↓ pour l'ordre, ✕ pour supprimer, et une zone
 « Ajouter des étapes » (une par ligne, une puce `- ` en tête est retirée ; 20 étapes au plus). Le formulaire d'ajout d'une tâche a aussi un champ
