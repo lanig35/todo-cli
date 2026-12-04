@@ -26,6 +26,7 @@
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_boite') }}">Boîte{% if n.a_trier %} <span class="badge text-bg-secondary">{{ n.a_trier }}</span>{% endif %}</a></li>
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_agenda') }}">Agenda</a></li>
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_stats') }}">Statistiques</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_archive') }}">Archive</a></li>
         {% if n.vues %}
         <li class="nav-item dropdown">
           <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Vues</a>

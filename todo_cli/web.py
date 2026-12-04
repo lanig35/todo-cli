@@ -25,12 +25,15 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
              "delete": "Tâche supprimée.", "edit": "Tâche modifiée.", "add": "Tâche ajoutée.", "note": "Note ajoutée.",
              "clear": "Tâche marquée comme triée.", "step_add": "Étape(s) ajoutée(s).", "step_done": "Étape cochée.",
              "step_undone": "Étape décochée.", "step_edit": "Étape modifiée.", "step_move": "Étape déplacée.",
-             "step_remove": "Étape supprimée."}
+             "step_remove": "Étape supprimée.", "restore": "Tâche remise dans la liste.",
+             "purge": "Tâche supprimée définitivement de l'archive."}
 _GESTES_ETAPE = {"done": "step_done", "undone": "step_undone", "edit": "step_edit", "move": "step_move", "remove": "step_remove"}
 _CSP = ("default-src 'none'; style-src 'self' https://cdn.jsdelivr.net; script-src 'self' https://cdn.jsdelivr.net; "
         "img-src 'self' data:; font-src https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; "
         "frame-ancestors 'none'; base-uri 'none'")
 _RE_VUE = re.compile(r"^[\w.-]{1,64}$")
+_RE_ANCIENNETE = re.compile(r"^\d{1,4}[dwmy]$")
+_TRIS_ARCHIVE = ("done", "archived", "alpha", "priority")
 
 
 def _lignes(texte):
@@ -113,6 +116,15 @@ def enregistrer(app, moteur, token):
         cache.clear()
         return resultat
 
+    def ecrire_texte(mots, options, ids):
+        """Écriture par une commande sans sortie JSON (archive) : le code de sortie décide ; le message d'erreur est la dernière ligne utile."""
+        with moteur.ecriture:
+            code, sortie, erreur = moteur.lancer(mots, projet_actif(), list(options), fin=list(ids))
+        cache.clear()
+        if code != 0:
+            lignes = [ligne.strip() for ligne in (erreur or sortie).splitlines() if ligne.strip()]
+            raise ErreurApi(422, "failed", lignes[-1] if lignes else "L'opération a échoué.")
+
     def retour(defaut):
         return redirect(adresse_sure(request.form.get("next"), defaut))
 
@@ -128,6 +140,25 @@ def enregistrer(app, moteur, token):
         else:
             flash(_MESSAGES[action], "success")
         return retour(defaut)
+
+    def tranche(mots, options, page):
+        """Une page de résultats (`[web] page_size`) avec son total ; une page au-delà de la fin devient la dernière."""
+        from . import reglages
+        taille = reglages.obtenir("web", "page_size")
+        page = int(page) if page.isdigit() and int(page) >= 1 else 1
+        if taille:
+            for _ in range(2):                         # 2e passage : page demandée au-delà de la fin -> dernière page
+                debut = (page - 1) * taille + 1
+                r = moteur.json(mots, projet_actif(), [*options, f"--limit={taille}", f"--start={debut}", "--with-total"])
+                if r["tasks"] or r["total"] == 0:
+                    break
+                page = (r["total"] - 1) // taille + 1
+        else:
+            r = moteur.json(mots, projet_actif(), [*options, "--with-total"])
+        total = r["total"]
+        pages = (total - 1) // taille + 1 if taille and total else 1
+        return r["tasks"], {"page": page, "pages": pages, "total": total, "premiere": (page - 1) * taille + 1 if taille else 1,
+                            "derniere": (page - 1) * taille + len(r["tasks"]) if taille else total, "params": {}}
 
     # ------------------------------------------------------------------ garde, en-têtes
     @app.before_request
@@ -208,26 +239,10 @@ def enregistrer(app, moteur, token):
             options.append(f"--sort={tri}")
         if priorite in _PRIORITES:
             options.append(f"--prio={priorite}")
-        from . import reglages
-        taille = reglages.obtenir("web", "page_size")
-        page = request.args.get("page", "1")
-        page = int(page) if page.isdigit() and int(page) >= 1 else 1
-        if taille:
-            for _ in range(2):                         # 2e passage : page demandée au-delà de la fin -> dernière page
-                debut = (page - 1) * taille + 1
-                r = moteur.json(["list"], projet_actif(), [*options, f"--limit={taille}", f"--start={debut}", "--with-total"])
-                if r["tasks"] or r["total"] == 0:
-                    break
-                page = (r["total"] - 1) // taille + 1
-        else:
-            r = moteur.json(["list"], projet_actif(), [*options, "--with-total"])
-        total = r["total"]
-        pages = (total - 1) // taille + 1 if taille and total else 1
+        taches, pagination = tranche(["list"], options, request.args.get("page", "1"))
         filtres = {"status": statut, "sort": tri, "prio": priorite, "q": request.args.get("q", ""), "tag": request.args.get("tag", "")}
-        pagination = {"page": page, "pages": pages, "total": total, "premiere": (page - 1) * taille + 1 if taille else 1,
-                      "derniere": (page - 1) * taille + len(r["tasks"]) if taille else total,
-                      "params": {k: v for k, v in filtres.items() if v}}
-        return render_template("index.html", taches=r["tasks"], filtres=filtres, pagination=pagination)
+        pagination["params"] = {k: v for k, v in filtres.items() if v}
+        return render_template("index.html", taches=taches, filtres=filtres, pagination=pagination)
 
     @app.get("/tasks/<id_>")
     def detail(id_):
@@ -258,6 +273,48 @@ def enregistrer(app, moteur, token):
         resultat = moteur.json(["view", "run"], projet_actif(), fin=[nom, "--format=json"])
         liste = resultat if isinstance(resultat, list) and all(isinstance(x, dict) and "titre" in x for x in resultat) else None
         return render_template("vue.html", nom=nom, taches=liste, brut=None if liste is not None else resultat)
+
+    # ------------------------------------------------------------------ archive
+    def tache_archivee(id_):
+        r = moteur.json(["archive", "list"], projet_actif(), [f"--id={identifiant(id_)}"])
+        taches = r["tasks"] if isinstance(r, dict) else r
+        if not taches:
+            raise ErreurApi(404, "unknown_id", "Tâche archivée introuvable.")
+        return taches[0]
+
+    @app.get("/archive")
+    def page_archive():
+        tri = request.args.get("sort", "")
+        ancien = request.args.get("older", "").strip()
+        options = []
+        if request.args.get("q", "").strip():
+            options.append(f"--search={request.args['q'].strip()}")
+        if request.args.get("tag", "").strip():
+            options.append(f"--tag={request.args['tag'].strip()}")
+        if tri in _TRIS_ARCHIVE:
+            options.append(f"--sort={tri}")
+        if _RE_ANCIENNETE.match(ancien):
+            options.append(f"--older-than={ancien}")
+        else:
+            ancien = ""
+        taches, pagination = tranche(["archive", "list"], options, request.args.get("page", "1"))
+        filtres = {"sort": tri, "older": ancien, "q": request.args.get("q", ""), "tag": request.args.get("tag", "")}
+        pagination["params"] = {k: v for k, v in filtres.items() if v}
+        return render_template("archive.html", taches=taches, filtres=filtres, pagination=pagination)
+
+    @app.get("/archive/<id_>")
+    def detail_archive(id_):
+        return render_template("archive_detail.html", t=tache_archivee(id_))
+
+    @app.post("/archive/<id_>/restore")
+    def form_restaurer(id_):
+        id_ = identifiant(id_)
+        return tenter("restore", lambda: ecrire_texte(["archive", "restore"], (), [id_]), url_for("page_archive"))
+
+    @app.post("/archive/<id_>/purge")
+    def form_purger(id_):
+        id_ = identifiant(id_)
+        return tenter("purge", lambda: ecrire_texte(["archive", "purge"], ["-y"], [id_]), url_for("page_archive"))
 
     # ------------------------------------------------------------------ écriture
     @app.post("/tasks")

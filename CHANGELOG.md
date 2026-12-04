@@ -3,6 +3,20 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.9.0] - 2026-12-04
+
+Interface web : **archive**.
+
+### Ajouté
+
+- Page `/archive` (menu *Archive*) : liste paginée des tâches archivées du projet avec recherche, tag, ancienneté et tri ; fiche en lecture seule (`/archive/ID`) ;
+  boutons *Restaurer* et *Supprimer définitivement* (confirmation ; la purge laisse une tombe pour la synchronisation et reste annulable par `undo`).
+- Tests : `tests/test_web_archive.py` (13).
+
+### Modifié
+
+- La pagination de la page de liste est factorisée (`tranche`) pour servir aussi l'archive ; aucun changement de comportement.
+
 ## [4.8.0] - 2026-12-03
 
 Synchronisation, étape 7 : **scénarios à deux instances** et **guide de déploiement**. Aucun changement de comportement.
@@ -1068,6 +1082,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.9.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.9.0
 [4.8.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.8.0
 [4.7.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.7.0
 [4.6.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.6.0

@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf, priorite %}
+{% block titre %}{{ t.titre }} (archive){% endblock %}
+{% block contenu %}
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ url_for('page_archive') }}">Archive</a></li>
+  <li class="breadcrumb-item active" aria-current="page">{{ t.id[:8] }}</li></ol></nav>
+
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+  <h1 class="h3 mb-0 text-body-secondary">{{ t.titre }} <span class="badge text-bg-secondary fs-6 align-middle">archivée</span></h1>
+  <div class="d-flex flex-wrap gap-1">
+    <form method="post" action="{{ url_for('form_restaurer', id_=t.id) }}" class="d-inline">
+      {{ csrf() }}<button class="btn btn-outline-secondary">↩ Restaurer</button>
+    </form>
+    <form method="post" action="{{ url_for('form_purger', id_=t.id) }}" class="d-inline" data-confirm="Supprimer cette tâche de l'archive ? Elle disparaît aussi des autres machines synchronisées ; annulable avec « todo undo » tant qu'aucune autre modification n'a eu lieu.">
+      {{ csrf() }}<button class="btn btn-outline-danger">Supprimer définitivement</button>
+    </form>
+  </div>
+</div>
+
+<div class="card shadow-sm mb-4"><ul class="list-group list-group-flush">
+  <li class="list-group-item">Priorité : {{ priorite(t.priorite) }}</li>
+  <li class="list-group-item">Créée : {{ t.date_creation }}{% if t.date_echeance %} · échéance : {{ t.date_echeance }}{% endif %}</li>
+  <li class="list-group-item">Terminée : {{ t.date_terminee or '—' }} · archivée : {{ t.date_archivage or '—' }}</li>
+  {% if t.tags %}<li class="list-group-item">Tags : {% for tag in t.tags %}<a class="badge text-bg-light border text-decoration-none" href="{{ url_for('page_archive', tag=tag) }}">{{ tag }}</a> {% endfor %}</li>{% endif %}
+  {% if t.recurrence %}<li class="list-group-item">Récurrence : ↻ {{ t.recurrence }}</li>{% endif %}
+  {% if t.description %}<li class="list-group-item text-break" style="white-space: pre-wrap">{{ t.description }}</li>{% endif %}
+</ul></div>
+
+<h2 class="h5 mt-4" id="etapes">Étapes{% if t.etapes %} <span class="badge text-bg-light border">{{ t.etapes|selectattr('fait')|list|length }}/{{ t.etapes|length }}</span>{% endif %}</h2>
+<div class="card shadow-sm mb-4"><ul class="list-group list-group-flush">
+  {% for e in t.etapes %}<li class="list-group-item{% if e.fait %} text-body-secondary{% endif %}">{{ '☑' if e.fait else '☐' }} {{ e.texte }}</li>
+  {% else %}<li class="list-group-item text-body-secondary">Aucune étape.</li>{% endfor %}
+</ul></div>
+
+<h2 class="h5 mt-4" id="notes">Notes{% if t.notes %} <span class="badge text-bg-light border">{{ t.notes|length }}</span>{% endif %}</h2>
+<div class="card shadow-sm mb-4"><ul class="list-group list-group-flush">
+  {% for n in t.notes %}
+  <li class="list-group-item"><div class="small text-body-secondary">{{ n.date }}{% if n.action and n.action != 'note' %} · {{ n.action }}{% endif %}</div>
+    <div class="note text-break">{{ n.texte }}</div></li>
+  {% else %}<li class="list-group-item text-body-secondary">Aucune note.</li>{% endfor %}
+</ul></div>
+
+{% if t.pieces_jointes %}
+<h2 class="h5 mt-4" id="pieces">Pièces jointes <span class="badge text-bg-light border">{{ t.pieces_jointes|length }}</span></h2>
+<div class="card shadow-sm mb-4"><ul class="list-group list-group-flush">
+  {% for pj in t.pieces_jointes %}<li class="list-group-item">📎 {{ pj.nom if pj is mapping and pj.nom else pj }}</li>{% endfor %}
+</ul></div>
+{% endif %}
+{% endblock %}
