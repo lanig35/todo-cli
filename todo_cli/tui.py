@@ -545,7 +545,7 @@ class Ecran:
         elif c == "c":
             self.faire(e.reinitialiser_filtres)
         elif c == "P":
-            noms = [p["projet"] + f"  ({p['a_faire']} à faire)" for p in e.projets]
+            noms = [p["projet"] + f"  ({p['a_faire']} à faire)" + (f" {p['description']}" if p.get("description") else "") for p in e.projets]
             choix = self.choisir("Projet", noms) if noms else None
             if choix:
                 self.faire(e.changer_projet, choix.split("  (")[0])

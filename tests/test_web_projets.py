@@ -141,3 +141,51 @@ def test_csrf_obligatoire(web):
                             ("/projects/perso/delete", {"confirmation": "perso"})):
         assert web.c.post(chemin, data=donnees).status_code in (400, 403)
     assert noms(web) == ["default", "perso"]
+
+
+# ------------------------------------------------------------------ description
+def decrit(web, nom):
+    return next(p["description"] for p in web.todo("project", "list", "--format", "json").json()["projets"] if p["projet"] == nom)
+
+
+def test_creation_avec_description_affichee_partout(web):
+    web.post("/projects", {"nom": "perso", "description": "Ma vie privee", "ouvrir": "1"})
+    assert decrit(web, "perso") == "Ma vie privee"
+    assert "Ma vie privee" in web.get("/projects").text                 # page des projets
+    assert "Ma vie privee" in web.get("/").text                         # en-tête de la liste du projet ouvert
+    assert 'title="Ma vie privee"' in web.get("/").text                 # infobulle du sélecteur de projet
+
+
+def test_creation_sans_description(web):
+    web.post("/projects", {"nom": "vide"})
+    assert decrit(web, "vide") == ""
+
+
+def test_description_trop_longue_refusee_a_la_creation(web):
+    web.post("/projects", {"nom": "long", "description": "a" * 201})
+    assert "long" not in noms(web)
+    assert "trop longue" in web.get("/projects").text
+
+
+def test_modifier_puis_effacer_la_description(web):
+    web.todo("project", "create", "perso")
+    r = web.post("/projects/perso/describe", {"description": "Nouvelle"})
+    assert r.status_code == 302 and decrit(web, "perso") == "Nouvelle"
+    assert "Nouvelle" in web.get("/projects").text
+    web.post("/projects/perso/describe", {"description": "  "})
+    assert decrit(web, "perso") == ""
+
+
+def test_description_commencant_par_un_tiret(web):
+    web.todo("project", "create", "perso")
+    web.post("/projects/perso/describe", {"description": "--clear ce n'est pas une option"})
+    assert decrit(web, "perso") == "--clear ce n'est pas une option"
+
+
+def test_description_exige_csrf_et_nom_valide(web):
+    web.todo("project", "create", "perso")
+    web.post("/projects/perso/describe", {"description": "X"}, csrf="faux")
+    assert decrit(web, "perso") == ""
+    assert web.post("/projects/Pas Bon/describe", {"description": "X"}).status_code == 404
+    assert web.post("/projects/absent/describe", {"description": "X"}).status_code == 302
+    assert "alert-danger" in web.get("/projects").text

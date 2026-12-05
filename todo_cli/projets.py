@@ -3,7 +3,7 @@
 Le projet `default` vit à la racine du stockage (disposition historique, aucune migration) ; les autres dans
 `<stockage>/projects/<nom>/`. Le projet courant se choisit par `--project/-p`, `TODO_PROJECT`, `[general] project`
 (écrit par `project use`), sinon `default` ; la résolution est dans `config.py`. Ce module porte le groupe de
-commandes `project` : current, list, create, use, rename, delete (déplace dans une corbeille récupérable).
+commandes `project` : current, list, create, describe, use, rename, delete (déplace dans une corbeille récupérable).
 """
 import dbm
 import json
@@ -54,15 +54,18 @@ def afficher_courant(courant, origine, fmt="text"):
     """Nom du projet courant et d'où il vient (option, variable, fichier ou défaut)."""
     existe = config.existe(courant)
     if fmt == "json":
-        print(json.dumps({"projet": courant, "origine": origine, "existe": existe,
+        print(json.dumps({"projet": courant, "origine": origine, "existe": existe, "description": config.description_projet(courant),
                           "dossier": config.dossier_du_projet(courant)}, indent=2, ensure_ascii=False))
     elif fmt == "plain":
         print(courant)
     elif fmt == "table":
-        print(tableau(("PROJET", "ORIGINE", "DOSSIER"), [(courant, _origine_lisible(origine), config.dossier_du_projet(courant))]))
+        print(tableau(("PROJET", "ORIGINE", "DESCRIPTION", "DOSSIER"),
+                      [(courant, _origine_lisible(origine), config.description_projet(courant), config.dossier_du_projet(courant))]))
     else:
         print(f" 📁 Projet courant : {couleurs.CLR_BOLD}{courant}{couleurs.CLR_RESET} "
               f"{couleurs.CLR_DIM}({_origine_lisible(origine)}){couleurs.CLR_RESET}")
+        if existe and config.description_projet(courant):
+            print(f"    {config.description_projet(courant)}")
     if not existe:
         return _refus("unknown_project", f"le projet '{courant}' n'existe pas (`todo project create {courant}`, "
                       f"ou `todo project use default`)", "text", projet=courant)
@@ -74,23 +77,25 @@ def lister(courant, fmt="text"):
     lignes = []
     for nom in config.projets():
         n = compter(nom)
-        lignes.append((nom, n["a_faire"], n["terminees"], n["archivees"], nom == courant))
+        lignes.append((nom, n["a_faire"], n["terminees"], n["archivees"], nom == courant, config.description_projet(nom)))
     if fmt == "json":
         print(json.dumps({"courant": courant, "projets": [
-            {"projet": nom, "a_faire": a, "terminees": d, "archivees": r, "courant": c, "dossier": config.dossier_du_projet(nom)}
-            for nom, a, d, r, c in lignes]}, indent=2, ensure_ascii=False))
+            {"projet": nom, "description": desc, "a_faire": a, "terminees": d, "archivees": r, "courant": c, "dossier": config.dossier_du_projet(nom)}
+            for nom, a, d, r, c, desc in lignes]}, indent=2, ensure_ascii=False))
     elif fmt == "plain":
-        imprimer_plain([nom, str(a), str(d), str(r), "1" if c else "0"] for nom, a, d, r, c in lignes)
+        imprimer_plain([nom, str(a), str(d), str(r), "1" if c else "0", desc] for nom, a, d, r, c, desc in lignes)
     elif fmt == "table":
-        print(tableau(("PROJET", "À FAIRE", "TERMINÉES", "ARCHIVÉES", "COURANT"),
-                      [(nom, a, d, r, "*" if c else "") for nom, a, d, r, c in lignes]))
+        print(tableau(("PROJET", "À FAIRE", "TERMINÉES", "ARCHIVÉES", "COURANT", "DESCRIPTION"),
+                      [(nom, a, d, r, "*" if c else "", desc) for nom, a, d, r, c, desc in lignes]))
     else:
         print(f"\n {couleurs.CLR_CYAN}─── 📁 PROJETS ───{couleurs.CLR_RESET}")
         largeur = max(len(nom) for nom, *_ in lignes)
-        for nom, a, d, r, c in lignes:
+        for nom, a, d, r, c, desc in lignes:
             marque = f"{couleurs.CLR_BOLD}●{couleurs.CLR_RESET}" if c else " "
             print(f"  {marque} {couleurs.CLR_BOLD}{nom:<{largeur}}{couleurs.CLR_RESET}  "
                   f"{couleurs.CLR_DIM}{a} à faire · {d} terminée(s) · {r} archivée(s){couleurs.CLR_RESET}")
+            if desc:
+                print(f"    {' ' * largeur}  {desc}")
         print(f"\n {couleurs.CLR_DIM}● projet courant ({_origine_lisible(config.origine_projet())}){couleurs.CLR_RESET}\n")
     return True
 
@@ -104,21 +109,64 @@ def _nom_valide(nom, fmt):
         return None
 
 
-def creer(nom, fmt="text"):
+def _description_valide(texte, nom, fmt):
+    try:
+        return config.valider_description(texte)
+    except ValueError as e:
+        _refus("invalid_description", str(e), fmt, projet=nom)
+        return None
+
+
+def creer(nom, fmt="text", description=""):
     if _nom_valide(nom, fmt) is None:
+        return False
+    description = _description_valide(description, nom, fmt)
+    if description is None:
         return False
     try:
         config.creer_projet(nom)
+        config.ecrire_description(nom, description)
     except ValueError as e:
         return _refus("project_exists", str(e), fmt, projet=nom)
     except OSError as e:
         return _refus("project_error", f"impossible de créer le projet '{nom}' : {e.strerror or e}", fmt, projet=nom)
     journal.noter(modifie=True, project_action="create", target=nom)
     if fmt == "json":
-        print(json.dumps({"projet": nom, "cree": True, "dossier": config.dossier_du_projet(nom)}, indent=2, ensure_ascii=False))
+        print(json.dumps({"projet": nom, "cree": True, "description": description, "dossier": config.dossier_du_projet(nom)}, indent=2, ensure_ascii=False))
     elif fmt != "plain":
         print(f" ✅ Projet {couleurs.CLR_BOLD}{nom}{couleurs.CLR_RESET} créé. "
               f"{couleurs.CLR_DIM}Utilisez-le avec -p {nom}, ou `todo project use {nom}`.{couleurs.CLR_RESET}")
+    return True
+
+
+# ---------------------------------------------------------------------------------------------- describe
+def decrire(nom, texte=None, effacer=False, fmt="text"):
+    """Affiche (sans texte) ou change (avec texte, ou --clear) la description d'un projet."""
+    if _nom_valide(nom, fmt) is None:
+        return False
+    if not config.existe(nom):
+        return _refus("unknown_project", f"le projet '{nom}' n'existe pas", fmt, projet=nom)
+    if texte is None and not effacer:
+        actuelle = config.description_projet(nom)
+        if fmt == "json":
+            print(json.dumps({"projet": nom, "description": actuelle}, indent=2, ensure_ascii=False))
+        elif fmt == "plain":
+            print(actuelle)
+        else:
+            print(f" 📁 {couleurs.CLR_BOLD}{nom}{couleurs.CLR_RESET} : {actuelle or couleurs.CLR_DIM + '(aucune description)' + couleurs.CLR_RESET}")
+        return True
+    nouvelle = "" if effacer else _description_valide(texte, nom, fmt)
+    if nouvelle is None:
+        return False
+    try:
+        config.ecrire_description(nom, nouvelle)
+    except OSError as e:
+        return _refus("project_error", f"impossible d'écrire la description de '{nom}' : {e.strerror or e}", fmt, projet=nom)
+    journal.noter(modifie=True, project_action="describe", target=nom)
+    if fmt == "json":
+        print(json.dumps({"projet": nom, "description": nouvelle}, indent=2, ensure_ascii=False))
+    elif fmt != "plain":
+        print(f" ✅ Description de {couleurs.CLR_BOLD}{nom}{couleurs.CLR_RESET} " + ("supprimée." if not nouvelle else "enregistrée."))
     return True
 
 

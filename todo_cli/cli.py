@@ -868,6 +868,15 @@ def _args_projet_nom(p):
     p.add_argument('nom', type=str, metavar='NOM', help="Nom du projet (minuscules, chiffres, - et _)").completer = _completer_projets
     p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : compatible jq)")
 
+def _args_projet_creer(p):
+    _args_projet_nom(p)
+    p.add_argument('-d', '--description', type=str, default='', help="Description du projet (une ligne, 200 caractères au plus)")
+
+def _args_projet_decrire(p):
+    _args_projet_nom(p)
+    p.add_argument('texte', type=str, nargs='?', default=None, metavar='TEXTE', help="Nouvelle description (sans texte : affiche l'actuelle)")
+    p.add_argument('--clear', action='store_true', help="Supprime la description")
+
 def _args_projet_renommer(p):
     p.add_argument('ancien', type=str, metavar='ANCIEN', help="Projet à renommer").completer = _completer_projets
     p.add_argument('nouveau', type=str, metavar='NOUVEAU', help="Nouveau nom")
@@ -1153,7 +1162,8 @@ _GROUPES = [
     ('project', "Projets : listes de tâches indépendantes (perso, travail…)", [
         ('current', 'project_current', _args_format, 'Indiquer le projet courant et son origine', {}),
         ('list', 'project_list', _args_format, 'Lister les projets et leurs compteurs', {}),
-        ('create', 'project_create', _args_projet_nom, 'Créer un projet', {}),
+        ('create', 'project_create', _args_projet_creer, 'Créer un projet (avec --description)', {}),
+        ('describe', 'project_describe', _args_projet_decrire, "Afficher ou changer la description d'un projet", {}),
         ('use', 'project_use', _args_projet_nom, 'Choisir le projet courant (écrit [general] project)', {}),
         ('rename', 'project_rename', _args_projet_renommer, 'Renommer un projet', {}),
         ('delete', 'project_delete', _args_projet_supprimer, 'Supprimer un projet (déplacé dans la corbeille)', {}),
@@ -1815,7 +1825,9 @@ def main():
     elif args.commande == 'project_list':
         succes = projets.lister(config.projet(), args.format)
     elif args.commande == 'project_create':
-        succes = projets.creer(args.nom, args.format)
+        succes = projets.creer(args.nom, args.format, args.description)
+    elif args.commande == 'project_describe':
+        succes = projets.decrire(args.nom, args.texte, args.clear, args.format)
     elif args.commande == 'project_use':
         succes = projets.utiliser(args.nom, args.format)
     elif args.commande == 'project_rename':

@@ -334,7 +334,7 @@ def enregistrer(app, moteur, token):
             flash("Nom invalide : minuscules, chiffres, - et _, 32 caractères au plus, commençant par une lettre ou un chiffre.", "danger")
             return redirect(url_for("page_projets"))
         try:
-            ecrire_projet(["project", "create"], nom)
+            ecrire_projet(["project", "create"], nom, f"--description={request.form.get('description', '').strip()}")
         except ErreurApi as e:
             flash(e.message, "danger")
             return redirect(url_for("page_projets"))
@@ -343,6 +343,18 @@ def enregistrer(app, moteur, token):
             flash(f"Projet « {nom} » créé et ouvert.", "success")
             return redirect(url_for("accueil"))
         flash(f"Projet « {nom} » créé.", "success")
+        return redirect(url_for("page_projets"))
+
+    @app.post("/projects/<nom>/describe")
+    def form_decrire_projet(nom):
+        nom = nom_projet(nom)
+        texte = request.form.get("description", "").strip()
+        try:
+            ecrire_projet(["project", "describe"], nom, *([] if texte else ["--clear"]), suivant=[texte] if texte else [])
+        except ErreurApi as e:
+            flash(e.message, "danger")
+            return redirect(url_for("page_projets"))
+        flash(f"Description de « {nom} » {'enregistrée' if texte else 'supprimée'}.", "success")
         return redirect(url_for("page_projets"))
 
     @app.post("/projects/<nom>/rename")
