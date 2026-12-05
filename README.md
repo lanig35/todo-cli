@@ -982,6 +982,12 @@ minuscules, chiffres, `-` et `_` ; case « l'ouvrir ensuite »), l'**ouvrir**, l
 conservée : le nom distant ne change pas) et le **supprimer** en tapant son nom (le dossier va dans la corbeille du dossier de données, récupérable à la
 main ; `default` ne se supprime pas). Comme en ligne de commande, renommer ou supprimer un projet **n'est pas propagé** aux machines synchronisées.
 
+**Synchronisation.** Au-dessus de la liste, un encart indique la date de la dernière synchronisation du projet affiché (⚠️ au-delà de `[sync] stale_after`
+heures, avec un point d'alerte dans le menu **Synchro**) et propose **🔄 Synchroniser maintenant**. Le bouton lance `todo sync --pull=URL --push=URL` (le
+même échange qu'en ligne de commande : on reçoit d'abord, puis on envoie ; la version la plus récente gagne) pour les seules références déjà liées au projet,
+avec le jeton client du serveur web (`TODO_CLIENT_TOKEN`), et affiche le bilan (modifications reçues, tâches envoyées, versions remplacées). La page
+**Synchro** liste les références, une par une ou toutes ensemble. La **première** liaison reste à faire en ligne de commande.
+
 **Étapes (checklist).** La fiche d'une tâche a une section **Étapes** : barre de progression (`<progress>`, sans JavaScript ni style en ligne),
 une case ☐ / ☑ par étape (un clic coche ou décoche), le texte modifiable en place (✎), les boutons ↑ ↓ pour l'ordre, ✕ pour supprimer, et une zone
 « Ajouter des étapes » (une par ligne, une puce `- ` en tête est retirée ; 20 étapes au plus). Le formulaire d'ajout d'une tâche a aussi un champ

@@ -28,6 +28,7 @@
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_stats') }}">Statistiques</a></li>
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_archive') }}">Archive</a></li>
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_projets') }}">Projets</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_synchro') }}">Synchro{% if n.synchro and n.synchro.ancienne %} <span class="badge text-bg-warning" title="Synchronisation ancienne">!</span>{% endif %}</a></li>
         {% if n.vues %}
         <li class="nav-item dropdown">
           <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Vues</a>

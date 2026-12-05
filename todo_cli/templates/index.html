@@ -6,6 +6,18 @@
   <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#nouvelle" aria-expanded="false" aria-controls="nouvelle">+ Nouvelle tâche</button>
 </div>
 
+{% set sy = nav().synchro %}
+{% if sy %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small mb-2 {{ 'text-warning-emphasis' if sy.ancienne else 'text-body-secondary' }}">
+  <span>{{ '⚠️' if sy.ancienne else '🔄' }} Dernière synchronisation {% if sy.depuis %}il y a {{ sy.depuis }}{% else %}à une date inconnue{% endif %}
+    ({{ sy.liens[0].url if sy.liens|length == 1 else sy.liens|length ~ ' références' }})</span>
+  <form method="post" action="{{ url_for('form_synchroniser') }}" class="d-inline" data-busy="Synchronisation en cours…">
+    {{ csrf() }}<input type="hidden" name="next" value="{{ chemin }}">
+    <button class="btn btn-sm btn-outline-secondary">🔄 Synchroniser maintenant</button>
+  </form>
+</div>
+{% endif %}
+
 <div id="live" class="alert alert-info d-none d-flex flex-wrap justify-content-between align-items-center gap-2 py-2" role="status" data-events="{{ url_for('evenements') }}">
   <span>Les tâches ont été modifiées ailleurs (<span id="live-count"></span>).</span>
   <a class="alert-link" href="{{ chemin }}">Actualiser</a>

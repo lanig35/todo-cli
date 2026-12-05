@@ -123,7 +123,7 @@ class Moteur:
         self.programme = f"import sys; sys.path.insert(0, {racine!r}); sys.argv[0] = 'todo'; {_PROGRAMME}"
         self.env["NO_COLOR"] = "1"
 
-    def lancer(self, mots, projet=None, options=(), positionnels=(), fin=(), entree=None):
+    def lancer(self, mots, projet=None, options=(), positionnels=(), fin=(), entree=None, delai=None):
         """Exécute `todo <mots> [--project=P] [options] -- positionnels` ; retourne (code, stdout, stderr).
 
         `fin` : arguments laissés tels quels après tout le reste (nom de vue et son `--format=json`).
@@ -139,10 +139,10 @@ class Moteur:
             argv += ["--", *positionnels]
         argv += list(fin)
         try:
-            r = subprocess.run([sys.executable, "-c", self.programme, *argv], capture_output=True, text=True, timeout=self.delai,
+            r = subprocess.run([sys.executable, "-c", self.programme, *argv], capture_output=True, text=True, timeout=delai or self.delai,
                                env=self.env, **({"input": entree} if entree is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
-            raise ErreurApi(504, "timeout", f"la commande a dépassé {self.delai} s") from None
+            raise ErreurApi(504, "timeout", f"la commande a dépassé {delai or self.delai} s") from None
         return r.returncode, r.stdout, r.stderr
 
     def json(self, mots, projet=None, options=(), positionnels=(), fin=()):

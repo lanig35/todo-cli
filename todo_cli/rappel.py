@@ -233,13 +233,13 @@ def texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, revue=False, a_t
 
 
 # --------------------------------------------------------------------------- synchronisation
-def synchronisation(maintenant=None):
+def synchronisation(maintenant=None, dossier=None):
     """Dernière synchronisation du projet courant, ou None s'il n'a jamais été synchronisé (aucun état `sync_*.json`).
 
     `{"liens": [{url, projet, derniere}], "derniere": ISO|None, "heures": float|None, "ancienne": bool}` : `derniere` est la plus récente des
     synchronisations (pull ou push réussi), `ancienne` vrai au-delà de `[sync] stale_after` heures (0 : jamais).
     """
-    liens = garde.etats()
+    liens = garde.etats(dossier)
     if not liens:
         return None
     maintenant = maintenant or datetime.now()
@@ -257,7 +257,8 @@ def synchronisation(maintenant=None):
             "ancienne": bool(limite) and (heures is None or heures > limite)}
 
 
-def _duree_ecoulee(heures):
+def duree_ecoulee(heures):
+    """« 5 min », « 3 h », « 2 j » : durée lisible à partir d'un nombre d'heures."""
     if heures < 1:
         return f"{max(1, round(heures * 60))} min"
     if heures < 48:
@@ -269,7 +270,7 @@ def _ligne_synchro(sync):
     """La ligne « dernière synchronisation » du rappel : en alerte si elle est ancienne, discrète sinon ; '' s'il n'y a rien à dire."""
     if not sync:
         return ""
-    quand = f"il y a {_duree_ecoulee(sync['heures'])}" if sync["heures"] is not None else "date inconnue"
+    quand = f"il y a {duree_ecoulee(sync['heures'])}" if sync["heures"] is not None else "date inconnue"
     lieu = sync["liens"][0]["url"] if len(sync["liens"]) == 1 else f"{len(sync['liens'])} références"
     if sync["ancienne"]:
         return f" {couleurs.CLR_DEL}⚠️  Dernière synchronisation {quand}{couleurs.CLR_RESET} {couleurs.CLR_DIM}({lieu}) → todo sync --pull --push{couleurs.CLR_RESET}"
