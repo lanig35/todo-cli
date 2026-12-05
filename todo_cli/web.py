@@ -33,6 +33,7 @@ _CSP = ("default-src 'none'; style-src 'self' https://cdn.jsdelivr.net; script-s
         "img-src 'self' data:; font-src https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; "
         "frame-ancestors 'none'; base-uri 'none'")
 _RE_VUE = re.compile(r"^[\w.-]{1,64}$")
+DELAI_SYNCHRO = 300                                  # secondes : une synchronisation peut être longue (plusieurs lots)
 _RE_ANCIENNETE = re.compile(r"^\d{1,4}[dwmy]$")
 _TRIS_ARCHIVE = ("done", "archived", "alpha", "priority")
 
@@ -67,6 +68,21 @@ def enregistrer(app, moteur, token):
         nom = session.get("projet")
         return nom if nom and config._MOTIF_PROJET.match(nom) else None
 
+    def etat_synchro(dossier):
+        """Dernière synchronisation du projet (liaisons, âge lisible, alerte `[sync] stale_after`), ou None s'il n'a jamais été synchronisé."""
+        from . import rappel
+        if not dossier:
+            return None
+        try:
+            sync = rappel.synchronisation(dossier=dossier)
+        except (OSError, ValueError):
+            return None
+        if sync:
+            sync["depuis"] = rappel.duree_ecoulee(sync["heures"]) if sync["heures"] is not None else None
+            for lien in sync["liens"]:
+                lien["quand"] = lien["derniere"].replace("T", " ")[:16] if lien.get("derniere") else None
+        return sync
+
     def navigation():
         cle, maintenant = projet_actif() or "", time.monotonic()
         trouve = cache.get(cle)
@@ -81,8 +97,9 @@ def enregistrer(app, moteur, token):
             a_trier = len(moteur.json(["inbox", "list"], projet_actif()))
         except (ErreurApi, TypeError):
             a_trier = 0
-        nav = {"projets": projets.get("projets", []), "courant": projet_actif() or projets.get("courant", ""), "vues": vues,
-               "a_trier": a_trier}
+        courant = projet_actif() or projets.get("courant", "")
+        nav = {"projets": projets.get("projets", []), "courant": courant, "vues": vues, "a_trier": a_trier,
+               "synchro": etat_synchro(next((p["dossier"] for p in projets.get("projets", []) if p["projet"] == courant), None))}
         cache[cle] = (maintenant, nav)
         return nav
 
@@ -239,6 +256,62 @@ def enregistrer(app, moteur, token):
         else:
             session.pop("projet", None)
         return redirect(url_for("accueil"))
+
+    # ------------------------------------------------------------------ synchronisation
+    def resume_synchro(url, objet):
+        """Une phrase lisible à partir du bilan JSON de `sync --pull --push`."""
+        tire, pousse = objet.get("pull") or {}, objet.get("push") or {}
+        recu = sum(tire.get(k, 0) for k in ("ajoutees", "mises_a_jour", "supprimees", "archivees"))
+        morceaux = []
+        if tire:
+            morceaux.append(f"↓ {recu} modification{'s' if recu > 1 else ''} reçue{'s' if recu > 1 else ''}")
+        if pousse:
+            envoyees = pousse.get("envoyees", 0)
+            morceaux.append(f"↑ {envoyees} tâche{'s' if envoyees > 1 else ''} envoyée{'s' if envoyees > 1 else ''}")
+        ecrasees = [*tire.get("ecrasees", []), *pousse.get("ecrasees", [])]
+        texte = f"Synchronisation avec {url} : " + (", ".join(morceaux) or "rien à échanger") + "."
+        if ecrasees:
+            titres = " ; ".join(f"« {e.get('titre', '?')} » ({'version locale' if e.get('perdante') == 'locale' else 'version de la référence'} remplacée)"
+                                for e in ecrasees[:5])
+            texte += f" {len(ecrasees)} version{'s' if len(ecrasees) > 1 else ''} remplacée{'s' if len(ecrasees) > 1 else ''} : {titres}{' …' if len(ecrasees) > 5 else ''}."
+        return texte
+
+    @app.get("/sync")
+    def page_synchro():
+        return render_template("synchro.html", synchro=navigation()["synchro"])
+
+    @app.post("/sync/run")
+    def form_synchroniser():
+        """Synchronise (pull puis push) avec une liaison déjà enregistrée du projet affiché ; une adresse inconnue est refusée."""
+        liens = (navigation()["synchro"] or {}).get("liens", [])
+        url = request.form.get("url", "")
+        choisis = [lien for lien in liens if lien["url"] == url] if url else liens
+        if not choisis:
+            flash("Liaison de synchronisation inconnue pour ce projet.", "danger")
+            return redirect(url_for("page_synchro"))
+        for lien in choisis:
+            options = [f"--pull={lien['url']}", f"--push={lien['url']}", f"--remote-project={lien['projet']}"]
+            try:
+                with moteur.ecriture:
+                    code, sortie, erreur = moteur.lancer(["sync"], projet_actif(), options, delai=DELAI_SYNCHRO)
+            except ErreurApi as e:
+                flash(f"Synchronisation avec {lien['url']} : {e.message}", "danger")
+                continue
+            finally:
+                cache.clear()
+            try:
+                objet = json.loads(sortie)
+            except ValueError:
+                objet = None
+            if code == 0 and isinstance(objet, dict):
+                flash(resume_synchro(lien["url"], objet), "success")
+            else:
+                detail = objet.get("detail") if isinstance(objet, dict) else None
+                if not detail:
+                    lignes = [ligne.strip() for ligne in (erreur or sortie).splitlines() if ligne.strip()]
+                    detail = lignes[-1] if lignes else "échec"
+                flash(f"Synchronisation avec {lien['url']} impossible : {detail}", "danger")
+        return retour(url_for("page_synchro"))
 
     # ------------------------------------------------------------------ projets
     def nom_projet(valeur):

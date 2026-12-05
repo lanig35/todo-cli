@@ -3,6 +3,16 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.11.0] - 2026-12-05
+
+Interface web : **synchronisation**.
+
+### Ajouté
+
+- Encart « Dernière synchronisation » au-dessus de la liste (⚠️ si plus ancienne que `[sync] stale_after`) et bouton **Synchroniser maintenant**.
+- Page `/sync` (menu *Synchro*) : références liées au projet affiché, synchronisation de l'une ou de toutes ; bilan affiché (reçu, envoyé, versions remplacées).
+- `rappel.synchronisation(dossier=…)` et `rappel.duree_ecoulee` publique ; `Moteur.lancer(…, delai=…)` pour les appels longs (300 s pour une synchronisation).
+
 ## [4.10.0] - 2026-12-04
 
 Interface web : **projets**.
@@ -1097,6 +1107,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.11.0
 [4.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.10.0
 [4.9.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.9.0
 [4.8.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.8.0

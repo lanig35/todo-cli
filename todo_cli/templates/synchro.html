@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf %}
+{% block titre %}Synchronisation{% endblock %}
+{% block contenu %}
+<h1 class="h3 mb-3">Synchronisation <small class="text-body-secondary fs-6">{{ nav().courant }}</small></h1>
+
+{% if not synchro %}
+<div class="card card-body shadow-sm">
+  <p class="mb-2">Ce projet n'a encore jamais été synchronisé.</p>
+  <p class="mb-0 text-body-secondary small">La première synchronisation se fait en ligne de commande (elle demande de choisir l'adresse de la référence et le sens) :
+    <code>todo -p {{ nav().courant }} sync --pull &lt;adresse&gt;</code>, puis <code>--push</code> (avec <code>--create-project</code> si le projet n'existe pas encore sur la référence).
+    Les synchronisations suivantes peuvent se lancer d'ici.</p>
+</div>
+{% else %}
+{% if synchro.ancienne %}
+<div class="alert alert-warning" role="alert">⚠️ Dernière synchronisation {% if synchro.depuis %}il y a {{ synchro.depuis }}{% else %}à une date inconnue{% endif %} : plus ancienne que le seuil d'alerte ([sync] stale_after).</div>
+{% endif %}
+<div class="card shadow-sm"><div class="card-body p-2 p-md-3">
+<div class="table-responsive">
+<table class="table align-middle mb-0">
+  <thead><tr><th>Référence</th><th>Projet distant</th><th>Dernière synchronisation</th><th class="text-end">Action</th></tr></thead>
+  <tbody>
+  {% for lien in synchro.liens %}
+  <tr>
+    <td class="text-break">{{ lien.url }}</td>
+    <td><code>{{ lien.projet }}</code></td>
+    <td>{% if lien.quand %}{{ lien.quand }}{% else %}<span class="text-body-secondary">date inconnue</span>{% endif %}</td>
+    <td class="text-end">
+      <form method="post" action="{{ url_for('form_synchroniser') }}" class="d-inline" data-busy="Synchronisation en cours…">
+        {{ csrf() }}<input type="hidden" name="url" value="{{ lien.url }}">
+        <button class="btn btn-sm btn-primary">🔄 Synchroniser maintenant</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if synchro.liens|length > 1 %}
+<form method="post" action="{{ url_for('form_synchroniser') }}" class="mt-3" data-busy="Synchronisation en cours…">
+  {{ csrf() }}<button class="btn btn-outline-primary btn-sm">🔄 Tout synchroniser</button>
+</form>
+{% endif %}
+</div></div>
+<p class="text-body-secondary small mt-3">Une synchronisation tire d'abord ce que la référence a de plus récent, puis lui envoie les modifications locales ; la version la plus récente de chaque tâche gagne et chaque remplacement est signalé. Elle utilise le jeton client ([client] token ou <code>TODO_CLIENT_TOKEN</code>) du serveur web.</p>
+{% endif %}
+{% endblock %}
