@@ -33,7 +33,7 @@ import sys
 import threading
 import time
 
-from . import __version__, changements, client, config, couleurs, echange, journal, pieces_jointes, reglages, revision, tombes, verrou
+from . import __version__, changements, client, config, couleurs, echange, historique, journal, pieces_jointes, reglages, revision, tombes, verrou
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_pieces, _normaliser_tache
 
@@ -340,7 +340,9 @@ def appliquer(actions, a_adopter, a_oublier):
             cle = identifiant.encode("utf-8")
             if action in ("ecrire", "archiver"):
                 cible, autre = (db, archive) if action == "ecrire" else (archive, db)
-                revision.recopier(cible, cle, objet)
+                revision.recopier(cible, cle, objet, historique=action == "ecrire")
+                if action == "archiver":
+                    historique.supprimer([cle])          # une tâche archivée n'a plus d'historique
                 if cle in autre:
                     del autre[cle]
                 journal.noter(ids=[cle], titres=[objet["titre"]], modifie=True)
@@ -348,6 +350,7 @@ def appliquer(actions, a_adopter, a_oublier):
                 base = db if objet == "taches" else archive
                 if cle in base:
                     del base[cle]
+                    historique.supprimer([cle])
                     pieces_jointes.mettre_a_la_corbeille(identifiant)
                     journal.noter(ids=[cle], modifie=True)
     tombes.adopter(a_adopter)

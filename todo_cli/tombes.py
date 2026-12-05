@@ -14,7 +14,7 @@ import json
 import os
 import time
 
-from . import config, reglages, revision
+from . import config, historique, reglages, revision
 
 _FORMAT_DATE = "%Y-%m-%dT%H:%M:%S"
 _SECONDES_PAR_MOIS = 30 * 86400
@@ -86,6 +86,8 @@ def enregistrer(supprimees, fichier=None):
     supprimees = list(supprimees)
     if not supprimees:
         return
+    if fichier is None:
+        historique.supprimer([identifiant for identifiant, _ in supprimees])     # supprimer une tâche supprime son historique
     fichier = fichier or chemin()
     os.makedirs(os.path.dirname(fichier), exist_ok=True)
     tombes = _charger_pour_ecriture(fichier)

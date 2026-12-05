@@ -1832,6 +1832,33 @@ source soit modifiée, donc un incident ne peut laisser qu'un doublon, jamais pe
   la source remet la tâche dans la source sans la retirer de la cible, et inversement (`undo -p CIBLE`) ; la commande le
   rappelle après chaque déplacement.
 
+### Historique d'une tâche
+
+Chaque écriture d'une tâche conserve son ancienne version : on peut consulter l'historique d'une tâche et voir ce qui a changé
+(description, note, échéance…). Le retour en arrière sur une version est prévu à l'étape suivante (4.14).
+
+```bash
+todo task history ID                    # versions : numéro, date, machine, commande, champs modifiés (la dernière est l'état actuel)
+todo task history ID --version 2        # le contenu de la version 2
+todo task history ID --diff             # pour chaque version, avant → après de chaque champ modifié
+todo task history ID --version 3 --diff # seulement les changements apportés par la version 3
+todo task history ID --purge            # supprime l'historique de cette tâche
+todo task history --purge --all -y      # ... de toutes les tâches du projet
+```
+
+- Les formats habituels (`--format text|table|plain|json`) s'appliquent. Une écriture qui ne change rien ne crée pas de version.
+- L'historique est **local à chaque machine** : la synchronisation ne l'échange pas (une version reçue d'une autre machine y est une version comme une autre).
+- Il est **borné** : `[history] max_versions` versions par tâche (20) et `[history] retention_days` jours (90 ; 0 = sans limite de durée), la plus
+  récente étant toujours gardée. `[history] enabled = false` n'enregistre plus rien.
+- Une tâche **archivée** n'a pas d'historique : il est supprimé à l'archivage, et repart d'une version initiale si la tâche est récupérée
+  (`archive restore`). **Supprimer** une tâche supprime son historique ; `task move` aussi (la tâche repart de zéro dans le projet d'arrivée).
+- Il est **inclus dans les sauvegardes** : `undo` et `admin restore` ramènent l'historique avec les tâches (et la sauvegarde faite avant une
+  restauration le garde, donc un second `undo` le rétablit). Une sauvegarde faite avant l'historique n'en contient pas : les tâches repartent
+  d'une version initiale.
+- `data export` n'exporte pas l'historique. `data import` crée les nouvelles tâches avec une version initiale ; avec `--update`, le contenu
+  importé est une modification ordinaire (l'ancienne version reste dans l'historique) ; avec `--replace`, tout repart de versions initiales.
+- `admin doctor` signale un historique illisible, orphelin (tâche disparue) ou en retard sur la tâche (modifiée hors du programme).
+
 ### Annuler la dernière modification
 
 ```bash
@@ -1915,6 +1942,11 @@ machine =               # nom de cette machine pour la synchronisation (a-z, 0-9
 tombstone_retention = 3 # mois de conservation des tombes (traces des tâches supprimées) ; 0 = jamais purgées
 interval = 300         # `sync --follow` : secondes entre deux synchronisations de contrôle ; 0 = seulement sur événement
 stale_after = 24       # heures avant que `reminder` signale une synchronisation ancienne ; 0 = pas d'alerte
+
+[history]
+enabled = true          # conserve les versions successives des tâches (`task history`)
+max_versions = 20       # versions conservées par tâche
+retention_days = 90     # jours de conservation d'une version ; 0 = pas de limite de durée
 
 [attachments]
 max_size = 10           # taille maximale d'une pièce jointe, en Mo (0 = pas de limite)
@@ -2042,6 +2074,9 @@ soon = 0
 | `sync` | `tombstone_retention` | `3` (mois ; 0 = jamais purgées) | `TODO_SYNC_TOMBSTONE_RETENTION` | — |
 | `sync` | `interval` | `300` (secondes ; 0 = seulement sur événement) | `TODO_SYNC_INTERVAL` | `--interval` |
 | `sync` | `stale_after` | `24` (heures ; 0 = pas d'alerte) | `TODO_SYNC_STALE_AFTER` | — |
+| `history` | `enabled` | `true` | `TODO_HISTORY_ENABLED` | — |
+| `history` | `max_versions` | `20` | `TODO_HISTORY_MAX_VERSIONS` | — |
+| `history` | `retention_days` | `90` (jours ; 0 = sans limite) | `TODO_HISTORY_RETENTION_DAYS` | — |
 | `log` | `level` | `info` | `TODO_LOG_LEVEL` | `--log-level` |
 | `log` | `target` | `auto` | `TODO_LOG_TARGET` | — |
 | `log` | `file` | `~/.local/state/todo/todo.log` | `TODO_LOG_FILE` | — |
@@ -2203,6 +2238,8 @@ todo admin restore             # liste les sauvegardes (1 = la plus récente)
 todo admin restore 3           # restaure la n°3, après confirmation
 todo admin restore 3 -y        # sans confirmation
 ```
+
+Une sauvegarde contient la liste, l'archive et l'historique des tâches (`task history`), restaurés ensemble.
 
 Avant toute restauration, l'état actuel est lui-même sauvegardé : une restauration peut être
 annulée en restaurant cette sauvegarde (la n°2 juste après).

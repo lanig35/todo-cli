@@ -239,6 +239,12 @@ REGLAGES = (
     Reglage("sync", "interval", "int", 300,
             "`todo sync --follow` : secondes entre deux synchronisations de contrôle, faites même sans événement (elles rattrapent un événement "
             "manqué après une coupure). 0 = seulement sur événement (flux de la référence ou modification locale).", minimum=0),
+    Reglage("history", "enabled", "bool", True,
+            "Conserve les versions successives de chaque tâche (`task history`), pour revenir en arrière ; false = n'enregistre plus rien."),
+    Reglage("history", "max_versions", "int", 20,
+            "Versions conservées par tâche (la plus récente est toujours gardée).", minimum=1),
+    Reglage("history", "retention_days", "int", 90,
+            "Jours pendant lesquels une version est conservée ; 0 = pas de limite de durée.", minimum=0),
     Reglage("sync", "stale_after", "int", 24,
             "Heures après lesquelles `reminder` signale que la dernière synchronisation est ancienne (projets déjà synchronisés) ; 0 = pas d'alerte.",
             minimum=0),

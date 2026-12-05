@@ -114,7 +114,7 @@ def deplacer_taches(ids, cible):
 
             # 3. Écriture : la cible d'abord, puis la source
             for identifiant, t in a_deplacer.items():
-                revision.ecrire(db_cible, identifiant, t)
+                revision.ecrire(db_cible, identifiant, t, historique=False)
             for identifiant, r in modifiees.items():
                 revision.ecrire(db_source, identifiant, r)
             for identifiant, t in a_deplacer.items():

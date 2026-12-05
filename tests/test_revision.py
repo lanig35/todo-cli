@@ -248,7 +248,7 @@ def test_aucune_ecriture_de_tache_ne_contourne_le_point_d_entree():
     motif = re.compile(r"\b\w+\[[^\]]+\]\s*=\s*json\.dumps\(")
     fautes = []
     for chemin in sorted((RACINE / "todo_cli").glob("*.py")):
-        if chemin.name in ("revision.py", "changements.py"):
+        if chemin.name in ("revision.py", "changements.py", "historique.py"):        # historique.py : sa propre base, pas celle des tâches
             continue
         for numero, ligne in enumerate(chemin.read_text(encoding="utf-8").splitlines(), 1):
             if motif.search(ligne) and "revision.ecrire" not in ligne:

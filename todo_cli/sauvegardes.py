@@ -8,7 +8,7 @@ import shutil
 import sys
 from datetime import datetime
 from . import config
-from . import couleurs, garde, journal, revision, tombes
+from . import couleurs, garde, historique, journal, revision, tombes
 from .stockage import _charger_taches, _lire_archive, _lire_taches, _normaliser_tache
 
 
@@ -32,7 +32,8 @@ def sauvegarder_base(rotation=True):
     pourraient ne pas encore être sur le disque.
     Retourne le chemin du dossier créé (ou None s'il n'y a rien à sauvegarder).
     """
-    fichiers_base = [f for f in glob.glob(f"{config.DB_NAME}*") + glob.glob(f"{config.ARCHIVE_NAME}*") if os.path.isfile(f)]
+    fichiers_base = [f for f in glob.glob(f"{config.DB_NAME}*") + glob.glob(f"{config.ARCHIVE_NAME}*") + glob.glob(f"{config.HISTORY_NAME}*")
+                     if os.path.isfile(f)]          # la liste, l'archive et l'historique des tâches : une restauration les ramène ensemble
     if not fichiers_base:
         return None
 
@@ -171,7 +172,8 @@ def _reestampiller_apres_restauration(avant):
                     continue
                 ancien = avant.get(cle.decode('utf-8', errors='replace'))
                 if ancien is None or revision.contenu_sans_revision(ancien) != revision.contenu_sans_revision(t):
-                    revision.ecrire(db, cle, brut, ancien, anciennes_tombes.get(cle.decode('utf-8', errors='replace')))     # nouvelle version (sur l'entrée telle qu'elle est stockée)
+                    revision.ecrire(db, cle, brut, ancien, anciennes_tombes.get(cle.decode('utf-8', errors='replace')),
+                                    historique=nom_base == config.DB_NAME)     # nouvelle version (sur l'entrée telle qu'elle est stockée)
                 elif revision.lire(brut) != revision.lire(ancien):
                     for champ in revision.CHAMPS:               # même contenu : la version actuelle reste la plus récente
                         if champ in ancien:
@@ -230,8 +232,8 @@ def restaurer_base(reference=None, confirmer=True):
     try:
         # La base ET l'archive reviennent à l'état de la sauvegarde : sans cela, une tâche
         # archivée depuis pourrait exister à la fois dans la liste restaurée et dans l'archive.
-        for f in glob.glob(f"{config.DB_NAME}*") + glob.glob(f"{config.ARCHIVE_NAME}*"):
-            if os.path.isfile(f):
+        for f in glob.glob(f"{config.DB_NAME}*") + glob.glob(f"{config.ARCHIVE_NAME}*") + glob.glob(f"{config.HISTORY_NAME}*"):
+            if os.path.isfile(f):             # l'historique aussi : celui de la sauvegarde (ou aucun, pour une sauvegarde d'avant l'historique)
                 os.remove(f)
         for f in fichiers_source:
             shutil.copy2(f, os.path.join(config.DB_DIR, os.path.basename(f)))

@@ -3,6 +3,25 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.13.0] - 2026-12-05
+
+**Historique des tâches (étape 1 : enregistrement et lecture).** Chaque écriture d'une tâche conserve la version précédente.
+
+### Ajouté
+
+- `task history ID [--version N] [--diff] [--purge] [--all] [-y]` : versions (numéro, date, machine, commande, champs modifiés), contenu d'une
+  version, différences avant → après, purge d'une tâche ou de tout le projet ; tous les formats de sortie.
+- Réglages `[history] enabled` (true), `max_versions` (20) et `retention_days` (90 ; 0 = sans limite de durée), avec leurs variables `TODO_HISTORY_*`.
+- Base `todo_history` par projet, copiée dans les sauvegardes et restaurée avec elles (`undo`, `admin restore`) ; filet de sécurité d'une restauration compris.
+- `admin doctor` : `history_invalid`, `history_orphan`, `history_archived`, `history_stale`.
+
+### Règles
+
+- L'historique est local (la synchronisation ne l'échange pas) ; les versions reçues par `sync` y sont enregistrées.
+- Archivage : historique supprimé ; `archive restore` : version initiale. Suppression, `task move` et `admin reset` : historique supprimé.
+- Import : nouvelle tâche = version initiale ; `--update` = modification ordinaire ; `--replace` = versions initiales. L'export reste inchangé.
+- Aucun changement de comportement visible hors de ces commandes ; le retour en arrière (`task revert`) vient en 4.14.0.
+
 ## [4.12.0] - 2026-12-05
 
 **Description des projets.**
@@ -1122,6 +1141,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.13.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.13.0
 [4.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.12.0
 [4.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.11.0
 [4.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.10.0

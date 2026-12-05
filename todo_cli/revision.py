@@ -20,6 +20,7 @@ import time
 import uuid
 
 from . import config, reglages
+from . import historique as historique_mod
 
 CHAMPS = ("rev", "origine", "maj")
 _MOTIF_MACHINE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -133,14 +134,33 @@ def contenu_sans_revision(t):
     return {k: v for k, v in t.items() if k not in CHAMPS and k not in ("id", "projet")}
 
 
-def recopier(db, cle, t):
-    """Écrit `t` tel quel, révision comprise (version reçue d'une autre machine, déjà estampillée : on ne la re-date pas)."""
+def _stocke(db, cle):
+    """L'entrée stockée sous `cle` (dict), ou None."""
+    try:
+        brut = json.loads(db[cle].decode("utf-8")) if cle in db else None
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return brut if isinstance(brut, dict) else None
+
+
+def recopier(db, cle, t, historique=True):
+    """Écrit `t` tel quel, révision comprise (version reçue d'une autre machine, déjà estampillée : on ne la re-date pas).
+
+    `historique` : False pour une base qui n'a pas d'historique (l'archive, un autre projet)."""
+    avant = _stocke(db, cle) if historique else None
     db[cle] = json.dumps(t)
+    if historique:
+        historique_mod.noter(cle, avant, t)
     return t
 
 
-def ecrire(db, cle, t, *precedents):
-    """Écrit la tâche `t` dans la base DBM `db` sous la clé `cle`, estampillée (point d'entrée unique des écritures)."""
+def ecrire(db, cle, t, *precedents, historique=True):
+    """Écrit la tâche `t` dans la base DBM `db` sous la clé `cle`, estampillée (point d'entrée unique des écritures).
+
+    La version écrite entre dans l'historique de la tâche, sauf `historique=False` (l'archive et les autres projets n'en ont pas)."""
+    avant = _stocke(db, cle) if historique else None
     estampiller(t, *precedents)
     db[cle] = json.dumps(t)
+    if historique:
+        historique_mod.noter(cle, avant, t)
     return t
