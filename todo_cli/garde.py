@@ -28,10 +28,10 @@ def liens():
     return sorted(trouves)
 
 
-def etats():
-    """Les synchronisations de ce projet : `[{"url", "projet", "derniere"}]` (`derniere` : AAAA-MM-JJTHH:MM:SS, heure locale ; None si inconnue)."""
+def etats(dossier=None):
+    """Les synchronisations d'un projet (le courant par défaut) : `[{"url", "projet", "derniere"}]` (`derniere` : AAAA-MM-JJTHH:MM:SS, heure locale ; None si inconnue)."""
     trouves = []
-    for fichier in sorted(glob.glob(os.path.join(config.DB_DIR, "sync_*.json"))):
+    for fichier in sorted(glob.glob(os.path.join(dossier or config.DB_DIR, "sync_*.json"))):
         try:
             with open(fichier, encoding="utf-8") as f:
                 brut = json.load(f)

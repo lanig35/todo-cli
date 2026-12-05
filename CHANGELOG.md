@@ -3,6 +3,21 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.10.0] - 2026-12-04
+
+Interface web : **projets**.
+
+### Ajouté
+
+- Page `/projects` (menu *Projets*) : projets avec compteurs et liaisons de synchronisation (adresse, projet distant, dernière synchronisation) ;
+  création (avec « l'ouvrir ensuite »), ouverture, renommage (le projet affiché suit ; la liaison de synchronisation est conservée) et suppression
+  confirmée par la saisie du nom (corbeille ; `default` protégé). Les erreurs de la commande (nom invalide, projet existant…) sont affichées telles quelles.
+- Tests : `tests/test_web_projets.py` (21).
+
+### Modifié
+
+- `garde.etats(dossier=None)` accepte le dossier d'un projet (la page lit les états de chaque projet sans le sélectionner).
+
 ## [4.9.0] - 2026-12-04
 
 Interface web : **archive**.
@@ -1082,6 +1097,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.10.0
 [4.9.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.9.0
 [4.8.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.8.0
 [4.7.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.7.0

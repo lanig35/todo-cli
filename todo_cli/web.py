@@ -10,6 +10,7 @@ Jinja ; en-têtes CSP (aucun script en ligne), X-Frame-Options, Cache-Control: n
 import datetime
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import time
@@ -125,6 +126,23 @@ def enregistrer(app, moteur, token):
             lignes = [ligne.strip() for ligne in (erreur or sortie).splitlines() if ligne.strip()]
             raise ErreurApi(422, "failed", lignes[-1] if lignes else "L'opération a échoué.")
 
+    def ecrire_projet(mots, nom, *options, suivant=()):
+        """Commande `project …` (sortie JSON propre, y compris en cas d'erreur) : retourne l'objet, ou lève l'erreur détaillée."""
+        with moteur.ecriture:
+            code, sortie, erreur = moteur.lancer(mots, None, list(options), [nom, *suivant])
+        cache.clear()
+        try:
+            objet = json.loads(sortie)
+        except ValueError:
+            objet = None
+        if code == 0 and isinstance(objet, dict):
+            return objet
+        detail = objet.get("detail") if isinstance(objet, dict) else None
+        if not detail:
+            lignes = [ligne.strip() for ligne in (erreur or sortie).splitlines() if ligne.strip()]
+            detail = lignes[-1] if lignes else "L'opération a échoué."
+        raise ErreurApi(422, objet.get("erreur", "failed") if isinstance(objet, dict) else "failed", detail)
+
     def retour(defaut):
         return redirect(adresse_sure(request.form.get("next"), defaut))
 
@@ -221,6 +239,70 @@ def enregistrer(app, moteur, token):
         else:
             session.pop("projet", None)
         return redirect(url_for("accueil"))
+
+    # ------------------------------------------------------------------ projets
+    def nom_projet(valeur):
+        if not config._MOTIF_PROJET.match(valeur or ""):
+            raise ErreurApi(404, "unknown_project", "Projet introuvable.")
+        return valeur
+
+    @app.get("/projects")
+    def page_projets():
+        from . import garde
+        r = moteur.json(["project", "list"])
+        for p in r["projets"]:
+            p["synchro"] = garde.etats(p["dossier"])
+        return render_template("projets.html", projets=r["projets"], actif=projet_actif() or r["courant"])
+
+    @app.post("/projects")
+    def form_creer_projet():
+        nom = request.form.get("nom", "").strip()
+        if not config._MOTIF_PROJET.match(nom):
+            flash("Nom invalide : minuscules, chiffres, - et _, 32 caractères au plus, commençant par une lettre ou un chiffre.", "danger")
+            return redirect(url_for("page_projets"))
+        try:
+            ecrire_projet(["project", "create"], nom)
+        except ErreurApi as e:
+            flash(e.message, "danger")
+            return redirect(url_for("page_projets"))
+        if request.form.get("ouvrir"):
+            session["projet"] = nom
+            flash(f"Projet « {nom} » créé et ouvert.", "success")
+            return redirect(url_for("accueil"))
+        flash(f"Projet « {nom} » créé.", "success")
+        return redirect(url_for("page_projets"))
+
+    @app.post("/projects/<nom>/rename")
+    def form_renommer_projet(nom):
+        ancien, nouveau = nom_projet(nom), request.form.get("nouveau", "").strip()
+        if not config._MOTIF_PROJET.match(nouveau):
+            flash("Nouveau nom invalide : minuscules, chiffres, - et _, 32 caractères au plus.", "danger")
+            return redirect(url_for("page_projets"))
+        try:
+            ecrire_projet(["project", "rename"], ancien, suivant=[nouveau])
+        except ErreurApi as e:
+            flash(e.message, "danger")
+            return redirect(url_for("page_projets"))
+        if session.get("projet") == ancien:
+            session["projet"] = nouveau
+        flash(f"Projet « {ancien} » renommé en « {nouveau} ». Une liaison de synchronisation existante est conservée.", "success")
+        return redirect(url_for("page_projets"))
+
+    @app.post("/projects/<nom>/delete")
+    def form_supprimer_projet(nom):
+        nom = nom_projet(nom)
+        if request.form.get("confirmation", "").strip() != nom:
+            flash(f"Suppression annulée : tapez exactement « {nom} » pour confirmer.", "danger")
+            return redirect(url_for("page_projets"))
+        try:
+            ecrire_projet(["project", "delete"], nom, "-y", "--force")
+        except ErreurApi as e:
+            flash(e.message, "danger")
+            return redirect(url_for("page_projets"))
+        if session.get("projet") == nom:
+            session.pop("projet", None)
+        flash(f"Projet « {nom} » supprimé (déplacé dans la corbeille du dossier de données ; rien n'est supprimé sur les machines synchronisées).", "success")
+        return redirect(url_for("page_projets"))
 
     # ------------------------------------------------------------------ lecture
     @app.get("/")

@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf %}
+{% block titre %}Projets{% endblock %}
+{% block contenu %}
+<h1 class="h3 mb-3">Projets <small class="text-body-secondary fs-6">{{ projets|length }}</small></h1>
+
+<form method="post" action="{{ url_for('form_creer_projet') }}" class="card card-body shadow-sm mb-4">
+  {{ csrf() }}
+  <div class="row g-2 align-items-end">
+    <div class="col-md-5"><label class="form-label" for="p-nom">Nouveau projet</label>
+      <input class="form-control" id="p-nom" name="nom" required maxlength="32" pattern="[a-z0-9][a-z0-9_-]{0,31}" placeholder="perso, travail, courses…" title="Minuscules, chiffres, - et _"></div>
+    <div class="col-md-4"><div class="form-check"><input class="form-check-input" type="checkbox" id="p-ouvrir" name="ouvrir" value="1">
+      <label class="form-check-label" for="p-ouvrir">L'ouvrir ensuite</label></div></div>
+    <div class="col-md-3 text-md-end"><button class="btn btn-primary">Créer</button></div>
+  </div>
+</form>
+
+<div class="card shadow-sm"><div class="card-body p-2 p-md-3">
+<div class="table-responsive">
+<table class="table align-middle">
+  <thead><tr><th>Projet</th><th class="text-end">À faire</th><th class="text-end">Terminées</th><th class="text-end">Archivées</th><th>Synchronisation</th><th class="text-end">Actions</th></tr></thead>
+  <tbody>
+  {% for p in projets %}
+  <tr{% if p.projet == actif %} class="table-active"{% endif %}>
+    <td><span class="fw-semibold">{{ p.projet }}</span>{% if p.projet == actif %} <span class="badge text-bg-primary">affiché</span>{% endif %}</td>
+    <td class="text-end">{{ p.a_faire }}</td><td class="text-end">{{ p.terminees }}</td><td class="text-end">{{ p.archivees }}</td>
+    <td>{% for s in p.synchro %}<div class="small"><span title="{{ s.url }}">🔄 {{ s.url }}{% if s.projet != p.projet %} → <code>{{ s.projet }}</code>{% endif %}</span>
+      <span class="text-body-secondary">{% if s.derniere %}· {{ s.derniere.replace('T', ' ')[:16] }}{% else %}· date inconnue{% endif %}</span></div>
+      {% else %}<span class="text-body-secondary">—</span>{% endfor %}</td>
+    <td class="text-end text-nowrap">
+      <form method="post" action="{{ url_for('changer_projet') }}" class="d-inline">
+        {{ csrf() }}<input type="hidden" name="projet" value="{{ p.projet }}">
+        <button class="btn btn-sm btn-outline-primary"{% if p.projet == actif %} disabled{% endif %}>Ouvrir</button>
+      </form>
+      <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#r-{{ loop.index }}" aria-expanded="false" aria-controls="r-{{ loop.index }}">Renommer</button>
+      {% if p.projet != 'default' %}<button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="collapse" data-bs-target="#d-{{ loop.index }}" aria-expanded="false" aria-controls="d-{{ loop.index }}">Supprimer</button>{% endif %}
+    </td>
+  </tr>
+  <tr class="collapse" id="r-{{ loop.index }}"><td colspan="6">
+    <form method="post" action="{{ url_for('form_renommer_projet', nom=p.projet) }}" class="row g-2 align-items-end">
+      {{ csrf() }}
+      <div class="col-md-5"><label class="form-label" for="rn-{{ loop.index }}">Nouveau nom de « {{ p.projet }} »</label>
+        <input class="form-control" id="rn-{{ loop.index }}" name="nouveau" required maxlength="32" pattern="[a-z0-9][a-z0-9_-]{0,31}"></div>
+      <div class="col-auto"><button class="btn btn-outline-primary">Renommer</button></div>
+      {% if p.synchro %}<div class="col-12 small text-body-secondary">La liaison de synchronisation est conservée : le nom du projet sur la référence ne change pas.</div>{% endif %}
+    </form></td></tr>
+  {% if p.projet != 'default' %}
+  <tr class="collapse" id="d-{{ loop.index }}"><td colspan="6">
+    <form method="post" action="{{ url_for('form_supprimer_projet', nom=p.projet) }}" class="row g-2 align-items-end">
+      {{ csrf() }}
+      <div class="col-md-6"><label class="form-label" for="dl-{{ loop.index }}">Tapez <code>{{ p.projet }}</code> pour supprimer ce projet ({{ p.a_faire + p.terminees + p.archivees }} tâche{{ 's' if p.a_faire + p.terminees + p.archivees > 1 }})</label>
+        <input class="form-control" id="dl-{{ loop.index }}" name="confirmation" autocomplete="off" required></div>
+      <div class="col-auto"><button class="btn btn-danger">Supprimer</button></div>
+      <div class="col-12 small text-body-secondary">Le dossier est déplacé dans la corbeille du dossier de données (récupérable à la main).{% if p.synchro %} Le projet distant n'est pas touché : la suppression d'un projet n'est pas propagée.{% endif %}</div>
+    </form></td></tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</div></div>
+{% endblock %}
