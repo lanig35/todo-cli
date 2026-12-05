@@ -20,7 +20,8 @@ from .tui_modele import Etat
 AIDE_LISTE = ("j/k ↑↓ naviguer · Entrée fiche · a ajouter · i capturer · I boîte · v trié · d terminer · s démarrer · p reporter · m déplacer · x supprimer · "
               "/ chercher · P projet · ? aide · q quitter")
 AIDE_FICHE = ("j/k défiler · [ ] étape · Espace cocher · + ajouter · E texte · < > ordre · X suppr. étape · "
-              "e D w t ! n · d s p m x v · Esc retour")
+              "e D w t ! n · d s p m x v · H historique · Esc retour")
+AIDE_HISTORIQUE = " j/k version · R restaurer · Esc retour à la fiche"
 TEXTE_AIDE = [
     ("Liste", ""),
     ("  j k ↑ ↓ PgUp PgDn Home End", "naviguer"),
@@ -52,6 +53,7 @@ TEXTE_AIDE = [
     ("  Espace", "cocher / décocher l'étape sélectionnée"),
     ("  +  E  X", "ajouter une étape · modifier son texte · supprimer l'étape (20 au plus par tâche)"),
     ("  <  >", "monter / descendre l'étape"),
+    ("  H", "historique de la tâche : j/k choisit une version (comparée à l'état actuel), R la restaure (annulable : todo undo)"),
     ("  Esc / q / h", "retour à la liste"),
 ]
 
@@ -183,6 +185,25 @@ def lignes_fiche(t, n, sel=None):
     return L
 
 
+def lignes_historique(versions, sel, comparaison, n):
+    """[(texte, style)] : versions (la plus récente d'abord, `▸` sur la sélection) puis sa comparaison avec l'état actuel."""
+    L = [("Versions (la première est l'état actuel)", "gras")]
+    for i, v in enumerate(versions):
+        champs = ", ".join(v.get("champs") or []) or "(version initiale)"
+        L.append((tronquer(("▸ " if i == sel else "  ") + f"v{v['n']}  {v.get('date') or '—'}  {v.get('origine') or '—'} · {v.get('commande') or '—'}  {champs}", n),
+                  "cyan" if i == sel else "normal"))
+    L.append(("", "normal"))
+    if comparaison is None:
+        L.append(("C'est l'état actuel de la tâche.", "dim"))
+    elif not comparaison:
+        L.append(("Même contenu que l'état actuel : rien à restaurer.", "dim"))
+    else:
+        L.append((f"Version {versions[sel]['n']} → état actuel", "gras"))
+        for champ, avant, apres in comparaison:
+            L.append((tronquer(f"  {champ:<16} {avant} → {apres}", n), "normal"))
+    return L
+
+
 def lignes_agenda(ag, n, aujourdhui=""):
     L = [(f"Agenda {ag['debut']} → {ag['fin']}", "gras"), ("", "normal")]
     if ag.get("en_retard"):
@@ -305,14 +326,17 @@ class Ecran:
             return
         titre = {"liste": f" todo · {e.nom_projet()} · {e.libelle_filtres()} · {self.compte_taches()}",
                  "fiche": f" todo · {e.nom_projet()} · fiche", "page": f" todo · {self.titre_page}",
-                 "aide": " todo · aide"}[self.mode]
+                 "aide": " todo · aide", "historique": f" todo · {e.nom_projet()} · historique"}[self.mode]
         s.attron(curses.A_REVERSE)
         self.ecrire(0, 0, ajuster(titre, w))
         s.attroff(curses.A_REVERSE)
         if self.mode == "liste":
             self.dessiner_liste(h, w)
         else:
-            lignes = lignes_fiche(e.fiche, w - 2, e.etape) if self.mode == "fiche" and e.fiche else self.page
+            if self.mode == "historique":
+                lignes = lignes_historique(e.versions, e.version_sel, e.comparer_version(), w - 2)
+            else:
+                lignes = lignes_fiche(e.fiche, w - 2, e.etape) if self.mode == "fiche" and e.fiche else self.page
             visibles = h - 3
             if self.suivre_etape and self.mode == "fiche":      # garde l'étape sélectionnée à l'écran
                 self.suivre_etape = False
@@ -327,7 +351,8 @@ class Ecran:
             niveau, texte = "info", self.attente
         style = {"erreur": "rouge", "ok": "vert", "info": "jaune"}.get(niveau, "normal")
         self.ecrire(h - 2, 0, ajuster(" " + texte, w), self.styles[style])
-        aide = {"liste": AIDE_LISTE, "fiche": AIDE_FICHE, "page": " j/k défiler · q retour", "aide": " j/k défiler · q retour"}[self.mode]
+        aide = {"liste": AIDE_LISTE, "fiche": AIDE_FICHE, "page": " j/k défiler · q retour", "aide": " j/k défiler · q retour",
+               "historique": AIDE_HISTORIQUE}[self.mode]
         self.ecrire(h - 1, 0, tronquer(" " + aide, w - 1), self.styles["dim"])
         s.refresh()
 
@@ -589,6 +614,9 @@ class Ecran:
                 self.faire(e.modifier, {"tags": [x.strip() for x in texte.split(",") if x.strip()]})
         elif c == "r":
             self.faire(e.ouvrir_fiche, t["id"])
+        elif c == "H":
+            if self.faire(e.ouvrir_historique):
+                self.mode, self.defilement = "historique", 0
         elif c in ("[", "]"):
             e.bouger_etape(-1 if c == "[" else 1)
             self.suivre_etape = True
@@ -617,6 +645,22 @@ class Ecran:
             self.commande_commune(c)
         if self.mode == "fiche" and not e.fiche:             # fiche fermée par un déplacement ou une suppression
             self.mode = "liste"
+        return True
+
+    def touche_historique(self, c):
+        e = self.etat
+        if c in ("\x1b", "q", "h", curses.KEY_LEFT):
+            self.mode = "fiche"
+        elif c in ("j", curses.KEY_DOWN):
+            e.bouger_version(1)
+        elif c in ("k", curses.KEY_UP):
+            e.bouger_version(-1)
+        elif c == "R":
+            v = e.version_choisie()
+            if e.version_sel == 0:
+                e.dire("Choisissez une version antérieure à l'état actuel.", "info")
+            elif v and self.confirmer(f"Restaurer la version {v['n']} ?") and self.faire(e.restaurer_version):
+                self.mode = "fiche"
         return True
 
     def touche_page(self, c):
@@ -685,6 +729,8 @@ class Ecran:
                         return
                 elif self.mode == "fiche":
                     self.touche_fiche(c)
+                elif self.mode == "historique":
+                    self.touche_historique(c)
                 else:
                     self.touche_page(c)
             except ErreurClient as e:

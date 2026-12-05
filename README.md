@@ -996,6 +996,11 @@ une case ☐ / ☑ par étape (un clic coche ou décoche), le texte modifiable e
 « Étapes ». Dans les listes (accueil, agenda, vues), un badge `☑ 2/5` renvoie vers la checklist. Les badges `📝 2` (notes) et `📎 1` (pièces jointes) donnent le nombre de chacune et renvoient vers la section correspondante de la fiche ; ils n'apparaissent que s'il y en a, et la fiche affiche le nombre à côté des titres « Notes » et « Pièces jointes ». Un clic sur une fiche modifiée ailleurs est refusé (ETag), comme
 pour les autres formulaires ; `[steps] auto_done` et `[steps] on_done` s'appliquent (message « la tâche est terminée », ou refus expliqué).
 
+**Historique.** Le bouton « 🕘 Historique » de la fiche ouvre `/tasks/ID/history` : les versions de la tâche (la plus récente, l'état actuel, en
+premier ; numéro, date, machine, commande, champs modifiés). « Comparer » montre, champ par champ, la version choisie et l'état actuel ;
+« Restaurer cette version » (avec confirmation) lance `task revert` : une écriture ordinaire, annulable par `todo undo`, refusée si la tâche
+a été modifiée ailleurs entre-temps (ETag), comme les autres formulaires.
+
 Comme l'API, l'interface ne touche pas à la base : chaque action lance le CLI (hooks, journal, verrous et `todo undo` inclus ;
 un hook « avant » qui refuse s'affiche comme un message d'erreur). Une fiche modifiée ailleurs entre l'ouverture du formulaire
 et l'enregistrement n'est pas écrasée : un message demande de la relire.
@@ -1104,6 +1109,7 @@ todo tui --url https://todo.example.org -p perso
 | `a` | ajouter, en saisie rapide (`Appeler Paul demain !high #pro`) |
 | `i` `I` `v` | capturer dans la boîte (une idée à trier plus tard) · afficher la boîte, ou revenir aux tâches · « c'est trié » (liste ou fiche) |
 | `[` `]` `Espace` | dans la fiche : étape précédente / suivante · cocher ou décocher l'étape sélectionnée (▸) |
+| `H` | dans la fiche : historique de la tâche (`j` `k` choisissent une version, comparée à l'état actuel ; `R` la restaure après confirmation ; `Esc` revient à la fiche) |
 | `+` `E` `X` `<` `>` | dans la fiche : ajouter une étape · modifier son texte · la supprimer · la monter ou la descendre |
 | `d` `s` `p` `m` `x` | terminer ou rouvrir · démarrer ou arrêter · reporter · déplacer · supprimer |
 | `e` `n` `!` | modifier le titre · ajouter une note · changer la priorité (dans la fiche aussi : `D` description, `w` échéance, `t` tags) |
@@ -1837,7 +1843,8 @@ source soit modifiée, donc un incident ne peut laisser qu'un doublon, jamais pe
 ### Historique d'une tâche
 
 Chaque écriture d'une tâche conserve son ancienne version : on peut consulter l'historique d'une tâche et voir ce qui a changé
-(description, note, échéance…) et revenir à une version antérieure (`task revert`).
+(description, note, échéance…) et revenir à une version antérieure (`task revert`). L'interface web et la TUI offrent les mêmes gestes
+(voir « Interface web » et « Interface texte (TUI) »).
 
 ```bash
 todo task history ID                    # versions : numéro, date, machine, commande, champs modifiés (la dernière est l'état actuel)

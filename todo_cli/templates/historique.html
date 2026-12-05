@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf %}
+{% block titre %}Historique · {{ t.titre }}{% endblock %}
+{% block contenu %}
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ url_for('accueil') }}">Tâches</a></li>
+  <li class="breadcrumb-item"><a href="{{ url_for('detail', id_=t.id) }}">{{ t.id[:8] }}</a></li>
+  <li class="breadcrumb-item active" aria-current="page">Historique</li></ol></nav>
+<h1 class="h3 mb-3">Historique · {{ t.titre }}</h1>
+
+{% if not versions %}
+<p class="text-body-secondary">Aucun historique pour cette tâche (désactivé, supprimé ou tâche jamais modifiée depuis l'activation).</p>
+{% else %}
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card shadow-sm"><ul class="list-group list-group-flush">
+      {% for v in versions|reverse %}
+      <li class="list-group-item{% if comparaison and comparaison.n == v.n %} active{% endif %}">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <div><strong>v{{ v.n }}</strong>{% if loop.first %} <span class="badge text-bg-primary">actuelle</span>{% endif %}
+            <span class="small">{{ v.date or '—' }}</span>
+            <div class="small{% if not (comparaison and comparaison.n == v.n) %} text-body-secondary{% endif %}">{{ v.origine or '—' }} · {{ v.commande or '—' }}
+              · {{ v.champs|join(', ') if v.champs else '(version initiale)' }}</div></div>
+          {% if not loop.first %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('page_historique', id_=t.id, version=v.n) }}">Comparer</a>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul></div>
+  </div>
+  <div class="col-lg-6">
+    {% if comparaison and comparaison.lignes is not none %}
+    <div class="card shadow-sm"><div class="card-body">
+      <h2 class="h5">Version {{ comparaison.n }} → état actuel</h2>
+      {% if comparaison.lignes %}
+      <table class="table table-sm"><thead><tr><th>Champ</th><th>Version {{ comparaison.n }}</th><th>Actuel</th></tr></thead><tbody>
+        {% for champ, avant, apres in comparaison.lignes %}
+        <tr><td>{{ champ }}</td><td class="text-break">{{ avant }}</td><td class="text-break">{{ apres }}</td></tr>
+        {% endfor %}</tbody></table>
+      <form method="post" action="{{ url_for('form_revenir', id_=t.id) }}"
+            data-confirm="Restaurer la version {{ comparaison.n }} ? L'état actuel reste dans l'historique et « todo undo » annule la restauration.">
+        {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}"><input type="hidden" name="to" value="{{ comparaison.n }}">
+        <button class="btn btn-primary">Restaurer cette version</button>
+      </form>
+      {% else %}<p class="text-body-secondary mb-0">Cette version a le même contenu que l'état actuel : rien à restaurer.</p>{% endif %}
+    </div></div>
+    {% elif comparaison %}
+    <p class="text-body-secondary">C'est l'état actuel de la tâche.</p>
+    {% else %}
+    <p class="text-body-secondary">Choisissez une version à comparer avec l'état actuel.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

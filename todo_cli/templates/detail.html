@@ -17,6 +17,7 @@
     {% else %}
       {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', suivant, '↺ Rouvrir') }}
     {% endif %}
+    <a class="btn btn-outline-secondary" href="{{ url_for('page_historique', id_=t.id) }}">🕘 Historique</a>
     <form method="post" action="{{ url_for('form_supprimer', id_=t.id) }}" class="d-inline" data-confirm="Supprimer cette tâche ? (annulable avec « todo undo »)">
       {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
       <button class="btn btn-outline-danger">Supprimer</button>
