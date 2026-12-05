@@ -644,7 +644,7 @@ on_add = sh -c 'echo "$TODO_PROJECT: $TODO_TITLE" >> ~/todo-ajouts.log'
 on_change = rsync -a ~/.local/share/todo/ serveur:todo/
 ```
 
-- **Événements** : `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_remove`, `on_move`,
+- **Événements** : `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_revert`, `on_remove`, `on_move`,
   `on_step_add`, `on_step_done`, `on_step_undone`
   (une exécution par tâche touchée) et `on_change` (après toute commande qui modifie quelque chose, y compris `undo`, `import`
   ou `archive` ; une seule exécution si la commande ne vise aucune tâche). Le hook propre à la commande passe avant `on_change`.
@@ -909,6 +909,8 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
+| `GET /tasks/ID/history` | versions de la tâche (`?version=N`, `?diff=true`) |
+| `POST /tasks/ID/revert` | revient à une version : `{"to": N}` (facultatif : dernière version dont le contenu diffère) ; `If-Match` accepté ; rend la tâche et `ETag` |
 | `POST /tasks/ID/done` `undone` `start` `unstart` `postpone` `move` | actions ; corps facultatif : `note`, `at` (start), `to` (postpone : date, move : projet), `force` (done : malgré des étapes ouvertes) |
 | `POST /tasks/ID/steps` | ajoute à la checklist : `{"texte": "…"}` ou `{"etapes": ["…", "…"]}` (20 au plus, lot tout ou rien) → `201` |
 | `POST /tasks/ID/steps/N/done` `undone` `move` · `PATCH` · `DELETE /tasks/ID/steps/N` | cocher, décocher, déplacer (`{"to": 1}`), modifier (`{"texte": "…"}`), supprimer ; `N` = numéro ou identifiant stable (`s3`) ; rendent la tâche, `progression` et `ETag` (`If-Match` accepté) |
@@ -1835,7 +1837,7 @@ source soit modifiée, donc un incident ne peut laisser qu'un doublon, jamais pe
 ### Historique d'une tâche
 
 Chaque écriture d'une tâche conserve son ancienne version : on peut consulter l'historique d'une tâche et voir ce qui a changé
-(description, note, échéance…). Le retour en arrière sur une version est prévu à l'étape suivante (4.14).
+(description, note, échéance…) et revenir à une version antérieure (`task revert`).
 
 ```bash
 todo task history ID                    # versions : numéro, date, machine, commande, champs modifiés (la dernière est l'état actuel)
@@ -1844,12 +1846,22 @@ todo task history ID --diff             # pour chaque version, avant → après 
 todo task history ID --version 3 --diff # seulement les changements apportés par la version 3
 todo task history ID --purge            # supprime l'historique de cette tâche
 todo task history --purge --all -y      # ... de toutes les tâches du projet
+todo task revert ID                     # revient à la dernière version dont le contenu diffère de l'état actuel
+todo task revert ID --to 3              # revient à la version 3
+todo task revert ID --to 3 --dry-run    # montre ce qui changerait, sans rien écrire
 ```
 
 - Les formats habituels (`--format text|table|plain|json`) s'appliquent. Une écriture qui ne change rien ne crée pas de version.
 - L'historique est **local à chaque machine** : la synchronisation ne l'échange pas (une version reçue d'une autre machine y est une version comme une autre).
 - Il est **borné** : `[history] max_versions` versions par tâche (20) et `[history] retention_days` jours (90 ; 0 = sans limite de durée), la plus
   récente étant toujours gardée. `[history] enabled = false` n'enregistre plus rien.
+- `task revert` est une **écriture ordinaire** : elle crée une nouvelle version (commande `revert`) et n'efface rien, donc on peut
+  revenir sur un retour. Elle fait une sauvegarde (`undo` l'annule), déclenche les hooks `on_revert` / `on_change` et le webhook, et
+  s'inscrit au journal des changements. Les dépendances vers des tâches disparues sont retirées (avec un avertissement) ; les pièces
+  jointes détachées depuis sont récupérées de la corbeille si elles y sont encore, celles ajoutées depuis y sont mises. Avec `--format json`,
+  la tâche écrite est rendue comme pour les autres commandes d'écriture.
+- Les fichiers d'une pièce jointe détachée restent dans la corbeille `attachments/.trash/` pendant `[history] attachments_days` jours
+  (30 ; 0 = jusqu'à `attachment gc`), puis sont supprimés automatiquement à la prochaine mise à la corbeille.
 - Une tâche **archivée** n'a pas d'historique : il est supprimé à l'archivage, et repart d'une version initiale si la tâche est récupérée
   (`archive restore`). **Supprimer** une tâche supprime son historique ; `task move` aussi (la tâche repart de zéro dans le projet d'arrivée).
 - Il est **inclus dans les sauvegardes** : `undo` et `admin restore` ramènent l'historique avec les tâches (et la sauvegarde faite avant une
@@ -1947,6 +1959,7 @@ stale_after = 24       # heures avant que `reminder` signale une synchronisation
 enabled = true          # conserve les versions successives des tâches (`task history`)
 max_versions = 20       # versions conservées par tâche
 retention_days = 90     # jours de conservation d'une version ; 0 = pas de limite de durée
+attachments_days = 30   # jours de conservation en corbeille d'une pièce détachée ; 0 = jusqu'à `attachment gc`
 
 [attachments]
 max_size = 10           # taille maximale d'une pièce jointe, en Mo (0 = pas de limite)
@@ -1957,7 +1970,7 @@ opener =                # commande d'ouverture (less, evince…) ; vide = xdg-op
 enabled = true          # false : aucun hook n'est lancé
 timeout = 10            # secondes accordées à un hook
 on_add =                # commande lancée pour chaque tâche ajoutée (idem on_done, on_undone, on_start, on_unstart,
-                        # on_edit, on_postpone, on_remove, on_move, on_step_add, on_step_done, on_step_undone) ; vide = rien
+                        # on_edit, on_postpone, on_revert, on_remove, on_move, on_step_add, on_step_done, on_step_undone) ; vide = rien
 before_add =            # commande lancée AVANT add ; un code de sortie non nul refuse l'ajout
 before_done =           # commande lancée AVANT done, pour chaque tâche ; un code non nul refuse
 on_change =             # commande lancée après toute commande qui modifie quelque chose
@@ -2043,7 +2056,7 @@ soon = 0
 | `hooks` | `webhook_queue_max` | `500` | `TODO_HOOKS_WEBHOOK_QUEUE_MAX` | — |
 | `hooks` | `webhook_retention` | `7` (jours) | `TODO_HOOKS_WEBHOOK_RETENTION` | — |
 | `hooks` | `before_add`, `before_done` | *(vide)* | `TODO_HOOKS_BEFORE_ADD`, `TODO_HOOKS_BEFORE_DONE` | — |
-| `hooks` | `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_remove`, `on_move`, `on_step_add`, `on_step_done`, `on_step_undone`, `on_change` | *(vide)* | `TODO_HOOKS_ON_DONE`… | — |
+| `hooks` | `on_add`, `on_done`, `on_undone`, `on_start`, `on_unstart`, `on_edit`, `on_postpone`, `on_revert`, `on_remove`, `on_move`, `on_step_add`, `on_step_done`, `on_step_undone`, `on_change` | *(vide)* | `TODO_HOOKS_ON_DONE`… | — |
 | `list` | `limit` | `0` (illimité) | `TODO_LIST_LIMIT` | `--limit` (`--limit 0` annule le réglage) |
 | `list` | `overdue_first` | `true` | `TODO_LIST_OVERDUE_FIRST` | `--overdue-first`, `--no-overdue-first` |
 | `add` | `priority` | `medium` | `TODO_ADD_PRIORITY` | `--prio` (et `+`/`!priorité` dans le titre) |
@@ -2077,6 +2090,7 @@ soon = 0
 | `history` | `enabled` | `true` | `TODO_HISTORY_ENABLED` | — |
 | `history` | `max_versions` | `20` | `TODO_HISTORY_MAX_VERSIONS` | — |
 | `history` | `retention_days` | `90` (jours ; 0 = sans limite) | `TODO_HISTORY_RETENTION_DAYS` | — |
+| `history` | `attachments_days` | `30` (jours ; 0 = jusqu'à `attachment gc`) | `TODO_HISTORY_ATTACHMENTS_DAYS` | — |
 | `log` | `level` | `info` | `TODO_LOG_LEVEL` | `--log-level` |
 | `log` | `target` | `auto` | `TODO_LOG_TARGET` | — |
 | `log` | `file` | `~/.local/state/todo/todo.log` | `TODO_LOG_FILE` | — |

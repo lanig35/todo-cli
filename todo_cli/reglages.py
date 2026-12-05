@@ -198,7 +198,7 @@ REGLAGES = (
               f"Commande lancée pour chaque tâche touchée par `{cmd}` (voir README : variables TODO_* et JSON sur l'entrée "
               "standard ; pas de shell, utiliser `sh -c '…'` pour des variables ou des pipes).")
       for evt, cmd in (("add", "add"), ("done", "done"), ("undone", "task undone"), ("start", "task start"),
-                       ("unstart", "task unstart"), ("edit", "task edit"), ("postpone", "postpone"),
+                       ("unstart", "task unstart"), ("edit", "task edit"), ("postpone", "postpone"), ("revert", "task revert"),
                        ("remove", "task remove"), ("move", "task move"), ("step_add", "step add"),
                        ("step_done", "step done"), ("step_undone", "step undone"))),
     Reglage("hooks", "before_add", "texte", "",
@@ -245,6 +245,9 @@ REGLAGES = (
             "Versions conservées par tâche (la plus récente est toujours gardée).", minimum=1),
     Reglage("history", "retention_days", "int", 90,
             "Jours pendant lesquels une version est conservée ; 0 = pas de limite de durée.", minimum=0),
+    Reglage("history", "attachments_days", "int", 30,
+            "Jours pendant lesquels le fichier d'une pièce jointe supprimée ou retirée reste dans la corbeille (`task revert` peut alors le remettre) ; 0 = jamais purgé tout seul.",
+            minimum=0),
     Reglage("sync", "stale_after", "int", 24,
             "Heures après lesquelles `reminder` signale que la dernière synchronisation est ancienne (projets déjà synchronisés) ; 0 = pas d'alerte.",
             minimum=0),

@@ -48,7 +48,7 @@ _STATUT_ERREUR = {"unknown_id": 404, "unknown_project": 404, "invalid_target_pro
                   "db_locked": 503, "dependency_cycle": 409, "hook_refused": 409, "hook_timeout": 409,
                   "hook_unavailable": 409, "hook_invalid": 409, "hook_error": 409, "not_done": 409,
                   "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409, "invalid_step_number": 404,
-                  "open_steps": 409, "confirmation_required": 409}
+                  "open_steps": 409, "confirmation_required": 409, "no_history": 409, "no_previous_version": 409, "unknown_version": 404}
 _STATUT_422 = ("invalid_date", "invalid_priority", "invalid_repeat", "invalid_duration", "empty_title", "empty_note",
                "note_too_long", "recurrence_needs_due", "date_out_of_range", "invalid_combination",
                "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input", "empty_step", "step_too_long",
@@ -457,6 +457,36 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
     def afficher(id_):
         tache = moteur.json(["show"], projet_demande(), positionnels=[identifiant(id_)])
         return repondre(tache, etag=etag_de(tache))
+
+    @app.get(PREFIXE + "/tasks/<id_>/history")
+    def historique_(id_):
+        """Versions successives d'une tâche ; `?version=N` : le contenu de cette version ; `?diff=true` : les changements de chaque version."""
+        options = []
+        if "version" in request.args:
+            if not request.args["version"].isdigit() or int(request.args["version"]) < 1:
+                raise ErreurApi(400, "invalid_parameter", "« version » doit être un entier positif")
+            options.append(f"--version={request.args['version']}")
+        if request.args.get("diff", "").lower() in ("1", "true", "yes"):
+            options.append("--diff")
+        return repondre(moteur.json(["task", "history"], projet_demande(), options, positionnels=[identifiant(id_)]))
+
+    @app.post(PREFIXE + "/tasks/<id_>/revert")
+    def revenir(id_):
+        """Remet la tâche dans une version antérieure (`{"to": N}`, par défaut la précédente) : une écriture ordinaire, annulable."""
+        id_ = identifiant(id_)
+        corps = corps_json(obligatoire=False)
+        if set(corps) - {"to"}:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(set(corps) - {'to'}))}")
+        options = []
+        if "to" in corps:
+            if not isinstance(corps["to"], int) or isinstance(corps["to"], bool) or corps["to"] < 1:
+                raise ErreurApi(400, "invalid_body", "« to » doit être un entier positif (numéro de version)")
+            options.append(f"--to={corps['to']}")
+        projet = projet_demande()
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["task", "revert"], projet, options, [id_])
+        return resultat_ecriture(resultat)
 
     @app.get(PREFIXE + "/next")
     def prochaines():

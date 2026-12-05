@@ -563,6 +563,13 @@ def _args_historique(p):
     p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie")
 
 
+def _args_revert(p):
+    p.add_argument('id', type=str, help="UUID cible (préfixe unique accepté)")
+    p.add_argument('--to', type=int, default=None, metavar='N', help="Version à remettre (numéro donné par `task history`) ; par défaut la précédente")
+    p.add_argument('--dry-run', action='store_true', dest='dry_run', help="Montrer les changements sans rien écrire")
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : l'objet d'écriture habituel)")
+
+
 def _instant(valeur):
     """Type argparse de --at : instant passé (voir filtres.parser_instant)."""
     try:
@@ -1114,6 +1121,7 @@ _GROUPES = [
         ('add', 'add', _args_add, 'Créer une nouvelle tâche', {}),
         ('list', 'list', _args_list, 'Afficher et filtrer les tâches', {}),
         ('show', 'show', _args_show, "Afficher le détail complet d'une tâche", {}),
+        ('revert', 'revert', _args_revert, "Remettre une tâche dans une version antérieure (voir `task history`)", {}),
         ('history', 'history', _args_historique, "Versions successives d'une tâche (--version, --diff, --purge)", {}),
         ('edit', 'edit', _args_edit, 'Modifier une tâche', {}),
         ('done', 'done', _args_done, 'Clôturer une ou plusieurs tâches', {}),
@@ -1367,7 +1375,7 @@ def _mode_verrou(args):
         return verrou.PARTAGE
     if c == 'import' and args.dry_run:
         return verrou.PARTAGE
-    if c in ('done', 'undone', 'postpone', 'remove', 'edit', 'start', 'unstart') and args.dry_run:
+    if c in ('done', 'undone', 'postpone', 'remove', 'edit', 'revert', 'start', 'unstart') and args.dry_run:
         return verrou.PARTAGE          # simulation : ne modifie rien (ni archivage automatique)
     return verrou.EXCLUSIF
 
@@ -1587,6 +1595,8 @@ def main():
                       avant=avant, apres=apres, filtres=filtres, colonnes=_colonnes_effectives(args))
     elif args.commande == 'show':
         succes = afficher_tache(args.id, args.format)
+    elif args.commande == 'revert':
+        succes = versions.commande_revert(args.id, args.to, args.dry_run, args.format or 'text')
     elif args.commande == 'history':
         succes = versions.commande_historique(args.id, args.version, args.diff, args.purge, args.tout, not args.yes, resoudre_format(args.format or 'auto'))
     elif args.commande == 'start':

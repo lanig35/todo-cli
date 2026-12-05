@@ -3,9 +3,10 @@ import dbm
 import json
 import sys
 
-from . import config, couleurs, historique, journal
+from . import config, couleurs, historique, journal, pieces_jointes, revision
 from .formats import imprimer_plain, tableau
-from .stockage import _base_existe, _resoudre_id
+from .sauvegardes import sauvegarder_base
+from .stockage import _base_existe, _normaliser_tache, _resoudre_id
 
 _COURT = 60
 
@@ -182,3 +183,109 @@ def _purger_tout(confirmer, fmt):
     elif fmt == "text":
         print(f" 🧹 Historique supprimé pour {nb} tâche(s).")
     return True
+
+
+# ---------------------------------------------------------------------------- retour en arrière
+def _refus(raison, message):
+    journal.echec(raison)
+    print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} {message}", file=sys.stderr)
+    return False
+
+
+def _cible(versions, courant, numero):
+    """(index de la version à remettre, None) ou (None, message de refus). Par défaut : la plus récente dont le contenu diffère de l'état actuel."""
+    if numero is not None:
+        for i, v in enumerate(versions):
+            if v["n"] == numero:
+                return i, None
+        return None, f"Version {numero} introuvable (disponibles : {', '.join(str(v['n']) for v in versions)})."
+    for i in range(len(versions) - 1, -1, -1):
+        if historique.champs_modifies(versions[i]["tache"], courant):
+            return i, None
+    return None, "Aucune version antérieure à remettre : la tâche n'a jamais été modifiée depuis le début de son historique."
+
+
+def _pieces_noms(t):
+    return [p["nom"] for p in t.get("pieces_jointes") or [] if isinstance(p, dict) and p.get("nom")]
+
+
+def commande_revert(id_recherche, numero=None, dry_run=False, fmt="text"):
+    """`task revert ID [--to N] [--dry-run]` : remet la tâche dans une version antérieure. C'est une écriture ordinaire : nouvelle
+    révision, nouvelle version dans l'historique, sauvegarde, hooks ; `task revert` (ou `undo`) l'annule."""
+    if not id_recherche:
+        return _refus("missing_argument", "Indiquez l'identifiant de la tâche.")
+    if not _base_existe():
+        print(f" 📋 {couleurs.CLR_DIM}La liste est vide, rien à remettre.{couleurs.CLR_RESET}")
+        return False
+    avertissements = []
+    with dbm.open(config.DB_NAME, "r" if dry_run else "w") as db:
+        cle = _resoudre_id(db, id_recherche)
+        if cle is None:
+            return False
+        identifiant = cle.decode("utf-8", errors="replace")
+        try:
+            brut = json.loads(db[cle].decode("utf-8"))
+            courante = _normaliser_tache(db[cle])
+        except ValueError:
+            return _refus("corrupted_entry", "Cette entrée est corrompue et ne peut pas être remise dans une version antérieure.")
+        versions = historique.lire(identifiant)
+        if not versions:
+            return _refus("no_history", "Aucune version enregistrée pour cette tâche : l'historique commence à sa prochaine modification.")
+        actuel = revision.contenu_sans_revision(courante)
+        i, probleme = _cible(versions, actuel, numero)
+        if probleme:
+            return _refus("no_previous_version" if numero is None else "unknown_version", probleme)
+        version = versions[i]
+        cible = dict(version["tache"])
+        changes = historique.champs_modifies(actuel, cible)
+        if not changes:
+            print(f" ↩️  {couleurs.CLR_DIM}La tâche est déjà dans l'état de la version {version['n']} : rien à faire.{couleurs.CLR_RESET}", file=sys.stderr)
+            return True
+        absentes = [d for d in cible.get("apres") or [] if d not in db]
+        if absentes:
+            cible["apres"] = [d for d in cible["apres"] if d not in absentes]
+            avertissements.append("n'attend plus " + ", ".join(a[:8] for a in absentes) + " (tâche(s) supprimée(s) ou archivée(s) depuis)")
+        if brut.get("suivante") and not cible.get("suivante"):
+            avertissements.append("l'occurrence suivante de cette tâche récurrente est déjà créée : elle n'est pas retirée")
+        nouveau = {**{k: brut[k] for k in ("id", "projet") if k in brut}, **cible}
+        a_ranger = [n for n in _pieces_noms(courante) if n not in _pieces_noms(cible)]
+        a_retrouver = [p for p in cible.get("pieces_jointes") or [] if isinstance(p, dict) and p.get("nom") and not p.get("lien")
+                       and p["nom"] not in _pieces_noms(courante)]
+        manquantes = []
+        if not dry_run:
+            for p in a_retrouver:
+                if pieces_jointes.retrouver(identifiant, p["nom"]) is None:
+                    manquantes.append(p["nom"])
+            revision.ecrire(db, cle, nouveau)
+    if manquantes:
+        avertissements.append("fichier(s) introuvable(s) dans la corbeille (délai de conservation dépassé ?) : " + ", ".join(manquantes))
+    resume = {"id": identifiant, "titre": courante["titre"], "version": version["n"], "date": version.get("date"), "champs": changes,
+              "simulation": dry_run, "avertissements": avertissements}
+    if not dry_run:
+        for nom in a_ranger:
+            fichier = next((p for p in courante.get("pieces_jointes") or [] if p.get("nom") == nom), {})
+            if not fichier.get("lien"):
+                pieces_jointes.mettre_a_la_corbeille(identifiant, [nom])
+        journal.noter(ids=[cle], titres=[courante["titre"]], modifie=True, reverted_to=version["n"])
+        sauvegarder_base()
+    _afficher_retour(resume, courante, cible, fmt)
+    return True
+
+
+def _afficher_retour(resume, courante, cible, fmt):
+    """Bilan de `task revert` : en JSON seul l'aperçu (`--dry-run --format json`) l'imprime, l'écriture ayant son propre objet."""
+    if resume["simulation"] and fmt == "json":
+        print(json.dumps({**resume, "changements": {c: {"avant": courante.get(c), "apres": cible.get(c)} for c in resume["champs"]}},
+                         indent=2, ensure_ascii=False))
+        return
+    if resume["simulation"]:
+        print(f" ↩️  {couleurs.CLR_BOLD}Simulation{couleurs.CLR_RESET} : '{resume['titre']}' reviendrait à la version {resume['version']} ({resume['date'] or 'date inconnue'}).")
+        for champ in resume["champs"]:
+            print(f"    {champ:<16} {couleurs.CLR_DEL}{_texte(courante.get(champ))}{couleurs.CLR_RESET} → {couleurs.CLR_DONE}{_texte(cible.get(champ))}{couleurs.CLR_RESET}")
+    else:
+        print(f" ↩️  Tâche '{couleurs.CLR_BOLD}{resume['titre']}{couleurs.CLR_RESET}' remise dans la version {resume['version']} "
+              f"({resume['date'] or 'date inconnue'}) : {', '.join(resume['champs'])}.", file=sys.stderr if fmt == "json" else sys.stdout)
+        print(f"    {couleurs.CLR_DIM}Le retour est lui-même une version : `task revert` (ou `undo`) l'annule.{couleurs.CLR_RESET}",
+              file=sys.stderr if fmt == "json" else sys.stdout)
+    for a in resume["avertissements"]:
+        print(f" ⚠️  {a}", file=sys.stderr)

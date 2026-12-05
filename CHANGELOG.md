@@ -3,6 +3,19 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.14.0] - 2026-12-05
+
+**Historique des tâches (étape 2 : retour en arrière).**
+
+### Ajouté
+
+- `task revert ID [--to N] [--dry-run] [--format]` : revient à une version de l'historique (par défaut la dernière dont le contenu diffère de
+  l'état actuel). Écriture ordinaire : nouvelle version « revert », sauvegarde (`undo`), hooks `on_revert` / `on_change`, webhook, journal.
+- API : `GET /tasks/{id}/history` et `POST /tasks/{id}/revert` (OpenAPI à jour).
+- Réglage `[history] attachments_days` (30 ; 0 = jusqu'à `attachment gc`) : les pièces détachées sont purgées de la corbeille après ce délai ;
+  un retour en arrière les récupère tant qu'elles y sont.
+- Hook `on_revert` (réglage `[hooks] on_revert`).
+
 ## [4.13.0] - 2026-12-05
 
 **Historique des tâches (étape 1 : enregistrement et lecture).** Chaque écriture d'une tâche conserve la version précédente.
@@ -1141,6 +1154,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.14.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.14.0
 [4.13.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.13.0
 [4.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.12.0
 [4.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.11.0
