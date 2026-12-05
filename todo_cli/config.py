@@ -9,6 +9,7 @@ premier usage puis mémorisé pour la durée du processus.
 Les modules lisent donc toujours ces chemins par `from . import config` puis `config.DB_NAME`, jamais par
 `from .config import DB_NAME` (qui figerait la valeur à l'import et empêcherait de changer de dossier).
 """
+import json
 import os
 import re
 import shutil
@@ -35,6 +36,7 @@ _FICHIERS = {
     "WEBHOOK_QUEUE": "webhook_queue.json", # événements du webhook à renvoyer (hors base)
     "CHANGES_FILE": "changes.jsonl",       # journal des changements (hors base : ni sauvegardé ni touché par restore/reset/undo)
     "TOMBSTONES_FILE": "tombstones.json",  # tombes des suppressions, pour la synchronisation (hors base : ni sauvegardé ni touché par restore/reset/undo)
+    "PROJECT_FILE": "projet.json",         # métadonnées du projet (description), hors base : suit le dossier du projet
     "VIEWS_FILE": "views.json",            # vues enregistrées (hors base : ni sauvegardé ni touché par restore/reset/undo)
 }
 # Fichiers communs à tous les projets, relatifs à la racine du stockage
@@ -120,6 +122,40 @@ def creer_projet(nom):
     if existe(nom):
         raise ValueError(f"le projet '{nom}' existe déjà")
     os.makedirs(os.path.join(dossier_du_projet(nom), _FICHIERS["BACKUP_DIR"]))
+
+
+LONGUEUR_DESCRIPTION = 200
+
+
+def description_projet(nom):
+    """Description d'un projet ('' si aucune ou si le fichier est illisible)."""
+    try:
+        with open(os.path.join(dossier_du_projet(nom), _FICHIERS["PROJECT_FILE"]), encoding="utf-8") as f:
+            return str(json.load(f).get("description") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def ecrire_description(nom, texte):
+    """Enregistre la description (vide : supprime le fichier) ; l'écriture est atomique."""
+    chemin = os.path.join(dossier_du_projet(nom), _FICHIERS["PROJECT_FILE"])
+    if not texte:
+        if os.path.exists(chemin):
+            os.remove(chemin)
+        return
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    temporaire = chemin + ".tmp"
+    with open(temporaire, "w", encoding="utf-8") as f:
+        json.dump({"description": texte}, f, ensure_ascii=False)
+    os.replace(temporaire, chemin)
+
+
+def valider_description(texte):
+    """Description nettoyée (espaces, une seule ligne) ; ValueError si elle dépasse la longueur permise."""
+    texte = " ".join((texte or "").split())
+    if len(texte) > LONGUEUR_DESCRIPTION:
+        raise ValueError(f"description trop longue ({len(texte)} caractères, {LONGUEUR_DESCRIPTION} au plus)")
+    return texte
 
 
 def renommer_projet(ancien, nouveau):

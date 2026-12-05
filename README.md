@@ -978,7 +978,7 @@ se propage aux machines synchronisées, et `todo undo` la rétablit tant qu'aucu
 
 **Projets.** Le menu **Projets** liste les projets avec leurs compteurs (à faire, terminées, archivées) et, pour chacun, les machines avec
 lesquelles il est synchronisé (adresse, nom du projet distant s'il diffère, date de la dernière synchronisation). On peut **créer** un projet (nom en
-minuscules, chiffres, `-` et `_` ; case « l'ouvrir ensuite »), l'**ouvrir**, le **renommer** (le projet affiché suit, et une liaison de synchronisation est
+minuscules, chiffres, `-` et `_` ; description facultative, affichée sous le nom et en tête de la liste ; case « l'ouvrir ensuite »), **décrire** (ou effacer la description), l'**ouvrir**, le **renommer** (le projet affiché suit, et une liaison de synchronisation est
 conservée : le nom distant ne change pas) et le **supprimer** en tapant son nom (le dossier va dans la corbeille du dossier de données, récupérable à la
 main ; `default` ne se supprime pas). Comme en ligne de commande, renommer ou supprimer un projet **n'est pas propagé** aux machines synchronisées.
 
@@ -1757,7 +1757,8 @@ stockage, sans migration. Les autres vivent dans `<stockage>/projects/<nom>/`. L
 l'état du rappel sont communs à tous les projets.
 
 ```bash
-todo project create travail          # crée le projet (jamais créé implicitement)
+todo project create travail -d "Dossiers du bureau"   # crée le projet (jamais créé implicitement), avec une description facultative
+todo project describe travail "Nouveau texte"          # change la description ; sans texte l'affiche, --clear la supprime
 todo project list                    # projets, nombre de tâches à faire, terminées, archivées ; * = courant
 todo -p travail add "Préparer la réunion"       # --project/-p : sur toutes les commandes, avant ou après la commande
 todo task list --project travail
@@ -1773,6 +1774,11 @@ indique le nom et l'origine (`option`, `variable TODO_PROJECT`, `fichier`, `déf
 n'écrit que le nom, utilisable dans un script. `config show` l'affiche aussi (`general.project`).
 
 - Les noms sont en minuscules, chiffres, `-` et `_` (32 caractères au plus, première lettre ou chiffre).
+- La **description** tient sur une ligne (200 caractères au plus, espaces normalisés). Elle est rangée dans `projet.json`, dans le dossier du
+  projet : elle suit donc le renommage et la corbeille, et n'est ni sauvegardée ni touchée par `restore` / `undo`. Elle apparaît dans
+  `project list` (colonne `description`, dernière colonne de `--format plain`, champ `description` en JSON), dans `project current`, dans
+  l'API (`GET /projects`), dans le sélecteur et l'en-tête de l'interface web et dans le sélecteur de projet de la TUI. Comme le projet lui-même,
+  elle **n'est pas propagée** par la synchronisation.
   `default` ne peut être ni renommé ni supprimé.
 - Un projet inexistant est refusé (code 1, avec une suggestion s'il ressemble à un autre), jamais créé en silence.
 - `project delete` refuse le projet courant et un projet qui contient des tâches sans `--force` ; il demande

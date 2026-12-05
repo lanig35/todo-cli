@@ -3,6 +3,21 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.12.0] - 2026-12-05
+
+**Description des projets.**
+
+### Ajouté
+
+- `project create --description/-d` et `project describe NOM [TEXTE] [--clear]` : une ligne de 200 caractères au plus, rangée dans `projet.json` du
+  dossier du projet (elle suit le renommage et la corbeille).
+- La description apparaît dans `project list` / `project current` (texte, table, plain, JSON), dans `GET /projects` (schéma OpenAPI), dans l'interface
+  web (création, modification, page des projets, en-tête de la liste, infobulle du sélecteur) et dans le sélecteur de projet de la TUI.
+
+### Modifié
+
+- `project list --format plain` : colonne `description` ajoutée en dernière position.
+
 ## [4.11.0] - 2026-12-05
 
 Interface web : **synchronisation**.
@@ -1107,6 +1122,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.12.0
 [4.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.11.0
 [4.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.10.0
 [4.9.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.9.0

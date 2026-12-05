@@ -6,6 +6,7 @@
   <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#nouvelle" aria-expanded="false" aria-controls="nouvelle">+ Nouvelle tâche</button>
 </div>
 
+{% for p in nav().projets if p.projet == nav().courant and p.description %}<p class="text-body-secondary small mb-2">📁 {{ p.description }}</p>{% endfor %}
 {% set sy = nav().synchro %}
 {% if sy %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small mb-2 {{ 'text-warning-emphasis' if sy.ancienne else 'text-body-secondary' }}">

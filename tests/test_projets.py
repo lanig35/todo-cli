@@ -65,8 +65,8 @@ def test_list_compteurs_et_courant(pro):
     pro("done", pro.id_de("Perso"))
     pro("add", "Autre", "-p", "travail")
     lignes = {l[0]: l for l in plain(pro, "project", "list")}
-    assert lignes["default"] == ["default", "0", "1", "0", "1"]
-    assert lignes["travail"] == ["travail", "2", "0", "0", "0"]
+    assert lignes["default"] == ["default", "0", "1", "0", "1", ""]
+    assert lignes["travail"] == ["travail", "2", "0", "0", "0", ""]
     r = pro("project", "list", "--format", "json").json()
     assert r["courant"] == "default" and [p["projet"] for p in r["projets"]] == ["default", "travail"]
 

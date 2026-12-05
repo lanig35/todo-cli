@@ -42,7 +42,7 @@
         {{ csrf() }}
         <select name="projet" class="form-select form-select-sm" aria-label="Projet" data-autosubmit>
           {% for p in n.projets %}
-          <option value="{{ p.projet }}"{% if p.projet == n.courant %} selected{% endif %}>{{ p.projet }} ({{ p.a_faire }})</option>
+          <option value="{{ p.projet }}"{% if p.description %} title="{{ p.description }}"{% endif %}{% if p.projet == n.courant %} selected{% endif %}>{{ p.projet }} ({{ p.a_faire }})</option>
           {% endfor %}
         </select>
         <noscript><button class="btn btn-sm btn-outline-secondary ms-1">OK</button></noscript>

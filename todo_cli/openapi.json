@@ -2997,6 +2997,10 @@
                 "projet": {
                   "type": "string"
                 },
+                "description": {
+                  "type": "string",
+                  "description": "Description du projet (vide si aucune)."
+                },
                 "a_faire": {
                   "type": "integer"
                 },
