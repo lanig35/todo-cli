@@ -25,6 +25,9 @@ class Etat:
         self.etape = 0                         # étape sélectionnée dans la fiche (index dans `fiche["etapes"]`)
         self.refus_etapes = False              # `done` refusé à cause d'étapes ouvertes : l'écran peut proposer de forcer
         self.message = ("", "")
+        self.versions = []                     # historique de la fiche ouverte, la plus récente d'abord
+        self.version_sel = 0                   # index dans `versions`
+        self.comparaisons = {}                 # n -> [(champ, avant, après)] : version n comparée à l'état actuel
 
     # ------------------------------------------------------------------ outils
     def _essayer(self, fonction):
@@ -372,6 +375,49 @@ class Etat:
             return False
         id_, e = cible
         return self._ecrire(lambda: self.client.supprimer_etape(id_, e["id"], self.projet, self.etag), "Étape supprimée.")
+
+    # ------------------------------------------------------------------ historique de la fiche
+    def ouvrir_historique(self):
+        if not self.fiche:
+            return False
+        donnees, ok = self._essayer(lambda: self.client.historique(self.fiche["id"], self.projet))
+        if not ok:
+            return False
+        self.versions = list(reversed(donnees.get("versions") or []))
+        self.version_sel, self.comparaisons = 0, {}
+        if not self.versions:
+            self.dire("Aucun historique pour cette tâche.", "info")
+            return False
+        return True
+
+    def bouger_version(self, delta):
+        self.version_sel = max(0, min(self.version_sel + delta, len(self.versions) - 1))
+
+    def version_choisie(self):
+        return self.versions[self.version_sel] if self.versions else None
+
+    def comparer_version(self):
+        """Différences entre la version sélectionnée et l'état actuel (la plus récente) : [(champ, avant, après)] ; None = c'est l'état actuel."""
+        from .versions import _lignes_diff
+        v = self.version_choisie()
+        if not v or self.version_sel == 0:
+            return None
+        if v["n"] not in self.comparaisons:
+            id_ = self.fiche["id"]
+            avant, ok = self._essayer(lambda: self.client.historique(id_, self.projet, v["n"]))
+            apres, ok2 = self._essayer(lambda: self.client.historique(id_, self.projet, self.versions[0]["n"])) if ok else (None, False)
+            if not (ok and ok2):
+                return []
+            self.comparaisons[v["n"]] = _lignes_diff(avant["tache"], apres["tache"])
+        return self.comparaisons[v["n"]]
+
+    def restaurer_version(self):
+        v = self.version_choisie()
+        if not v or self.version_sel == 0 or not self.fiche:
+            self.dire("Choisissez une version antérieure à l'état actuel.", "info")
+            return False
+        id_, etag, n = self.fiche["id"], self.etag, v["n"]
+        return self._ecrire(lambda: self.client.revenir(id_, n, self.projet, etag), f"Version {n} restaurée.")
 
     # ------------------------------------------------------------------ autres vues
     def agenda(self, jours=7):

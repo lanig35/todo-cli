@@ -27,7 +27,7 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
              "clear": "Tâche marquée comme triée.", "step_add": "Étape(s) ajoutée(s).", "step_done": "Étape cochée.",
              "step_undone": "Étape décochée.", "step_edit": "Étape modifiée.", "step_move": "Étape déplacée.",
              "step_remove": "Étape supprimée.", "restore": "Tâche remise dans la liste.",
-             "purge": "Tâche supprimée définitivement de l'archive."}
+             "purge": "Tâche supprimée définitivement de l'archive.", "revert": "Version restaurée."}
 _GESTES_ETAPE = {"done": "step_done", "undone": "step_undone", "edit": "step_edit", "move": "step_move", "remove": "step_remove"}
 _CSP = ("default-src 'none'; style-src 'self' https://cdn.jsdelivr.net; script-src 'self' https://cdn.jsdelivr.net; "
         "img-src 'self' data:; font-src https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; "
@@ -415,6 +415,38 @@ def enregistrer(app, moteur, token):
     def detail(id_):
         tache = moteur.json(["show"], projet_actif(), positionnels=[identifiant(id_)])
         return render_template("detail.html", t=tache, etag=etag_de(tache))
+
+    @app.get("/tasks/<id_>/history")
+    def page_historique(id_):
+        """Versions d'une tâche ; `?version=N` la compare à l'état actuel (la dernière version) et propose de la restaurer."""
+        from . import versions as versions_mod
+        id_ = identifiant(id_)
+        liste = moteur.json(["task", "history"], projet_actif(), positionnels=[id_])["versions"]
+        choisie = request.args.get("version", "")
+        comparaison = None
+        if choisie:
+            if not choisie.isdigit() or int(choisie) not in [v["n"] for v in liste]:
+                flash("Version inconnue.", "danger")
+                return redirect(url_for("page_historique", id_=id_))
+            n, actuelle = int(choisie), liste[-1]["n"]
+            if n != actuelle:
+                avant = moteur.json(["task", "history"], projet_actif(), [f"--version={n}"], positionnels=[id_])
+                apres = moteur.json(["task", "history"], projet_actif(), [f"--version={actuelle}"], positionnels=[id_])
+                comparaison = {"n": n, "date": avant.get("date"), "lignes": versions_mod._lignes_diff(avant["tache"], apres["tache"])}
+            else:
+                comparaison = {"n": n, "date": liste[-1].get("date"), "lignes": None}
+        courante = moteur.json(["show"], projet_actif(), positionnels=[id_])
+        return render_template("historique.html", t=courante, etag=etag_de(courante), versions=liste, comparaison=comparaison)
+
+    @app.post("/tasks/<id_>/revert")
+    def form_revenir(id_):
+        id_ = identifiant(id_)
+        f = request.form
+        if not f.get("to", "").isdigit() or int(f["to"]) < 1:
+            flash("Version inconnue.", "danger")
+            return retour(url_for("page_historique", id_=id_))
+        return tenter("revert", lambda: ecrire(["task", "revert"], [f"--to={int(f['to'])}"], [id_], id_, f.get("etag")),
+                      url_for("detail", id_=id_))
 
     @app.get("/agenda")
     def page_agenda():

@@ -177,6 +177,10 @@ class Client:
         donnees, h = self._appel("GET", f"/tasks/{id_}", projet)
         return donnees, h.get("ETag")
 
+    def historique(self, id_, projet=None, version=None):
+        """Versions d'une tâche (`{"id", "versions": [...]}`) ou, avec `version`, le contenu de celle-ci (`{"n", "date", "tache", ...}`)."""
+        return self._appel("GET", f"/tasks/{id_}/history", projet, {"version": version} if version else None)[0]
+
     def agenda(self, projet=None, jours=7):
         return self._appel("GET", "/agenda", projet, {"days": jours})[0]
 
@@ -220,6 +224,10 @@ class Client:
     def action(self, id_, action, corps=None, projet=None, etag=None):
         """done, undone, start, unstart, postpone, move (`corps` : note, at, to ; pour `done` : `{"force": True}` termine malgré des étapes ouvertes)."""
         return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/{action}", projet, corps=corps or {}, etag=etag))
+
+    def revenir(self, id_, vers, projet=None, etag=None):
+        """Restaure la version `vers` de la tâche (écriture ordinaire, annulable par `undo`)."""
+        return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/revert", projet, corps={"to": vers}, etag=etag))
 
     # ------------------------------------------------------------------ étapes (checklist) : `etape` = numéro (1…) ou identifiant (`s3`)
     def ajouter_etapes(self, id_, etapes, projet=None, etag=None):

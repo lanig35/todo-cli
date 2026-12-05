@@ -3,6 +3,17 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.15.0] - 2026-12-05
+
+**Historique des tâches (étape 3 : interface web et TUI).** Dernière étape de l'historique.
+
+### Ajouté
+
+- Web : page `/tasks/ID/history` (versions, comparaison d'une version avec l'état actuel) et bouton « Restaurer cette version » (confirmation, ETag,
+  CSRF) ; lien « 🕘 Historique » dans la fiche.
+- TUI : touche `H` dans la fiche (liste des versions, comparaison avec l'état actuel, `R` restaure après confirmation) ; méthodes `historique` et
+  `revenir` du client.
+
 ## [4.14.0] - 2026-12-05
 
 **Historique des tâches (étape 2 : retour en arrière).**
@@ -1154,6 +1165,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.15.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.15.0
 [4.14.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.14.0
 [4.13.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.13.0
 [4.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.12.0
