@@ -31,7 +31,7 @@ except ImportError:                      # plateforme sans fcntl : pas de verrou
 
 from . import __version__, config, couleurs, journal, reglages
 
-EVENEMENTS = ("add", "done", "undone", "start", "unstart", "edit", "postpone", "remove", "move", "step_add", "step_done", "step_undone")
+EVENEMENTS = ("add", "done", "undone", "start", "unstart", "edit", "postpone", "revert", "remove", "move", "step_add", "step_done", "step_undone")
 MAX_TACHES = 20                          # au-delà : ni `tasks` dans le corps, ni une exécution par tâche
 VIDAGE_AUTO = 50                         # événements renvoyés au plus par commande ordinaire (`hooks flush` : tous)
 ATTENTE_MIN, ATTENTE_MAX = 30, 3600      # secondes

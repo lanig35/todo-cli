@@ -2487,6 +2487,149 @@
           }
         }
       }
+    },
+    "/tasks/{id}/history": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tâches"
+        ],
+        "operationId": "getTaskHistory",
+        "summary": "Historique d'une tâche",
+        "description": "Les versions successives de la tâche (voir `task history`). L'historique est local à chaque serveur et borné (`[history]`) ; il est vide pour une tâche archivée ou jamais modifiée depuis son activation.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Le contenu de cette version."
+          },
+          {
+            "name": "diff",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Les changements de chaque version (avec `version` : de celle-là seule)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "L'historique.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Historique"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
+    "/tasks/{id}/revert": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "revertTask",
+        "summary": "Remettre une tâche dans une version antérieure",
+        "description": "Remet la version `to` (par défaut la plus récente dont le contenu diffère de l'état actuel). C'est une écriture ordinaire : nouvelle révision, nouvelle version dans l'historique, hooks ; un second `revert` l'annule. Déjà dans cet état : `200` avec `count: 0`. Sans historique : `409` (`no_history`, `no_previous_version`) ; version inconnue : `404` (`unknown_version`). Les fichiers des pièces jointes sont remis depuis la corbeille tant que `[history] attachments_days` le permet.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "to": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Numéro de la version à remettre (voir `GET /tasks/{id}/history`)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3284,7 +3427,7 @@
           },
           "type": {
             "type": "string",
-            "description": "Commande en cause (add, edit, done, undone, start, unstart, postpone, remove, move, step_add…) ; `resync` : une commande a modifié la base sans désigner de tâche, tout relire."
+            "description": "Commande en cause (add, edit, done, undone, start, unstart, postpone, revert, remove, move, step_add…) ; `resync` : une commande a modifié la base sans désigner de tâche, tout relire."
           },
           "time": {
             "type": "string",
@@ -3498,6 +3641,111 @@
           "projet_a_creer": {
             "type": "boolean",
             "description": "Simulation (`dry_run`) avec `create_project` : le projet n'existe pas sur la référence et serait créé ; rien n'est arbitré, chaque tâche valide serait ajoutée."
+          }
+        }
+      },
+      "Historique": {
+        "type": "object",
+        "description": "Historique d'une tâche. Sans paramètre : `versions`. Avec `version` : le contenu de cette version (`n`, `date`, `origine`, `commande`, `tache`). Avec `diff` : `differences`.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identifiant complet de la tâche."
+          },
+          "versions": {
+            "type": "array",
+            "description": "De la plus ancienne à la plus récente ; la dernière est l'état actuel. Vide si rien n'est enregistré.",
+            "items": {
+              "type": "object",
+              "required": [
+                "n"
+              ],
+              "properties": {
+                "n": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Numéro de version, propre à la tâche (non réutilisé quand les plus anciennes sont élaguées)."
+                },
+                "date": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "Date de la version, heure locale du serveur."
+                },
+                "origine": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "Machine qui a écrit cette version."
+                },
+                "commande": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "Commande à l'origine de la version."
+                },
+                "rev": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "champs": {
+                  "type": "array",
+                  "nullable": true,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Champs modifiés par rapport à la version précédente (absent pour la première)."
+                }
+              }
+            }
+          },
+          "n": {
+            "type": "integer"
+          },
+          "date": {
+            "type": "string",
+            "nullable": true
+          },
+          "origine": {
+            "type": "string",
+            "nullable": true
+          },
+          "commande": {
+            "type": "string",
+            "nullable": true
+          },
+          "tache": {
+            "$ref": "#/components/schemas/Tache"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "date": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "commande": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "changements": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "avant": {},
+                      "apres": {}
+                    }
+                  },
+                  "description": "Par champ modifié : valeur avant et après."
+                }
+              }
+            }
           }
         }
       }

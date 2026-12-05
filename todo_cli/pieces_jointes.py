@@ -135,7 +135,25 @@ def mettre_a_la_corbeille(id_complet, noms=None, projet=None):
         deplaces += 1
     if not os.listdir(source):
         os.rmdir(source)
+    if projet is None:
+        expirer_corbeille()                  # le délai de conservation court depuis le dépôt dans la corbeille
     return deplaces
+
+
+def expirer_corbeille():
+    """Supprime de la corbeille ce qui y est depuis plus de `[history] attachments_days` jours (0 = rien). Retourne le nombre de fichiers."""
+    jours = reglages.obtenir("history", "attachments_days")
+    if not jours:
+        return 0
+    supprimes = 0
+    try:
+        for chemin, nb, _ in _contenu_corbeille(_decaler(datetime.now().date(), -jours, "d")):
+            shutil.rmtree(chemin, ignore_errors=True)
+            _nettoyer_corbeille(chemin)
+            supprimes += nb
+    except OSError:
+        pass
+    return supprimes
 
 
 def _depuis_la_corbeille(id_complet, nom):

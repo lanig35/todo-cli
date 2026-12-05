@@ -22,7 +22,7 @@ import sys
 from . import config, dependances, etapes, journal
 from .stockage import _normaliser_tache
 
-COMMANDES = ("add", "edit", "done", "undone", "start", "unstart", "remove", "move", "postpone", "inbox_add", "inbox_file", "inbox_mail", "inbox_clear",
+COMMANDES = ("add", "edit", "revert", "done", "undone", "start", "unstart", "remove", "move", "postpone", "inbox_add", "inbox_file", "inbox_mail", "inbox_clear",
              "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove")
 
 _etat = {"actif": False, "stdout": None, "extras": {}}
