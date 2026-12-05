@@ -25,7 +25,7 @@ import urllib.parse
 from datetime import datetime
 
 from . import config, couleurs, etapes, journal, reglages, vues
-from . import revision, tombes
+from . import historique, revision, tombes
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from .dates import _parse_date, _parser_recurrence, lire_instant
 from .echange import _DATE, _DATE_HEURE
@@ -281,11 +281,41 @@ def analyser_projet(nom, avec_pieces=True):
         constats.append(constat("erreur", "views_file_invalid", str(e), nom, nom))
     constats += _file_webhook(nom)
     constats += _tombes(nom)
+    constats += _historique(nom, brutes, archivees)
     if (brutes or archivees) and not _noms_sauvegardes():
         constats.append(constat("info", "no_backup", "aucune sauvegarde : `undo` et `restore` n'ont rien à restaurer (la prochaine modification en crée une)", nom, nom))
     stats = {"projet": nom, "taches": len(brutes), "archive": len(archivees), "moteur": moteur["base"] or moteur["archive"] or None,
              "sauvegardes": len(_noms_sauvegardes())}
     return constats, stats, reparations
+
+
+def _historique(projet, brutes, archivees):
+    """Historique des tâches, lu sans le modifier : entrées illisibles, tâches disparues, dernière version différente de la tâche.
+
+    Aucune n'est réparable automatiquement (`task history --purge --all` repart d'un historique vide) : l'historique n'est
+    pas une donnée de la liste, il ne bloque rien."""
+    if not glob.glob(f"{config.HISTORY_NAME}*"):
+        return []
+    try:
+        with dbm.open(config.HISTORY_NAME, "r") as base:
+            entrees = {k.decode("utf-8", errors="replace"): base[k] for k in list(base.keys())}
+    except (*dbm.error, OSError) as e:
+        return [constat("avertissement", "history_unreadable", f"historique des tâches illisible : {e or type(e).__name__}", projet, projet)]
+    constats = []
+    for identifiant, octets in sorted(entrees.items()):
+        versions = historique._decoder(octets)
+        if not versions:
+            constats.append(constat("avertissement", "history_invalid", "historique illisible pour cette tâche", projet, id=identifiant))
+        elif identifiant in archivees:
+            constats.append(constat("avertissement", "history_archived", "une tâche archivée n'a pas d'historique", projet, id=identifiant))
+        elif identifiant not in brutes:
+            constats.append(constat("avertissement", "history_orphan", "historique d'une tâche qui n'existe plus", projet, id=identifiant))
+        else:
+            courante = _decoder(brutes[identifiant])
+            if courante is not None and historique.champs_modifies(versions[-1]["tache"], revision.contenu_sans_revision(courante)):
+                constats.append(constat("info", "history_stale", "la dernière version de l'historique diffère de la tâche "
+                                        "(modifiée hors du programme ?)", projet, id=identifiant, titre=courante.get("titre")))
+    return constats
 
 
 def _tombes(projet):
@@ -386,7 +416,7 @@ def _ecrire(nom_base, reparations):
         return
     with dbm.open(nom_base, "w") as db:
         for id_, nouveau in reparations:
-            revision.ecrire(db, id_, nouveau)
+            revision.ecrire(db, id_, nouveau, historique=nom_base == config.DB_NAME)
 
 
 def reparer(reparations):

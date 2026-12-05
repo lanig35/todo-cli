@@ -31,6 +31,7 @@ _FICHIERS = {
     "BACKUP_DIR": "backups",
     "DB_NAME": "todo_db",                  # chemin de base pour le moteur DBM
     "ARCHIVE_NAME": "todo_archive",        # tâches terminées rangées hors de la liste courante
+    "HISTORY_NAME": "todo_history",        # versions successives de chaque tâche (DBM ; copié dans les sauvegardes, restauré avec elles)
     "ARCHIVE_AUTO_LAST": "archive_auto",   # date du dernier archivage automatique
     "LOCK_FILE": "todo.lock",              # verrou de la base
     "WEBHOOK_QUEUE": "webhook_queue.json", # événements du webhook à renvoyer (hors base)

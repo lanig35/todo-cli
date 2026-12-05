@@ -30,7 +30,7 @@ from .echange import exporter, importer
 from .formats import FORMATS, colonnes_tache, resoudre as resoudre_format
 from .notes import commande_note
 from . import boite
-from . import ecriture_json, etapes, hooks, pieces_jointes, synchro, vues, webhook
+from . import ecriture_json, etapes, hooks, pieces_jointes, synchro, versions, vues, webhook
 from .taches import ajouter_tache, annuler_demarrage, demarrer_taches, marquer_terminee, modifier_tache, reporter_taches, rouvrir_tache, supprimer_tache
 
 
@@ -551,6 +551,16 @@ def _args_show(p):
     p.add_argument('id', type=str, help="UUID cible (préfixe unique accepté)")
     p.add_argument('--format', choices=FORMATS, default=None,
                              help="Format de sortie (json : un objet, comme un élément de `list --format json`, compatible jq)")
+
+
+def _args_historique(p):
+    p.add_argument('id', type=str, nargs='?', default=None, help="UUID cible (préfixe unique accepté)")
+    p.add_argument('--version', type=int, default=None, metavar='N', help="Afficher la version N (numéro donné par la liste)")
+    p.add_argument('--diff', action='store_true', help="Montrer les champs modifiés par chaque version (avec --version : cette version seule)")
+    p.add_argument('--purge', action='store_true', help="Supprimer l'historique de la tâche (avec --all : de tout le projet)")
+    p.add_argument('--all', action='store_true', dest='tout', help="Avec --purge : toutes les tâches du projet")
+    p.add_argument('-y', '--yes', action='store_true', help="Ne pas demander confirmation (--purge --all)")
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie")
 
 
 def _instant(valeur):
@@ -1104,6 +1114,7 @@ _GROUPES = [
         ('add', 'add', _args_add, 'Créer une nouvelle tâche', {}),
         ('list', 'list', _args_list, 'Afficher et filtrer les tâches', {}),
         ('show', 'show', _args_show, "Afficher le détail complet d'une tâche", {}),
+        ('history', 'history', _args_historique, "Versions successives d'une tâche (--version, --diff, --purge)", {}),
         ('edit', 'edit', _args_edit, 'Modifier une tâche', {}),
         ('done', 'done', _args_done, 'Clôturer une ou plusieurs tâches', {}),
         ('start', 'start', _args_start, "Noter le démarrage d'une ou plusieurs tâches (plusieurs peuvent être en cours)", {}),
@@ -1341,6 +1352,8 @@ def _mode_verrou(args):
         return None                    # le verrou n'est pris qu'après la lecture du réseau, le temps d'appliquer (voir synchro.tirer)
     if c == 'changes':
         return None                    # le journal a son propre verrou (ajout seulement) : lecture sans toucher à la base
+    if c == 'history':
+        return verrou.EXCLUSIF if args.purge else verrou.PARTAGE
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
              'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
         return verrou.PARTAGE
@@ -1574,6 +1587,8 @@ def main():
                       avant=avant, apres=apres, filtres=filtres, colonnes=_colonnes_effectives(args))
     elif args.commande == 'show':
         succes = afficher_tache(args.id, args.format)
+    elif args.commande == 'history':
+        succes = versions.commande_historique(args.id, args.version, args.diff, args.purge, args.tout, not args.yes, resoudre_format(args.format or 'auto'))
     elif args.commande == 'start':
         ids = _ids_ou_lot(args, 'todo', "démarrer", "démarrées")
         succes = demarrer_taches(ids, args.at, args.note) if ids else True

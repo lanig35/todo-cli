@@ -9,7 +9,7 @@ import json
 import re
 import sys
 from datetime import datetime
-from . import couleurs, journal, revision, tombes
+from . import couleurs, historique, journal, revision, tombes
 from .filtres import garder
 from .affichage import CHAMPS_RECHERCHE, _afficher_texte, correspond_recherche
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
@@ -97,8 +97,9 @@ def archiver_taches(ids=None, anciennete=None, tags=None, silencieux=False, bila
                 a_traiter.append((t['id'].encode('utf-8'), t))
 
         for cle, t in a_traiter:
-            revision.ecrire(archive, cle, {**_sans_id(t), 'date_archivage': horodatage})
+            revision.ecrire(archive, cle, {**_sans_id(t), 'date_archivage': horodatage}, historique=False)
             del db[cle]
+            historique.supprimer([cle])         # une tâche archivée n'a plus d'historique
             nb_ok += 1
             journal.noter(ids=[cle], titres=[t['titre']], modifie=True)
             if ids and not silencieux:

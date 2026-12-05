@@ -18,7 +18,7 @@ from datetime import datetime
 from . import __version__
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import couleurs, etapes, garde, journal, revision, tombes
+from . import couleurs, etapes, garde, historique, journal, revision, tombes
 from .dates import _parser_recurrence, lire_instant
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_notes
@@ -273,6 +273,7 @@ def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text", 
             if mode == "remplacer":
                 gardees = {identifiant for _, _, identifiant, _ in plan}
                 tombes.enregistrer([(i, t) for i, t in versions.items() if i not in gardees])    # les tâches absentes du fichier sont supprimées
+                historique.purger()                  # tout est remplacé : les tâches importées repartent d'une version initiale
                 for base in (db, archive):
                     for cle in list(base.keys()):
                         del base[cle]
@@ -281,7 +282,10 @@ def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text", 
                 for base in (db, archive):   # l'identifiant ne doit vivre que dans un seul des deux
                     if cle in base:
                         del base[cle]
-                revision.ecrire(archive if magasin == "archive" else db, cle, enregistrement, versions.get(identifiant))
+                revision.ecrire(archive if magasin == "archive" else db, cle, enregistrement, versions.get(identifiant),
+                                historique=magasin != "archive")
+                if magasin == "archive":
+                    historique.supprimer([cle])
                 journal.noter(ids=[cle], titres=[enregistrement['titre']], modifie=True)
         journal.noter(modifie=True)
         sauvegarder_base()          # APRÈS fermeture des bases ; `undo` rétablit l'état précédent

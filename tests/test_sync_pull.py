@@ -403,3 +403,31 @@ def test_le_client_refuse_une_adresse_sans_schema():
         Client("127.0.0.1:8765", JETON)
     Client("http://127.0.0.1:8765", JETON)
     Client("https://todo.example.org/", JETON)
+
+
+# ---------------------------------------------------------------- historique local
+def test_pull_enregistre_les_versions_recues_dans_l_historique_local(paire):
+    paire.ref("add", "Partagee")
+    paire.bilan()
+    identifiant = paire.loc.id_de("Partagee")
+    v = paire.loc("task", "history", identifiant, "--format", "json").json()["versions"]
+    assert [x["n"] for x in v] == [1]                                        # reçue : version initiale locale
+    paire.ref("task", "edit", paire.ref.id_de("Partagee"), "--desc", "Texte distant")
+    paire.bilan()
+    v = paire.loc("task", "history", identifiant, "--format", "json").json()["versions"]
+    assert [x["n"] for x in v] == [1, 2] and v[1]["champs"] == ["description"]
+    assert paire.loc("task", "history", identifiant, "--version", "2", "--format", "json").json()["tache"]["description"] == "Texte distant"
+
+
+def test_une_suppression_recue_supprime_l_historique_local(paire):
+    paire.ref("add", "Ephemere")
+    paire.bilan()
+    identifiant = paire.loc.id_de("Ephemere")
+    paire.ref("task", "remove", paire.ref.id_de("Ephemere"))
+    paire.bilan()
+    assert paire.loc("task", "history", identifiant).code == 1               # la tâche n'existe plus
+    import glob
+    import dbm
+    if glob.glob(str(paire.loc.db_dir / "todo_history*")):
+        with dbm.open(str(paire.loc.db_dir / "todo_history"), "r") as base:
+            assert identifiant.encode() not in list(base.keys())
