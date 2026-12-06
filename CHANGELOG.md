@@ -3,6 +3,15 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.17.0] - 2026-12-06
+
+**Exemple : serveur MCP en lecture seule.** Première étape de l'étude sur l'intégration d'une IA.
+
+### Ajouté
+
+- `examples/mcp/todo_mcp.py` : serveur MCP (stdio) qui laisse Claude Desktop ou Claude Code consulter les tâches (`list_tasks`, `get_task`, `agenda`,
+  `stats`, `inbox`, `task_history`, `list_projects`) par l'API REST, avec le client Python (`requests`). Lecture seule : aucune écriture possible.
+
 ## [4.16.0] - 2026-12-06
 
 **Courriels reçus : l'origine passe dans un champ à part.**
@@ -1180,6 +1189,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.17.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.17.0
 [4.16.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.16.0
 [4.15.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.15.0
 [4.14.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.14.0
