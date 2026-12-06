@@ -99,7 +99,8 @@ def _preparer(item, litteral, origine):
         titre = titre[:TITRE_MAX].rstrip() + "…"
     marques = [tag()] + ([origine] if origine else []) + tags
     return {"titre": titre, "description": description, "prio": prio or reglages.obtenir('add', 'priority'),
-            "due": due, "tags": list(dict.fromkeys(marques)), "repeat": repeter, "etapes": liste_etapes}
+            "due": due, "tags": list(dict.fromkeys(marques)), "repeat": repeter, "etapes": liste_etapes,
+            "source": item.get("source")}
 
 
 def _erreur(raison, message, **champs):
@@ -141,7 +142,8 @@ def capturer(items, litteral=False, origine=None, dry_run=False, doublons=False,
         if fmt == "json":
             print(json.dumps({"dry_run": True, "tag": tag(), "count": len(a_creer), "ignorees": ignorees,
                               "taches": [{**{k: p[k] for k in ("titre", "description", "prio", "due", "tags", "repeat")},
-                                         "etapes": [{"texte": texte, "fait": fait} for texte, fait in p["etapes"]]} for p in a_creer]},
+                                         "etapes": [{"texte": texte, "fait": fait} for texte, fait in p["etapes"]],
+                                         **({"source": p["source"]} if p.get("source") else {})} for p in a_creer]},
                              indent=2, ensure_ascii=False))
         else:
             print(f" 🔍 Simulation : {len(a_creer)} tâche(s) seraient ajoutée(s) à la boîte (#{tag()}), rien n'est modifié.")
@@ -156,7 +158,7 @@ def capturer(items, litteral=False, origine=None, dry_run=False, doublons=False,
     for p in a_creer:
         try:
             identifiant = ajouter_tache(p["titre"], p["description"], p["prio"], p["due"], ",".join(p["tags"]), silencieux=True,
-                                        sauvegarder=False, repeter=p["repeat"], etapes_texte=p["etapes"])
+                                        sauvegarder=False, repeter=p["repeat"], etapes_texte=p["etapes"], source=p.get("source"))
         except SystemExit:                       # un hook before_add a refusé cette tâche : les autres continuent
             refusees += 1
             continue
@@ -238,11 +240,9 @@ def _creer_courriel(message, texte, litteral, dry_run, fmt, sauvegarde=True):
     from . import courriel, pieces_jointes
     from .sauvegardes import sauvegarder_base
     objet, reste = courriel.titre(message, texte)
-    de = courriel.nom_affiche(message)
-    description = (f"De : {de}" if de else "") + ("\n\n" if de and reste else "") + reste
     pieces = courriel.pieces_jointes(message) if reglages.obtenir("inbox", "mail_attachments") else []
     ids = []
-    ok = capturer([{"titre": objet, "description": description}], litteral, "mail", dry_run, True, 1, fmt, ids_sortie=ids,
+    ok = capturer([{"titre": objet, "description": reste, "source": courriel.source(message)}], litteral, "mail", dry_run, True, 1, fmt, ids_sortie=ids,
                   sauvegarde=sauvegarde and not pieces)
     if dry_run or not ok or not ids:
         return ok, None

@@ -2916,6 +2916,33 @@
           "maj": {
             "type": "string",
             "description": "Horloge hybride de la dernière révision (ordre lexicographique = ordre chronologique)."
+          },
+          "source": {
+            "type": "object",
+            "nullable": true,
+            "description": "Origine de la tâche, présente seulement pour un courriel reçu (`inbox mail`, `inbox fetch`).",
+            "properties": {
+              "type": {
+                "type": "string",
+                "example": "mail"
+              },
+              "de": {
+                "type": "string",
+                "description": "Nom affiché de l'expéditeur."
+              },
+              "adresse": {
+                "type": "string",
+                "example": "paul@example.org"
+              },
+              "date": {
+                "type": "string",
+                "description": "Date d'envoi du message.",
+                "example": "2026-12-05 14:02"
+              },
+              "message_id": {
+                "type": "string"
+              }
+            }
           }
         }
       },

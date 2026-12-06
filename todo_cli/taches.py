@@ -8,7 +8,7 @@ from datetime import datetime
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
 from . import revision, tombes
-from . import couleurs, dependances, etapes, hooks, journal
+from . import couleurs, dependances, etapes, hooks, journal, sources
 from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, _libelle_recurrence, _parse_date, _parser_recurrence, _prochaine_echeance, _resoudre_date, _sans_accents
 from . import notes as carnet
 from . import pieces_jointes
@@ -21,7 +21,7 @@ def _parser_tags(tags_str):
     return [t.strip().lower() for t in tags_str.split(",") if t.strip()] if tags_str else []
 
 def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silencieux=False, sauvegarder=True, repeter=None, apres=None,
-                  hook_avant=True, etapes_texte=None):
+                  hook_avant=True, etapes_texte=None, source=None):
     """Insère une tâche sérialisée en JSON dans la base clé-valeur intégrée."""
     if not titre or not titre.strip():
         journal.echec("empty_title")
@@ -91,6 +91,9 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
         }
         if liste_etapes:
             donnees_tache["etapes"] = liste_etapes
+        origine = sources.normaliser(source)
+        if origine:
+            donnees_tache["source"] = origine
         if hook_avant and not hooks.avant("add", id_tache, {**donnees_tache, "id": id_tache}):
             sys.exit(1)
         # Conversion du dictionnaire en chaîne JSON exploitable par DBM

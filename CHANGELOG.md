@@ -3,6 +3,21 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.16.0] - 2026-12-06
+
+**Courriels reçus : l'origine passe dans un champ à part.**
+
+### Modifié
+
+- `inbox mail` et `inbox fetch` n'écrivent plus « De : … » dans la description : elle ne contient que le corps du message. L'expéditeur (nom et
+  adresse), la date d'envoi et le Message-ID vont dans le nouveau champ `source`. Les tâches déjà reçues ne sont pas modifiées.
+
+### Ajouté
+
+- Champ facultatif `source` (`{"type": "mail", "de", "adresse", "date", "message_id"}`) : affiché par `show`, la fiche web et la TUI ; présent en JSON,
+  dans l'API (schéma OpenAPI `Tache`), l'export, l'import et la synchronisation ; conservé par la modification, le retour en arrière, l'archivage et
+  le déplacement. Absent des tâches sans origine.
+
 ## [4.15.0] - 2026-12-05
 
 **Historique des tâches (étape 3 : interface web et TUI).** Dernière étape de l'historique.
@@ -1165,6 +1180,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.16.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.16.0
 [4.15.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.15.0
 [4.14.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.14.0
 [4.13.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.13.0

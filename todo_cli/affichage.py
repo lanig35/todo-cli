@@ -14,7 +14,7 @@ from . import couleurs, dependances, journal
 from .dates import _jours_restants, _libelle_echeance, _libelle_recurrence, _parse_date, _sans_accents, duree_lisible, duree_minutes, lire_instant
 from .filtres import garder
 from .formats import imprimer_plain, sortie_taches, tableau
-from . import etapes
+from . import etapes, sources
 from .notes import lignes_notes
 from .pieces_jointes import lignes_pieces
 from .stockage import etiquette_projet, _base_existe, _lire_archive, _lire_taches, _normaliser_tache, _resoudre_id
@@ -110,6 +110,10 @@ def afficher_tache(id_recherche, fmt="text"):
     print(f"  {couleurs.CLR_BOLD}Statut      :{couleurs.CLR_RESET} {statut}")
     print(f"  {couleurs.CLR_BOLD}Priorité    :{couleurs.CLR_RESET} {couleur_prio}{t['priorite'].upper()}{couleurs.CLR_RESET}")
     print(f"  {couleurs.CLR_BOLD}Créée le    :{couleurs.CLR_RESET} {t.get('date_creation') or f'{couleurs.CLR_DIM}inconnue{couleurs.CLR_RESET}'}")
+    if t.get('source'):
+        print(f"  {couleurs.CLR_BOLD}Source      :{couleurs.CLR_RESET} {sources.libelle(t['source'])}")
+        if t['source'].get('message_id'):
+            print(f"  {couleurs.CLR_BOLD}Message-ID  :{couleurs.CLR_RESET} {couleurs.CLR_DIM}{t['source']['message_id']}{couleurs.CLR_RESET}")
     print(f"  {couleurs.CLR_BOLD}Échéance    :{couleurs.CLR_RESET} {echeance}")
     debut = lire_instant(t['demarree'])
     if debut:

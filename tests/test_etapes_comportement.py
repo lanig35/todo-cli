@@ -359,7 +359,7 @@ def test_courriel_puces_en_etapes(todo):
     assert r.code == 0
     description, etapes = description_et_etapes(todo, "Préparer le voyage")
     assert etapes == [("Réserver le train", False), ("Renouveler le passeport", True), ("Prévenir Paul", False)]
-    assert description == "De : Paul Durand <paul@example.org>\n\nPense à tout ça :\n\nMerci !"
+    assert description == "Pense à tout ça :\n\nMerci !"
 
 
 def test_courriel_signature_et_tirets_ne_sont_pas_des_etapes(todo):

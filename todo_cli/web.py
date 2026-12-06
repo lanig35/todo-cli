@@ -16,6 +16,7 @@ import secrets
 import time
 from urllib.parse import quote
 
+from . import sources
 from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
 _TRIS = ("alpha", "status", "priority", "due")
@@ -121,7 +122,7 @@ def enregistrer(app, moteur, token):
     @app.context_processor
     def contexte():
         return {"csrf_token": jeton_csrf, "nav": navigation, "aujourdhui": datetime.date.today().isoformat(),
-                "connecte": bool(session.get("ok")), "chemin": request.full_path.rstrip("?"), "version": __import__("todo_cli").__version__}
+                "source_libelle": sources.libelle, "connecte": bool(session.get("ok")), "chemin": request.full_path.rstrip("?"), "version": __import__("todo_cli").__version__}
 
     def ecrire(mots, options=(), positionnels=(), id_=None, etag=None, entree=None):
         """Écriture sous le verrou du serveur ; `etag` (champ caché du formulaire) refuse une tâche modifiée entre-temps."""

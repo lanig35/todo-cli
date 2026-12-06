@@ -56,6 +56,7 @@
       <li class="list-group-item d-flex justify-content-between">Priorité<span>{{ priorite(t.priorite) }}</span></li>
       <li class="list-group-item d-flex justify-content-between">Échéance<span>{{ echeance(t) }}</span></li>
       <li class="list-group-item d-flex justify-content-between">Créée<span>{{ t.date_creation }}</span></li>
+      {% if t.source %}<li class="list-group-item">Source<div class="small text-body-secondary text-break">{{ source_libelle(t.source) }}</div></li>{% endif %}
       {% if t.demarree %}<li class="list-group-item d-flex justify-content-between">Démarrée<span>{{ t.demarree }}</span></li>{% endif %}
       {% if t.date_terminee %}<li class="list-group-item d-flex justify-content-between">Terminée<span>{{ t.date_terminee }}</span></li>{% endif %}
       {% if t.bloquee_par %}<li class="list-group-item">Bloquée par :
