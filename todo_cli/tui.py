@@ -13,7 +13,7 @@ import threading
 import time
 import unicodedata
 
-from . import reglages
+from . import reglages, sources
 from .client import ErreurClient, depuis_reglages
 from .tui_modele import Etat
 
@@ -163,6 +163,8 @@ def lignes_fiche(t, n, sel=None):
     if t.get("recurrence"):
         L.append((f"Récurrence  {t['recurrence']}", "normal"))
     L.append((f"Créée       {t.get('date_creation') or '—'}", "dim"))
+    if t.get("source"):
+        L.append((tronquer("Source      " + sources.libelle(t["source"]), n), "dim"))
     if t.get("date_terminee"):
         L.append((f"Terminée    {t['date_terminee']}", "dim"))
     if t.get("tags"):

@@ -18,7 +18,7 @@ from datetime import datetime
 from . import __version__
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import couleurs, etapes, garde, historique, journal, revision, tombes
+from . import couleurs, etapes, garde, historique, journal, revision, sources, tombes
 from .dates import _parser_recurrence, lire_instant
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_notes
@@ -46,6 +46,8 @@ def _exportable(t, archive=False):
     """Tâche normalisée réduite aux champs du format (l'identifiant en premier), triable et stable."""
     sortie = {"id": t['id']}
     sortie.update({c: t.get(c) for c in CHAMPS})
+    if t.get("source"):
+        sortie["source"] = t["source"]                    # facultatif : absent des tâches sans origine
     if archive:
         sortie["date_archivage"] = t.get("date_archivage")
     return sortie
@@ -200,6 +202,9 @@ def _valider(entree, archive):
     }
     if liste_etapes:
         enregistrement["etapes"] = liste_etapes
+    origine = sources.normaliser(entree.get("source"))
+    if origine:
+        enregistrement["source"] = origine
     if archive:
         enregistrement["date_archivage"] = entree.get("date_archivage") or _maintenant()
     return identifiant, enregistrement

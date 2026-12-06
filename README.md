@@ -361,8 +361,12 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
   passage : une chaîne procmail, maildrop ou Sieve (`pipe`) derrière un serveur de messagerie local, une touche « envoyer ce message à une commande »
   dans un client de courrier (`|` dans mutt, neomutt, aerc), ou l'import d'un message sauvegardé (`todo inbox mail < message.eml`). Il lit **un** message
   sur l'entrée standard.
-  L'objet (sans « Re: » / « Fwd: » ; saisie rapide appliquée) devient le titre, le corps texte la description (précédée de « De : … » ; citations
-  `>` et signature retirées, 4000 caractères au plus ; un message en HTML seul est converti en texte), avec les tags `inbox` et `mail`. Rien n'est
+  L'objet (sans « Re: » / « Fwd: » ; saisie rapide appliquée) devient le titre, le corps texte la description (citations
+  `>` et signature retirées, 4000 caractères au plus ; un message en HTML seul est converti en texte), avec les tags `inbox` et `mail`.
+  L'**origine du message** va dans un champ à part, `source` : nom et adresse de l'expéditeur, date d'envoi (heure locale) et Message-ID. Elle
+  s'affiche dans `show` (« Source : courriel de Paul Durand <paul@example.org>, envoyé le 2026-12-05 14:02 »), la fiche web et la TUI, et figure en
+  JSON (`"source": {"type": "mail", "de", "adresse", "date", "message_id"}`), dans l'export, l'import et la synchronisation. Les tâches sans origine n'ont
+  pas ce champ ; celles reçues avant la 4.16 gardent leur ligne « De : … » dans la description. Rien n'est
   jamais exécuté ni suivi : le contenu n'est que du texte. Exemples : `examples/mail/procmailrc`, `sieve-pipe.sieve`, `todo-inbox-mail.sh` (procmail ne *reçoit* rien : il trie un courrier que quelque chose a déjà livré à la machine).
   - **Qui peut écrire** : `[inbox] allowed_senders` (liste séparée par des virgules ; `moi@example.org`, ou `@example.org` pour un domaine). Vide =
     tout le monde, ce qui n'est raisonnable que sur une adresse privée. L'en-tête `From` se falsifie : `[inbox] require_dkim = true` exige en plus un
@@ -2361,6 +2365,7 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `triage.py` | `inbox triage` : tri interactif de la boîte (chaque action est une vraie commande `todo` lancée dans un sous-processus) |
 | `releve_imap.py` | relève IMAP pour `inbox fetch` (`imaplib`) : connexion, mot de passe, lecture, marquage, suppression, déplacement |
 | `courriel.py` | lecture d'un courriel pour `inbox mail` (module `email`) : corps, pièces jointes, expéditeur, Message-ID |
+| `sources.py` | origine d'une tâche (champ `source` : courriel reçu) |
 | `pieces_jointes.py` | pièces jointes : copie ou lien, vérification, corbeille, groupe `attachment` |
 | `archive.py` | archivage, consultation de l'archive, récupération |
 | `journal.py` | journal des actions et erreurs (journald, syslog, fichier) |

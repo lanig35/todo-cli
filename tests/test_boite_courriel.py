@@ -40,7 +40,8 @@ def test_objet_titre_corps_description_et_tags(todo):
     assert r.code == 0 and "1 tâche(s) ajoutée(s)" in r.texte
     t = seule(todo)
     assert t["titre"] == "Appeler le plombier" and t["tags"] == ["inbox", "mail"]
-    assert t["description"] == "De : Paul Durand <paul@example.org>\n\nAvant midi.\nMerci"
+    assert t["description"] == "Avant midi.\nMerci"
+    assert t["source"] == {"type": "mail", "de": "Paul Durand", "adresse": "paul@example.org", "message_id": "<m1@example.org>"}
 
 
 def test_prefixes_re_fwd_retires_et_saisie_rapide_appliquee(todo):

@@ -8,7 +8,7 @@ import hashlib
 import os
 import re
 from email import policy
-from email.utils import parseaddr
+from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 
 from . import config
@@ -42,6 +42,22 @@ def nom_affiche(message):
     except Exception:
         return ""
     return (nom.strip() + " <" + adresse + ">") if nom.strip() and adresse else (adresse or nom).strip()
+
+
+def source(message):
+    """Origine du message, pour le champ `source` de la tâche : nom et adresse de l'expéditeur, date d'envoi, Message-ID."""
+    try:
+        nom, adresse = parseaddr(str(message.get("From", "")))
+    except Exception:
+        nom, adresse = "", ""
+    date = ""
+    try:
+        envoi = parsedate_to_datetime(str(message.get("Date", "")))
+        date = (envoi.astimezone() if envoi.tzinfo else envoi).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        pass                                           # pas de date, ou illisible : on s'en passe
+    return {"type": "mail", "de": _CONTROLES.sub(" ", nom), "adresse": _CONTROLES.sub(" ", adresse), "date": date,
+            "message_id": _CONTROLES.sub(" ", str(message.get("Message-ID", "")))}
 
 
 def autorise(adresse, motifs):
