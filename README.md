@@ -1229,6 +1229,21 @@ dans vos scripts : `Client(url, jeton).ajouter({...})`, `.taches(status="todo")`
 `ErreurClient`. Référence complète : [docs/client-python.md](docs/client-python.md). Exemples (client Python, script `urllib` sans
 dépendance, `curl` sur `/inbox`) : [`examples/api/`](examples/api/).
 
+### Serveur MCP en lecture seule (Claude Desktop, Claude Code)
+
+[`examples/mcp/todo_mcp.py`](examples/mcp/todo_mcp.py) laisse une IA **consulter** vos tâches : liste filtrée, détail, agenda, statistiques,
+boîte de capture, historique. Il parle MCP sur stdio et interroge `todo serve` avec le client Python (`requests`, sans SDK MCP). Il n'appelle que
+des routes `GET` : aucun outil n'écrit, supprime ni restaure, et chaque réponse rappelle à l'IA que les textes des tâches sont des données, pas des
+instructions. Claude Desktop :
+
+```json
+{"mcpServers": {"todo": {"command": "python3", "args": ["/chemin/vers/todo-cli/examples/mcp/todo_mcp.py"],
+                         "env": {"TODO_CLIENT_URL": "http://raspberry:8765", "TODO_SERVER_TOKEN": "…"}}}}
+```
+
+Claude Code : `claude mcp add todo -e TODO_CLIENT_URL=… -e TODO_SERVER_TOKEN=… -- python3 /chemin/vers/todo_mcp.py`. À défaut des variables, le
+client lit `[client] url` et `[client] token` de la configuration.
+
 ### Suivi du temps
 
 `todo` retient le moment où une tâche est **démarrée** et celui où elle est **terminée**. Ce n'est pas un chronomètre :
