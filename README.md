@@ -1244,6 +1244,34 @@ instructions. Claude Desktop :
 Claude Code : `claude mcp add todo -e TODO_CLIENT_URL=… -e TODO_SERVER_TOKEN=… -- python3 /chemin/vers/todo_mcp.py`. À défaut des variables, le
 client lit `[client] url` et `[client] token` de la configuration.
 
+### Enrichir les courriels reçus avec une IA (hook, prototype)
+
+[`examples/ia/todo_ia.py`](examples/ia/todo_ia.py) complète chaque tâche créée par `inbox fetch` ou `inbox mail` : titre clair, étapes, tags,
+échéance, priorité, et un résumé en note. todo-cli n'est pas modifié : le script est un hook `on_add` qui appelle l'API Claude avec `requests`.
+
+```ini
+[hooks]
+on_add = python3 /chemin/vers/todo-cli/examples/ia/todo_ia.py hook
+```
+
+```bash
+pip install requests                      # ou : pip install 'todo-cli[ai]', ou : sudo apt install python3-requests
+export ANTHROPIC_API_KEY=…                # ou un fichier ~/.config/todo/anthropic.key en 0600
+python3 examples/ia/todo_ia.py enrich a1b2c3 --dry-run    # voir la proposition pour une tâche, sans rien écrire
+python3 examples/ia/todo_ia.py worker     # traiter la file d'attente (cron ou minuteur systemd, si besoin)
+```
+
+- **Rapide pour todo** : le hook ne fait que mettre la tâche dans une file d'attente et lance un travailleur en arrière-plan (un seul à la fois),
+  donc le délai des hooks (10 s) n'est jamais atteint. Au plus `TODO_IA_MAX_PER_RUN` tâches (10) par passage ; le reste attend le passage suivant.
+- **Seulement les courriels** (champ `source`), pas encore enrichis (tag `ia`), d'expéditeurs autorisés (`TODO_IA_SENDERS`, vide : tous).
+- **Sûr** : le courriel est traité comme une donnée non fiable. L'IA n'a aucun outil, elle renvoie seulement un JSON que le script valide (longueurs,
+  20 étapes au plus, dates et priorités valides, tags réservés refusés, champs inconnus ignorés) et applique lui-même, sur cette seule tâche.
+- **Annulable** : la description (le corps du courriel) n'est jamais modifiée et le tag `inbox` reste (à relire) ; `todo task revert ID --to 1`
+  revient au courriel brut. Un échec (API injoignable, réponse invalide) laisse la tâche brute avec le tag `ia-echec` et une note ;
+  `todo_ia.py enrich ID` réessaie.
+- Réglages par variables d'environnement : `TODO_IA_MODEL` (un modèle léger par défaut), `TODO_IA_MAX_CHARS` (8000), `TODO_IA_TIMEOUT` (30 s),
+  `TODO_IA_DIR` (file, verrou et journal `todo-ia.log`, défaut `~/.local/state/todo-ia`) : voir l'en-tête du script.
+
 ### Suivi du temps
 
 `todo` retient le moment où une tâche est **démarrée** et celui où elle est **terminée**. Ce n'est pas un chronomètre :
