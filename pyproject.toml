@@ -34,6 +34,8 @@ server = ["flask"]
 deploy = ["flask", "gunicorn"]
 # tui : interface texte curses (todo tui), cliente de l'API
 tui = ["requests"]
+# ai : enrichissement des courriels par une IA (examples/ia/todo_ia.py)
+ai = ["requests"]
 dev = ["pytest", "pytest-xdist", "faker", "argcomplete", "flask", "requests", "jsonschema", "openapi-spec-validator"]
 
 [project.scripts]

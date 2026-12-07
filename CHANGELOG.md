@@ -3,6 +3,18 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.18.0] - 2026-12-07
+
+**Exemple : enrichissement des courriels par une IA (hook et script).** Deuxième étape de l'étude sur l'intégration d'une IA.
+
+### Ajouté
+
+- `examples/ia/todo_ia.py` : hook `on_add` qui fait compléter par Claude chaque tâche reçue par courriel (titre, étapes, tags, échéance,
+  priorité, résumé en note). File d'attente et travailleur détaché (un seul à la fois, 10 tâches au plus par passage), commandes `worker` et
+  `enrich ID… [--dry-run]`. L'IA n'a aucun outil : elle renvoie un JSON que le script valide et applique lui-même à cette seule tâche.
+  Échec non bloquant (tag `ia-echec`), pas d'enrichissement en double (tag `ia`), description intacte, retour au courriel brut par `task revert`.
+- Dépendance facultative `ai` (`requests`) : `pip install 'todo-cli[ai]'`.
+
 ## [4.17.0] - 2026-12-06
 
 **Exemple : serveur MCP en lecture seule.** Première étape de l'étude sur l'intégration d'une IA.
@@ -1189,6 +1201,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.18.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.18.0
 [4.17.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.17.0
 [4.16.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.16.0
 [4.15.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.15.0
