@@ -897,7 +897,10 @@ Le serveur **ne touche pas à la base** : chaque requête lance `todo … --form
 de la ligne de commande ; une tâche modifiée par l'API s'annule avec `todo undo`. Les écritures du serveur sont sérialisées.
 
 **Sécurité.** Un jeton est obligatoire (`Authorization: Bearer …`) : sans `TODO_SERVER_TOKEN` ou `[server] token`, le serveur
-refuse de démarrer. Seul `GET /api/v1/health` est public. Il écoute sur `127.0.0.1` par défaut ; pour l'exposer, placez-le
+refuse de démarrer. Seul `GET /api/v1/health` est public. Un **second jeton, en lecture seule** (`[server] read_token`, de préférence
+`TODO_SERVER_READ_TOKEN`), ne permet que les requêtes `GET` : toute écriture est refusée (`403`, code `read_only_token`) ; il convient à un
+client qui ne doit rien modifier (serveur MCP en lecture seule, tableau de bord). Il ne donne pas accès à l'interface web. L'en-tête facultatif
+`X-Todo-Via: mcp` indique quel client écrit : il est noté dans l'historique des tâches (`via`) et dans le journal (`client=mcp`). Il écoute sur `127.0.0.1` par défaut ; pour l'exposer, placez-le
 derrière un proxy HTTPS (nginx, Caddy…) : le jeton circule sinon en clair. Aucune valeur de requête n'est interprétée par un
 shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne peuvent appeler l'API que depuis la même origine.
 
@@ -1230,12 +1233,11 @@ dans vos scripts : `Client(url, jeton).ajouter({...})`, `.taches(status="todo")`
 `ErreurClient`. Référence complète : [docs/client-python.md](docs/client-python.md). Exemples (client Python, script `urllib` sans
 dépendance, `curl` sur `/inbox`) : [`examples/api/`](examples/api/).
 
-### Serveur MCP en lecture seule (Claude Desktop, Claude Code)
+### Serveur MCP (Claude Desktop, Claude Code)
 
-[`examples/mcp/todo_mcp.py`](examples/mcp/todo_mcp.py) laisse une IA **consulter** vos tâches : liste filtrée, détail, agenda, statistiques,
-boîte de capture, historique. Il parle MCP sur stdio et interroge `todo serve` avec le client Python (`requests`, sans SDK MCP). Il n'appelle que
-des routes `GET` : aucun outil n'écrit, supprime ni restaure, et chaque réponse rappelle à l'IA que les textes des tâches sont des données, pas des
-instructions. Claude Desktop :
+[`examples/mcp/todo_mcp.py`](examples/mcp/todo_mcp.py) laisse une IA **consulter** vos tâches (liste filtrée, détail, agenda, statistiques,
+boîte de capture, historique) et, si vous l'activez, les **modifier**. Il parle MCP sur stdio et interroge `todo serve` avec le client Python
+(`requests`, sans SDK MCP). Chaque réponse rappelle à l'IA que les textes des tâches sont des données, pas des instructions. Claude Desktop :
 
 ```json
 {"mcpServers": {"todo": {"command": "python3", "args": ["/chemin/vers/todo-cli/examples/mcp/todo_mcp.py"],
@@ -1244,6 +1246,17 @@ instructions. Claude Desktop :
 
 Claude Code : `claude mcp add todo -e TODO_CLIENT_URL=… -e TODO_SERVER_TOKEN=… -- python3 /chemin/vers/todo_mcp.py`. À défaut des variables, le
 client lit `[client] url` et `[client] token` de la configuration.
+
+- **Lecture seule par défaut** : seuls les outils de lecture existent. Donnez-lui de préférence le **jeton en lecture seule** du serveur
+  (`[server] read_token`) : même modifié, le script ne pourrait rien écrire.
+- **Écriture** avec `"TODO_MCP_WRITE": "1"` dans `env` (et le jeton complet) : `add_task`, `edit_task`, `add_note`, `add_steps`, `complete_task`,
+  `move_task`, `revert_task`. Jamais exposés : suppression, configuration, import, restauration, hooks.
+- **Proposer avant d'écrire** : chaque outil d'écriture rend d'abord un **aperçu** (`dry_run`, vrai par défaut) sans rien modifier, avec l'`etag`
+  de la tâche. L'écriture (`dry_run=false`) exige cet `etag` : elle est refusée si l'aperçu n'a pas été fait ou si la tâche a changé depuis
+  (`If-Match`, 412). Les consignes données à l'IA lui demandent de montrer l'aperçu et d'attendre votre accord ; Claude Desktop demande aussi
+  confirmation avant un outil qui écrit.
+- **Traçable et annulable** : chaque écriture est marquée `via mcp` dans l'historique de la tâche (`todo task history ID`) et dans le journal ;
+  la réponse indique comment l'annuler (`revert_task`, ou `todo task revert ID --to N`).
 
 ### Enrichir les courriels reçus avec une IA (`inbox enrich`)
 
@@ -1950,6 +1963,8 @@ todo task revert ID --to 3 --dry-run    # montre ce qui changerait, sans rien é
 ```
 
 - Les formats habituels (`--format text|table|plain|json`) s'appliquent. Une écriture qui ne change rien ne crée pas de version.
+- Une écriture demandée par l'API avec l'en-tête `X-Todo-Via` (le serveur MCP envoie `mcp`) est marquée : `edit (via mcp)` dans la liste,
+  champ `via` en JSON. On retrouve ainsi ce qu'une IA a modifié, et `task revert` l'annule.
 - L'historique est **local à chaque machine** : la synchronisation ne l'échange pas (une version reçue d'une autre machine y est une version comme une autre).
 - Il est **borné** : `[history] max_versions` versions par tâche (20) et `[history] retention_days` jours (90 ; 0 = sans limite de durée), la plus
   récente étant toujours gardée. `[history] enabled = false` n'enregistre plus rien.
@@ -2147,6 +2162,7 @@ soon = 0
 | `steps` | `on_done` | `warn` (ou `ask`, `complete`, `refuse`) | `TODO_STEPS_ON_DONE` | `done --force` |
 | `steps` | `auto_done` | `false` | `TODO_STEPS_AUTO_DONE` | — |
 | `inbox` | `steps` | `true` | `TODO_INBOX_STEPS` | — |
+| `server` | `read_token` | *(vide ; masqué par `config show`)* : jeton en lecture seule, différent de `token` | `TODO_SERVER_READ_TOKEN` | — |
 | `server` | `changes_max_wait` | `30` (secondes) | `TODO_SERVER_CHANGES_MAX_WAIT` | — |
 | `server` | `changes_max_feeds` | `4` | `TODO_SERVER_CHANGES_MAX_FEEDS` | — |
 | `server` | `changes_max_streams` | `4` | `TODO_SERVER_CHANGES_MAX_STREAMS` | — |

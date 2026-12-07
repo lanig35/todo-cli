@@ -3,7 +3,7 @@
   "info": {
     "title": "todo-cli — API REST",
     "version": "3.12.0",
-    "description": "API REST du gestionnaire de tâches todo-cli (`todo serve`). Chaque requête lance le CLI avec `--format json` : verrous, hooks (y compris « avant »), journal, `undo` et sauvegardes sont ceux de la ligne de commande. Authentification : en-tête `Authorization: Bearer <jeton>` (obligatoire, sauf `health` et ce document). Les écritures sont sérialisées par le serveur ; `ETag` / `If-Match` protègent des modifications concurrentes.",
+    "description": "API REST du gestionnaire de tâches todo-cli (`todo serve`). Chaque requête lance le CLI avec `--format json` : verrous, hooks (y compris « avant »), journal, `undo` et sauvegardes sont ceux de la ligne de commande. Authentification : en-tête `Authorization: Bearer <jeton>` (obligatoire, sauf `health` et ce document). Les écritures sont sérialisées par le serveur ; `ETag` / `If-Match` protègent des modifications concurrentes. Un second jeton facultatif (`[server] read_token`) ne permet que les lectures : toute écriture est refusée (403 `read_only_token`). L'en-tête facultatif `X-Todo-Via` (ex. `mcp`) indique le client qui écrit : il est noté dans l'historique des tâches (champ `via` des versions) et dans le journal.",
     "license": {
       "name": "MIT"
     }
@@ -545,6 +545,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -743,6 +746,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       },
@@ -788,6 +794,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -853,6 +862,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -940,6 +952,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -1017,6 +1032,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -1103,6 +1121,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -1180,6 +1201,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -1266,6 +1290,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -1691,6 +1718,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -1753,6 +1783,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -1824,6 +1857,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -1909,6 +1945,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -1992,6 +2031,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -2067,6 +2109,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -2142,6 +2187,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -2217,6 +2265,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         },
         "requestBody": {
@@ -2484,6 +2535,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -2627,6 +2681,9 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
           }
         }
       }
@@ -2749,6 +2806,16 @@
       },
       "Perime": {
         "description": "`since` n'est plus couvert par le journal (purgé, ou postérieur à la dernière séquence) : relire toutes les tâches puis repartir de `last_seq`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      },
+      "LectureSeule": {
+        "description": "Jeton en lecture seule ([server] read_token) : écriture refusée (code `read_only_token`).",
         "content": {
           "application/json": {
             "schema": {
@@ -3711,6 +3778,10 @@
                   "nullable": true,
                   "description": "Commande à l'origine de la version."
                 },
+                "via": {
+                  "type": "string",
+                  "description": "Client qui a demandé l'écriture par l'API (en-tête X-Todo-Via, ex. `mcp`) ; absent sinon."
+                },
                 "rev": {
                   "type": "integer",
                   "nullable": true
@@ -3741,6 +3812,10 @@
             "type": "string",
             "nullable": true
           },
+          "via": {
+            "type": "string",
+            "description": "Client qui a demandé l'écriture par l'API (en-tête X-Todo-Via, ex. `mcp`) ; absent sinon."
+          },
           "tache": {
             "$ref": "#/components/schemas/Tache"
           },
@@ -3759,6 +3834,10 @@
                 "commande": {
                   "type": "string",
                   "nullable": true
+                },
+                "via": {
+                  "type": "string",
+                  "description": "Client qui a demandé l'écriture par l'API (en-tête X-Todo-Via, ex. `mcp`) ; absent sinon."
                 },
                 "changements": {
                   "type": "object",

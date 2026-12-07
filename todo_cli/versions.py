@@ -96,10 +96,11 @@ def commande_historique(id_recherche, numero=None, diff=False, purge=False, tout
 def _afficher_liste(identifiant, versions, fmt):
     if fmt == "json":
         sortie = [{"n": v["n"], "date": v.get("date"), "origine": v.get("origine"), "commande": v.get("commande"), "rev": v.get("rev"),
-                   "champs": _resume(versions, i) if i else None} for i, v in enumerate(versions)]
+                   **({"via": v["via"]} if v.get("via") else {}), "champs": _resume(versions, i) if i else None} for i, v in enumerate(versions)]
         print(json.dumps({"id": identifiant, "versions": sortie}, indent=2, ensure_ascii=False))
         return True
-    lignes = [(str(v["n"]), v.get("date") or "—", v.get("origine") or "—", v.get("commande") or "—", ", ".join(_resume(versions, i)))
+    lignes = [(str(v["n"]), v.get("date") or "—", v.get("origine") or "—",
+               (v.get("commande") or "—") + (f" (via {v['via']})" if v.get("via") else ""), ", ".join(_resume(versions, i)))
               for i, v in enumerate(versions)]
     if fmt == "plain":
         imprimer_plain(lignes)
@@ -117,7 +118,8 @@ def _afficher_version(identifiant, version, fmt):
     tache = {"id": identifiant, **version["tache"]}
     if fmt == "json":
         print(json.dumps({"n": version["n"], "date": version.get("date"), "origine": version.get("origine"),
-                          "commande": version.get("commande"), "tache": tache}, indent=2, ensure_ascii=False))
+                          "commande": version.get("commande"), **({"via": version["via"]} if version.get("via") else {}),
+                          "tache": tache}, indent=2, ensure_ascii=False))
         return True
     lignes = [(champ, _texte(valeur)) for champ, valeur in version["tache"].items()]
     if fmt == "plain":

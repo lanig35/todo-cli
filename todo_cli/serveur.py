@@ -8,7 +8,9 @@ Flask est une dépendance optionnelle (`pip install flask`, ou `pip install 'tod
 n'en a pas besoin, ce module n'est importé que par `todo serve`.
 
 Sécurité : un jeton est obligatoire (`[server] token` ou TODO_SERVER_TOKEN), envoyé dans `Authorization: Bearer …` ;
-seul `GET /api/v1/health` en est dispensé. Aucune requête n'est interprétée par un shell : le sous-processus reçoit une
+seul `GET /api/v1/health` en est dispensé. Un second jeton facultatif, `[server] read_token`, ne permet que les lectures (GET) :
+toute écriture est refusée (403 `read_only_token`). L'en-tête facultatif `X-Todo-Via: mcp` (minuscules, chiffres, - et _) indique
+quel client écrit : il est transmis au CLI (TODO_VIA) et noté dans l'historique des tâches et le journal. Aucune requête n'est interprétée par un shell : le sous-processus reçoit une
 liste d'arguments, les valeurs prennent la forme `--option=valeur` (une valeur ne peut jamais passer pour une option) et
 les identifiants et noms de projet sont validés.
 """
@@ -26,6 +28,8 @@ from . import __version__, changements, config, synchro, tombes
 
 PREFIXE = "/api/v1"
 _RE_ID = re.compile(r"^[0-9a-fA-F-]{1,36}$")
+_RE_VIA = re.compile(r"^[a-z][a-z0-9_-]{0,19}$")
+_LECTURES = ("GET", "HEAD", "OPTIONS")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _PROGRAMME = "from todo_cli.cli import executer; executer()"
 
@@ -122,6 +126,8 @@ class Moteur:
         self.env = {k: v for k, v in os.environ.items() if k not in ("TODO_SERVER_TOKEN", "TODO_FORMAT", "TODO_PROJECT")}
         self.programme = f"import sys; sys.path.insert(0, {racine!r}); sys.argv[0] = 'todo'; {_PROGRAMME}"
         self.env["NO_COLOR"] = "1"
+        self.env.pop("TODO_VIA", None)
+        self.contexte = threading.local()           # par requête : `via`, le client qui écrit (en-tête X-Todo-Via)
 
     def lancer(self, mots, projet=None, options=(), positionnels=(), fin=(), entree=None, delai=None):
         """Exécute `todo <mots> [--project=P] [options] -- positionnels` ; retourne (code, stdout, stderr).
@@ -138,9 +144,10 @@ class Moteur:
         if positionnels:
             argv += ["--", *positionnels]
         argv += list(fin)
+        via = getattr(self.contexte, "via", None)
         try:
             r = subprocess.run([sys.executable, "-c", self.programme, *argv], capture_output=True, text=True, timeout=delai or self.delai,
-                               env=self.env, **({"input": entree} if entree is not None else {"stdin": subprocess.DEVNULL}))
+                               env={**self.env, "TODO_VIA": via} if via else self.env, **({"input": entree} if entree is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
             raise ErreurApi(504, "timeout", f"la commande a dépassé {delai or self.delai} s") from None
         return r.returncode, r.stdout, r.stderr
@@ -283,7 +290,7 @@ def options_requete(args, valeurs, booleens, extras=()):
     return options
 
 
-def creer_application(token=None, delai=None, taille_max=None, web=None):
+def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_lecture=None):
     """Application Flask. Sans argument, lit les réglages `[server]` (utilisable par gunicorn : `todo_cli.serveur:creer_application()`)."""
     try:
         from flask import Flask, Response, jsonify, make_response, request
@@ -293,6 +300,9 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
     token = token if token is not None else reglages.obtenir("server", "token")
     if not token:
         raise RuntimeError("aucun jeton : définir [server] token (todo config set server.token …) ou TODO_SERVER_TOKEN")
+    jeton_lecture = reglages.obtenir("server", "read_token") if jeton_lecture is None else jeton_lecture
+    if jeton_lecture and hmac.compare_digest(jeton_lecture.encode(), token.encode()):
+        raise RuntimeError("[server] read_token doit être différent de [server] token")
     delai = delai or reglages.obtenir("server", "timeout")
     taille_max = taille_max or reglages.obtenir("server", "max_body")
     web = reglages.obtenir("server", "web") if web is None else web
@@ -357,14 +367,26 @@ def creer_application(token=None, delai=None, taille_max=None, web=None):
 
     @app.before_request
     def authentifier():
+        moteur.contexte.via = None           # rien ne passe d'une requête à l'autre (fils réutilisés)
         if not request.path.startswith(PREFIXE + "/") or request.path in (PREFIXE + "/health", PREFIXE + "/openapi.json", PREFIXE + "/docs"):
             return None                      # l'interface web a sa propre garde (session) : voir web.py
         fourni = request.headers.get("Authorization", "")
         schema, _, valeur = fourni.partition(" ")
-        if schema.lower() != "bearer" or not hmac.compare_digest(valeur.strip().encode(), token.encode()):
+        valeur = valeur.strip().encode()
+        complet = schema.lower() == "bearer" and hmac.compare_digest(valeur, token.encode())
+        lecture = (schema.lower() == "bearer" and bool(jeton_lecture) and not complet
+                   and hmac.compare_digest(valeur, jeton_lecture.encode()))
+        if not complet and not lecture:
             r = repondre({"error": {"code": "unauthorized", "message": "jeton manquant ou invalide"}}, 401)
             r.headers["WWW-Authenticate"] = 'Bearer realm="todo"'
             return r
+        if lecture and request.method not in _LECTURES:
+            return repondre({"error": {"code": "read_only_token", "message": "ce jeton ne permet que la lecture ([server] read_token)"}}, 403)
+        via = request.headers.get("X-Todo-Via", "").strip().lower()
+        if via:
+            if not _RE_VIA.match(via):
+                return repondre({"error": {"code": "invalid_header", "message": "X-Todo-Via : minuscules, chiffres, - et _ (20 caractères au plus)"}}, 400)
+            moteur.contexte.via = via
         return None
 
     def page_html(statut, message):

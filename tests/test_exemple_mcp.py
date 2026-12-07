@@ -10,8 +10,8 @@ from test_tui import JETON, hote, une  # noqa: F401  (fixture : serveur réel da
 SCRIPT = RACINE / "examples" / "mcp" / "todo_mcp.py"
 
 
-def dialoguer(hote, *messages, jeton=JETON):
-    env = {**os.environ, "TODO_CLIENT_URL": hote.url, "TODO_SERVER_TOKEN": jeton}
+def dialoguer(hote, *messages, jeton=JETON, env=None):
+    env = {**os.environ, "TODO_CLIENT_URL": hote.url, "TODO_SERVER_TOKEN": jeton, **(env or {})}
     entree = "".join(json.dumps(m) + "\n" for m in messages)
     r = subprocess.run([sys.executable, str(SCRIPT)], input=entree, capture_output=True, text=True, env=env, timeout=60)
     assert r.returncode == 0, r.stderr
