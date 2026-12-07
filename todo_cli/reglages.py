@@ -187,6 +187,9 @@ REGLAGES = (
     Reglage("server", "token", "texte", "",
             "Jeton obligatoire de l'API (en-tête `Authorization: Bearer …`) ; de préférence via TODO_SERVER_TOKEN "
             "plutôt que dans le fichier de configuration."),
+    Reglage("server", "read_token", "texte", "",
+            "Second jeton, en LECTURE SEULE : il donne accès aux requêtes GET de l'API, toute écriture est refusée (403). Pour un client "
+            "qui ne doit rien modifier (serveur MCP, tableau de bord) ; vide = pas de second jeton. De préférence via TODO_SERVER_READ_TOKEN."),
     Reglage("server", "web", "bool", True, "Sert aussi l'interface web (connexion par le jeton) ; false = API seule."),
     Reglage("server", "proxy", "bool", False,
             "Derrière un proxy HTTPS de confiance (nginx, Caddy…) : lit X-Forwarded-For/Proto/Host et marque le cookie de session « Secure »."),

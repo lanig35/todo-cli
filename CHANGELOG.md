@@ -3,6 +3,21 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.20.0] - 2026-12-07
+
+**Serveur MCP en écriture, jeton en lecture seule.** Quatrième et dernière étape de l'étude sur l'intégration d'une IA.
+
+### Ajouté
+
+- `[server] read_token` (`TODO_SERVER_READ_TOKEN`) : second jeton de l'API, en lecture seule ; toute écriture est refusée (403
+  `read_only_token`). Masqué par `config show` ; le serveur refuse de démarrer s'il est égal à `[server] token`.
+- En-tête `X-Todo-Via` (ex. `mcp`) : le client qui écrit par l'API est noté dans l'historique des tâches (champ `via` des versions,
+  `edit (via mcp)` dans `task history`) et dans le journal (`client=mcp`).
+- `examples/mcp/todo_mcp.py` : outils d'écriture avec `TODO_MCP_WRITE=1` (`add_task`, `edit_task`, `add_note`, `add_steps`, `complete_task`,
+  `move_task`, `revert_task`). Aperçu par défaut (`dry_run`), écriture seulement avec l'`etag` de l'aperçu (412 si la tâche a changé),
+  écritures marquées `via mcp`. Sans la variable, le serveur reste en lecture seule.
+- OpenAPI : réponse 403 `read_only_token` sur les écritures, champ `via` des versions.
+
 ## [4.19.0] - 2026-12-07
 
 **Enrichissement des courriels par une IA, intégré : `inbox enrich`.** Troisième étape de l'étude sur l'intégration d'une IA.
@@ -1218,6 +1233,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.20.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.20.0
 [4.19.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.19.0
 [4.18.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.18.0
 [4.17.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.17.0

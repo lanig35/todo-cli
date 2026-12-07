@@ -35,7 +35,7 @@ from .stockage import _normaliser_tache
 
 NIVEAUX = ("erreur", "avertissement", "info")
 ESPACE_MINIMAL = 50 * 1024 * 1024          # en dessous, avertissement : les sauvegardes copient la base à chaque modification
-_VARIABLES_PARTICULIERES = {"TODO_NO_REMIND", "TODO_CONFIG", "TODO_IN_HOOK"}
+_VARIABLES_PARTICULIERES = {"TODO_NO_REMIND", "TODO_CONFIG", "TODO_IN_HOOK", "TODO_VIA"}
 
 
 def constat(niveau, code, message, portee, projet=None, id=None, titre=None, reparable=False):

@@ -6,6 +6,8 @@ toujours l'état courant :
 
     {"n": 3, "date": "2026-12-05T13:20:11", "commande": "note", "rev": 7, "origine": "portable", "maj": "…", "tache": {…}}
 
+`via` (facultatif) : le client qui a demandé l'écriture par l'API (en-tête X-Todo-Via, par exemple `mcp`).
+
 `n` est un numéro de version propre à la tâche (il ne se réutilise pas quand les plus anciennes versions sont élaguées) ;
 `tache` est le contenu sans les champs de révision ni l'identifiant. Règles :
 
@@ -19,6 +21,7 @@ import dbm
 import glob
 import json
 import os
+import re
 import time
 
 from . import config, reglages, revision
@@ -71,9 +74,17 @@ def identifiants():
         return []
 
 
+def via():
+    """Client qui a demandé l'écriture (variable TODO_VIA, posée par `todo serve` d'après l'en-tête X-Todo-Via), ou None."""
+    valeur = os.environ.get("TODO_VIA", "").strip().lower()
+    return valeur if re.match(r"^[a-z][a-z0-9_-]{0,19}$", valeur) else None
+
+
 def _version(n, t, commande, date=None):
     rev, origine, maj = revision.lire(t)
     version = {"n": n, "date": date or time.strftime(_FORMAT_DATE), "commande": commande, "tache": revision.contenu_sans_revision(t)}
+    if via() and commande != _ABSENTE:
+        version["via"] = via()
     if rev:
         version.update(rev=rev, origine=origine, maj=maj)
     return version

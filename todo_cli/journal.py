@@ -18,6 +18,7 @@ synthèse quand elle a modifié quelque chose (INFO), un message si elle sort en
 """
 import json
 import os
+import re
 import stat
 import sys
 import traceback
@@ -242,6 +243,9 @@ def terminer(code=0):
             if _etat["titres_actifs"] and _etat["titres"]:
                 champs["titres"] = _Brut(json.dumps(_etat["titres"][:_MAX_IDS], ensure_ascii=False))
             champs.update(_etat["champs"])
+            client = os.environ.get("TODO_VIA", "").strip().lower()
+            if client and re.match(r"^[a-z][a-z0-9_-]{0,19}$", client):
+                champs["client"] = client                # écriture demandée par l'API pour ce client (X-Todo-Via, ex. mcp)
             champs["exit"] = code
             _emettre("info" if code == 0 else "warning", "", champs)
         elif code == 0:
