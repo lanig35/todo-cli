@@ -3,6 +3,17 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.21.0] - 2026-12-07
+
+**Remise à zéro complète.**
+
+### Ajouté
+
+- `todo admin reset --full` : remet à zéro tous les projets (listes, archives, historique, journal des changements, sauvegardes, pièces jointes,
+  états de synchronisation). Tout est déplacé dans `<stockage>/.reset/<date>/`, rien n'est détruit ; confirmation en tapant `RESET` (`-y` pour
+  l'omettre) ; `--keep-projects` garde les projets (vidés). La configuration, `machine_id`, les rappels, les vues et la corbeille des projets sont conservés.
+  Le journal des changements reçoit une entrée `resync`. `reset` sans `--full` est inchangé.
+
 ## [4.20.0] - 2026-12-07
 
 **Serveur MCP en écriture, jeton en lecture seule.** Quatrième et dernière étape de l'étude sur l'intégration d'une IA.
@@ -1233,6 +1244,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.21.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.21.0
 [4.20.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.20.0
 [4.19.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.19.0
 [4.18.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.18.0

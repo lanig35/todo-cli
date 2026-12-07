@@ -10,7 +10,7 @@ from .archive import MSG_FORMAT_ANCIENNETE, _parser_anciennete, archivage_automa
 from .affichage import CHAMPS_RECHERCHE, afficher_stats, afficher_tache, champs_recherche, lister_taches, selectionner
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
-from . import __version__, changements, couleurs, dependances, journal, lot, reglages, triage, verrou
+from . import __version__, changements, couleurs, dependances, journal, lot, reglages, remise_a_zero, triage, verrou
 from .stockage import _lire_taches
 from . import deplacement, projets, stockage
 from .deplacement import deplacer_taches
@@ -819,6 +819,11 @@ def _args_stats(p):
 def _args_reset(p):
     p.add_argument('--include-archive', action='store_true',
                               help="Vide aussi l'archive (par défaut, reset ne touche qu'à la liste)")
+    p.add_argument('--full', action='store_true',
+                   help="Remise à zéro COMPLÈTE : tous les projets, archives, historique, journal, sauvegardes et pièces jointes, "
+                        "déplacés dans <stockage>/.reset/<date>/ (confirmation : taper RESET)")
+    p.add_argument('--keep-projects', action='store_true', help="Avec --full : garde les projets (noms et descriptions), vidés")
+    p.add_argument('-y', '--yes', action='store_true', help="Avec --full : ne pas demander la confirmation")
 
 
 def _args_doctor(p):
@@ -1534,13 +1539,20 @@ def main():
     if args.commande == 'view_run':
         args = _developper_vue(args, parser)
 
+    if args.commande == 'reset' and ((args.keep_projects or args.yes) and not args.full or args.full and args.include_archive):
+        journal.echec("invalid_combination")
+        print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --keep-projects et --yes s'utilisent avec --full, qui inclut déjà l'archive "
+              f"(pas de --include-archive).", file=sys.stderr)
+        sys.exit(1)
     mode_verrou = _mode_verrou(args)
     if args.commande in ('project_rename', 'project_delete'):
         args.courant = config.projet()            # le verrou se prend sur le projet visé, pas sur le courant
         cible = args.ancien if args.commande == 'project_rename' else args.nom
         if config._MOTIF_PROJET.match(cible) and config.existe(cible):
             config.definir_projet(cible, "option")
-    if args.commande == 'move' and deplacement.cible_valide(args.vers) is None:
+    if args.commande == 'reset' and args.full:
+        verrou.prendre_projets(config.projets(), verrou.EXCLUSIF, reglages.obtenir('general', 'lock_timeout'))
+    elif args.commande == 'move' and deplacement.cible_valide(args.vers) is None:
         noms = [n for n in config.projets() if n in (config.projet(), args.vers)]      # ordre commun : pas d'attente croisée
         verrou.prendre_projets(noms, verrou.EXCLUSIF, reglages.obtenir('general', 'lock_timeout'))
     elif mode_verrou and stockage.tous_projets():
@@ -1551,7 +1563,7 @@ def main():
         if reglages.obtenir('archive', 'auto_days'):
             with changements.comparer("archive"):
                 archivage_automatique(reglages.obtenir('archive', 'auto_days'))
-    if mode_verrou == verrou.EXCLUSIF and args.commande in changements.GLOBALES:
+    if mode_verrou == verrou.EXCLUSIF and args.commande in changements.GLOBALES and not (args.commande == 'reset' and args.full):
         changements.memoriser_avant()
 
     # Moteur d'aiguillage vers l'action requise.
@@ -1909,7 +1921,10 @@ def main():
         succes = diagnostiquer(config.projets() if args.tous_projets else [config.projet()], args.fix, args.dry_run, args.yes,
                                args.strict, not args.sans_pieces, args.format)
     elif args.commande == 'reset':
-        reinitialiser_base(args.include_archive)
+        if args.full:
+            succes = remise_a_zero.reinitialiser_tout(args.keep_projects, args.yes)
+        else:
+            reinitialiser_base(args.include_archive)
     else:
         parser.print_help()
         sys.exit(1)
