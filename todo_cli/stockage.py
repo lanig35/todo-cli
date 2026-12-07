@@ -7,7 +7,7 @@ import sys
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
 from . import couleurs, etapes, journal, revision, sources
-from .dates import _parser_recurrence, lire_instant
+from .dates import _parse_date, _parser_recurrence, lire_instant
 
 
 # Lecture transverse (--all-projects, rappel) : `_lire_taches` / `_lire_archive` rassemblent alors tous les projets
@@ -87,6 +87,8 @@ def _normaliser_tache(brut):
     t['priorite'] = priorite if priorite in PRIORITES else "medium"
     t['statut'] = t.get('statut') or STATUT_A_FAIRE
     t['date_echeance'] = t.get('date_echeance') or None
+    debut = t.get('date_debut')    # date de début (`--wait`) : la tâche est masquée jusque-là ; invalide ou absente : aucune
+    t['date_debut'] = debut if isinstance(debut, str) and _parse_date(debut) else None
     t['date_terminee'] = t.get('date_terminee') or None  # absente des anciennes tâches terminées
     demarree = t.get('demarree')   # instant de démarrage 'AAAA-MM-JJ HH:MM' (suivi du temps) ; invalide ou absent : jamais démarrée
     t['demarree'] = demarree[:16] if isinstance(demarree, str) and lire_instant(demarree) else None

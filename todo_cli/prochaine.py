@@ -4,7 +4,7 @@ from datetime import datetime
 from . import boite, couleurs, dependances, etapes, reglages
 from .formats import sortie_taches
 from .config import PRIORITES, STATUT_A_FAIRE
-from .dates import _jours_restants, _libelle_echeance, _libelle_recurrence
+from .dates import en_attente, _jours_restants, _libelle_echeance, _libelle_recurrence
 from .stockage import _lire_taches, etiquette_projet
 
 
@@ -21,9 +21,10 @@ def choisir_prochaines(taches, nombre, aujourdhui, tag=None, prio=None, exclure=
     """Les `nombre` premières tâches à faire (filtrables par tag / priorité) et le nombre total candidates.
 
     Les tâches bloquées par une dépendance non terminée (`--after`) ne sont jamais proposées ; `exclure` écarte les tâches
-    qui portent ce tag (la boîte `inbox`, tant qu'elles ne sont pas triées)."""
+    qui portent ce tag (la boîte `inbox`, tant qu'elles ne sont pas triées). Les tâches masquées jusqu'à leur date de début non plus."""
     dependances.annoter(taches)
     candidates = [t for t in taches if t['statut'] == STATUT_A_FAIRE and not t['bloquee_par'] and not (exclure and exclure in t['tags'])
+                  and not en_attente(t, aujourdhui)
                   and (not tag or tag.lower() in t['tags']) and (not prio or t['priorite'] == prio)]
     candidates.sort(key=lambda t: _rang(t, aujourdhui))
     return candidates[:nombre], len(candidates)

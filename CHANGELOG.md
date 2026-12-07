@@ -3,6 +3,26 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.22.0] - 2026-12-07
+
+**Date de début : masquer une tâche jusqu'au…**
+
+### Ajouté
+
+- `todo add … --wait DATE` et `task edit --wait DATE` (`none` pour la retirer) : date de début d'une tâche (champ `date_debut`), mêmes
+  formats que `--due`. Tant qu'elle n'est pas atteinte, la tâche à faire est masquée de `list`, `next`, `reminder check` et `agenda` ; elle
+  n'est jamais supprimée. Une date de début postérieure à l'échéance est refusée (`wait_after_due`, y compris par `task edit --due` et
+  `task postpone`).
+- `list --waiting` (seulement les tâches masquées) et `--with-waiting` (les inclure), aussi pour les actions en lot (`done --all` épargne
+  les tâches masquées, `--with-waiting` les inclut). En mode texte, `list` indique combien de tâches sont masquées.
+- Récurrences : l'occurrence suivante reçoit une date de début décalée du même écart avant sa nouvelle échéance (« visible 7 jours avant »).
+- Colonne `wait` (`--columns`), ligne « Début » de `show`, champ `date_debut` en JSON, export et import ; `admin doctor` signale une date de
+  début invalide ou postérieure à l'échéance.
+- API : champ `date_debut` en lecture, en création et en modification (`null` la retire), paramètres `waiting` et `with_waiting` de
+  `GET /tasks`, réponse 422 `wait_after_due` ; OpenAPI à jour.
+- Interface web : champ « Masquée jusqu'au » dans les formulaires d'ajout et de modification, badge 💤, filtre « Masquées ». TUI : ligne de la
+  fiche et touche `W`. Serveur MCP d'exemple : argument `wait` de `add_task` et `edit_task`.
+
 ## [4.21.0] - 2026-12-07
 
 **Remise à zéro complète.**
@@ -1244,6 +1264,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.22.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.22.0
 [4.21.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.21.0
 [4.20.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.20.0
 [4.19.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.19.0

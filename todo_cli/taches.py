@@ -9,20 +9,44 @@ from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
 from . import revision, tombes
 from . import couleurs, dependances, etapes, hooks, journal, sources
-from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, _libelle_recurrence, _parse_date, _parser_recurrence, _prochaine_echeance, _resoudre_date, _sans_accents
+from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, debut_suivant, _libelle_recurrence, _parse_date, _parser_recurrence, _prochaine_echeance, _resoudre_date, _sans_accents
 from . import notes as carnet
 from . import pieces_jointes
 from .sauvegardes import sauvegarder_base
 from .stockage import _afficher_bilan_lot, _base_existe, _normaliser_tache, _resoudre_id, _resoudre_ids
 
 
+def _resoudre_debut(texte, suppression=False):
+    """Date de début (`--wait`) normalisée en AAAA-MM-JJ ; "" pour la supprimer ('none' ou vide, si `suppression`). Erreur et sortie sinon."""
+    texte = texte.strip()
+    if suppression and texte.lower() in ("", "none"):
+        return ""
+    date_obj = _resoudre_date(texte) if texte else None
+    if date_obj is None:
+        journal.echec("invalid_date")
+        suite = " (ou 'none' pour la supprimer)" if suppression else ""
+        print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} Date de début non reconnue. Formats acceptés : {couleurs.CLR_BOLD}{MSG_FORMATS_DATE}{couleurs.CLR_RESET}{suite}.")
+        sys.exit(1)
+    return date_obj.strftime("%Y-%m-%d")
+
+def _debut_apres_echeance(debut, echeance):
+    """Vrai si la date de début tombe après l'échéance (refusé : la tâche réapparaîtrait déjà en retard)."""
+    return bool(debut and echeance and debut > echeance)
+
+def _message_debut_apres_echeance(debut, echeance, titre=None):
+    journal.echec("wait_after_due")
+    pour = f" de '{titre}'" if titre else ""
+    print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} La date de début{pour} ({debut}) est postérieure à l'échéance ({echeance}).")
+
 def _parser_tags(tags_str):
     """Transforme 'Pro, dev' en ['pro', 'dev'] (minuscules, sans vides)."""
     return [t.strip().lower() for t in tags_str.split(",") if t.strip()] if tags_str else []
 
 def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silencieux=False, sauvegarder=True, repeter=None, apres=None,
-                  hook_avant=True, etapes_texte=None, source=None):
-    """Insère une tâche sérialisée en JSON dans la base clé-valeur intégrée."""
+                  hook_avant=True, etapes_texte=None, source=None, date_debut=None):
+    """Insère une tâche sérialisée en JSON dans la base clé-valeur intégrée.
+
+    `date_debut` (`--wait`) : la tâche reste masquée de `list`, `next`, `remind` et de l'agenda jusqu'à cette date."""
     if not titre or not titre.strip():
         journal.echec("empty_title")
         print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} Le titre ne peut pas être vide.")
@@ -55,6 +79,11 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
         if not date_echeance:
             date_echeance = datetime.now().date().strftime("%Y-%m-%d")
             echeance_par_defaut = True
+
+    date_debut = _resoudre_debut(date_debut) if date_debut else None
+    if _debut_apres_echeance(date_debut, date_echeance):
+        _message_debut_apres_echeance(date_debut, date_echeance)
+        sys.exit(1)
 
     # Parsing et normalisation des tags optionnels
     tags = _parser_tags(tags_str)
@@ -89,6 +118,8 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
             "recurrence": recurrence,
             "apres": dependances_ids,
         }
+        if date_debut:
+            donnees_tache["date_debut"] = date_debut
         if liste_etapes:
             donnees_tache["etapes"] = liste_etapes
         origine = sources.normaliser(source)
@@ -105,6 +136,8 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
         if recurrence:
             suite = f" — première échéance : aujourd'hui" if echeance_par_defaut else f" — échéance : {date_echeance}"
             print(f"    {couleurs.CLR_DIM}↻ Répétition {_libelle_recurrence(recurrence)}{suite}{couleurs.CLR_RESET}")
+        if date_debut and date_debut > datetime.now().date().strftime("%Y-%m-%d"):
+            print(f"    {couleurs.CLR_DIM}💤 Masquée jusqu'au {date_debut} (todo list --waiting pour la voir){couleurs.CLR_RESET}")
         if dependances_ids:
             print(f"    {couleurs.CLR_DIM}🔒 Après : {', '.join(d[:8] for d in dependances_ids)}{couleurs.CLR_RESET}")
         if liste_etapes:
@@ -153,6 +186,9 @@ def _creer_occurrence_suivante(db, t, identifiant):
         "recurrence": t['recurrence'],
         "ancre": t['ancre'] or t['date_echeance'],   # l'échéance d'origine de la série se transmet d'occurrence en occurrence
     }
+    debut = debut_suivant(t, prochaine)          # date de début : le même écart avant la nouvelle échéance
+    if debut is not None:
+        nouvelle["date_debut"] = debut.strftime("%Y-%m-%d")
     if t['etapes']:
         nouvelle["etapes"] = etapes.copie_decochee(t['etapes'])        # la checklist recommence à chaque occurrence
     id_nouvelle = id_occurrence_suivante(identifiant)
@@ -393,7 +429,7 @@ def rouvrir_tache(ids, note=None):
     return echecs == 0
 
 def modifier_tache(ids, titre=None, description=None, priorite=None, date_echeance=None, tags_str=None, repeter=None, note=None, apres=None,
-                   tags_ajout=None, tags_retrait=None):
+                   tags_ajout=None, tags_retrait=None, date_debut=None):
     """Modifie les champs fournis d'une ou plusieurs tâches (None = champ inchangé).
 
     `ids` : un préfixe d'identifiant ou une liste (les mêmes modifications s'appliquent à chaque tâche, avec une seule
@@ -405,12 +441,13 @@ def modifier_tache(ids, titre=None, description=None, priorite=None, date_echean
     - repeter       : 'weekly', '2w'... ; 'none' (ou chaîne vide) supprime la répétition.
     - note          : texte ajouté aux notes de la tâche (seul ou avec d'autres modifications).
     - apres         : identifiants des tâches à terminer avant celle-ci (remplace la liste) ; 'none' (ou chaîne vide) la vide.
+    - date_debut    : date de début (`--wait`), la tâche est masquée jusque-là ; 'none' (ou chaîne vide) la supprime.
     """
     if isinstance(ids, str):
         ids = [ids]
-    if all(v is None for v in (titre, description, priorite, date_echeance, tags_str, repeter, note, apres, tags_ajout, tags_retrait)):
+    if all(v is None for v in (titre, description, priorite, date_echeance, tags_str, repeter, note, apres, tags_ajout, tags_retrait, date_debut)):
         journal.echec("nothing_to_edit")
-        print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} Rien à modifier. Options : --title, --desc, --prio, --due, --tags, --add-tag, --remove-tag, --repeat, --after, --note.")
+        print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} Rien à modifier. Options : --title, --desc, --prio, --due, --wait, --tags, --add-tag, --remove-tag, --repeat, --after, --note.")
         return False
     if note is not None:
         note = carnet.valider_note(note)
@@ -446,6 +483,9 @@ def modifier_tache(ids, titre=None, description=None, priorite=None, date_echean
                 print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} Date non reconnue. Formats acceptés : {couleurs.CLR_BOLD}{MSG_FORMATS_DATE}{couleurs.CLR_RESET} (ou 'none' pour supprimer).")
                 sys.exit(1)
             date_echeance = date_obj.strftime("%Y-%m-%d")  # forme absolue normalisée
+
+    if date_debut is not None:
+        date_debut = _resoudre_debut(date_debut, suppression=True)
 
     if repeter is not None:
         repeter = repeter.strip()
@@ -514,6 +554,15 @@ def modifier_tache(ids, titre=None, description=None, priorite=None, date_echean
                     continue
                 t['date_echeance'] = datetime.now().date().strftime("%Y-%m-%d")
                 modifications.append("échéance (aujourd'hui par défaut)")
+
+            if date_debut is not None and (date_debut or None) != t['date_debut']:
+                t['date_debut'] = date_debut or None
+                modifications.append("date de début")
+            dates_touchees = date_debut is not None or date_echeance is not None or repeter is not None
+            if dates_touchees and _debut_apres_echeance(t['date_debut'], t['date_echeance']):
+                _message_debut_apres_echeance(t['date_debut'], t['date_echeance'], t['titre'])
+                echecs += 1
+                continue
 
             if apres is not None:
                 nouvelles = dependances.resoudre(db, dependances.liste_prefixes(apres), key.decode('utf-8', errors='replace'))
@@ -641,6 +690,10 @@ def reporter_taches(ids, cible="+1d", note=None):
                 continue
 
             ancienne = t['date_echeance']
+            if _debut_apres_echeance(t['date_debut'], nouvelle_txt):
+                _message_debut_apres_echeance(t['date_debut'], nouvelle_txt, t['titre'])
+                echecs += 1
+                continue
             if nouvelle_txt == ancienne:
                 print(f" {couleurs.CLR_DIM}ℹ️  La tâche '{t['titre']}' a déjà pour échéance le {ancienne}.{couleurs.CLR_RESET}")
                 continue

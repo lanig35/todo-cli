@@ -12,7 +12,7 @@ from datetime import datetime
 from . import boite, couleurs, garde, reglages, journal
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
-from .dates import _jours_restants, _libelle_echeance
+from .dates import en_attente, _jours_restants, _libelle_echeance
 from .formats import imprimer_plain, tableau
 from .stockage import _lire_taches, etiquette_projet
 
@@ -156,7 +156,7 @@ def construire_rappel(taches, aujourdhui, bientot=0):
     """Répartit les tâches à faire en retard / pour aujourd'hui / dans les `bientot` prochains jours."""
     retards, du_jour, a_venir = [], [], []
     for t in taches:
-        if t['statut'] != STATUT_A_FAIRE:
+        if t['statut'] != STATUT_A_FAIRE or en_attente(t, aujourdhui):   # masquée jusqu'à sa date de début
             continue
         jours = _jours_restants(t, aujourdhui)
         if jours is None:

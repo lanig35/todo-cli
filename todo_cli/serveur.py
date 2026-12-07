@@ -37,13 +37,13 @@ _PROGRAMME = "from todo_cli.cli import executer; executer()"
 _FILTRES_VALEUR = ("status", "search", "search_in", "tag", "any_tag", "not_tag", "prio", "not_prio", "created_after",
                    "created_before", "done_after", "done_before", "due_before", "due_after", "sort", "limit", "start", "steps")
 _FILTRES_BOOLEENS = ("no_tag", "overdue", "today", "no_due", "blocked", "ready", "started", "not_started", "recurring",
-                     "no_recurring", "has_notes", "no_notes", "has_files", "no_files", "all_projects")
+                     "no_recurring", "has_notes", "no_notes", "has_files", "no_files", "waiting", "with_waiting", "all_projects")
 PAS_SURVEILLANCE = changements.PAS_SURVEILLANCE      # secondes entre deux regards sur le journal (long polling)
 _ENTIERS = ("limit", "start", "days", "n")
 
 # Champs d'une tâche acceptés en entrée (mêmes noms qu'en sortie) -> option de `add` / `task edit`
-_CHAMPS_AJOUT = {"description": "desc", "priorite": "prio", "date_echeance": "due", "recurrence": "repeat"}
-_CHAMPS_MODIF = {"titre": "title", "description": "desc", "priorite": "prio", "date_echeance": "due",
+_CHAMPS_AJOUT = {"description": "desc", "priorite": "prio", "date_echeance": "due", "date_debut": "wait", "recurrence": "repeat"}
+_CHAMPS_MODIF = {"titre": "title", "description": "desc", "priorite": "prio", "date_echeance": "due", "date_debut": "wait",
                  "recurrence": "repeat"}
 _ACTIONS = ("done", "undone", "start", "unstart", "postpone", "move")
 
@@ -54,7 +54,7 @@ _STATUT_ERREUR = {"unknown_id": 404, "unknown_project": 404, "invalid_target_pro
                   "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409, "invalid_step_number": 404,
                   "open_steps": 409, "confirmation_required": 409, "no_history": 409, "no_previous_version": 409, "unknown_version": 404}
 _STATUT_422 = ("invalid_date", "invalid_priority", "invalid_repeat", "invalid_duration", "empty_title", "empty_note",
-               "note_too_long", "recurrence_needs_due", "date_out_of_range", "invalid_combination",
+               "note_too_long", "recurrence_needs_due", "wait_after_due", "date_out_of_range", "invalid_combination",
                "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input", "empty_step", "step_too_long",
                "too_many_steps", "invalid_step_position")
 
@@ -199,7 +199,7 @@ def _texte(valeur, nom):
 
 def options_ajout(corps):
     """(titre, options) de `add` d'après le corps JSON."""
-    inconnus = set(corps) - {"titre", "description", "priorite", "date_echeance", "recurrence", "tags", "apres", "saisie_rapide", "etapes"}
+    inconnus = set(corps) - {"titre", "description", "priorite", "date_echeance", "date_debut", "recurrence", "tags", "apres", "saisie_rapide", "etapes"}
     if inconnus:
         raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
     titre = corps.get("titre")
@@ -251,7 +251,7 @@ def options_modification(corps):
     for champ, option in _CHAMPS_MODIF.items():
         if champ in corps:
             valeur = corps[champ]
-            if valeur is None and champ in ("date_echeance", "recurrence"):
+            if valeur is None and champ in ("date_echeance", "date_debut", "recurrence"):
                 valeur = "none"
             elif valeur is None:
                 raise ErreurApi(400, "invalid_body", f"« {champ} » ne peut pas être null")

@@ -109,6 +109,11 @@ def verifications(r, archive):
     echeance = r.get("date_echeance")
     if echeance and not (isinstance(echeance, str) and _DATE.fullmatch(echeance) and _parse_date(echeance)):
         res.append(("avertissement", "invalid_due", f"échéance invalide : {echeance!r} (AAAA-MM-JJ attendu) ; `task edit` la corrige"))
+    debut = r.get("date_debut")
+    if debut and not (isinstance(debut, str) and _DATE.fullmatch(debut) and _parse_date(debut)):
+        res.append(("avertissement", "invalid_wait", f"date de début invalide : {debut!r} (ignorée à la lecture) ; `task edit --wait` la corrige"))
+    elif debut and isinstance(echeance, str) and _parse_date(echeance) and debut > echeance:
+        res.append(("avertissement", "wait_after_due", f"date de début ({debut}) postérieure à l'échéance ({echeance}) ; `task edit --wait` la corrige"))
     recurrence = r.get("recurrence")
     if recurrence and _parser_recurrence(str(recurrence)) is None:
         res.append(("avertissement", "invalid_recurrence", f"récurrence invalide : {recurrence!r} (ignorée à la lecture)"))

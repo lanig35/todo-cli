@@ -360,6 +360,22 @@
             }
           },
           {
+            "name": "waiting",
+            "in": "query",
+            "description": "Seulement les tâches masquées jusqu'à leur date de début (sinon absentes de la liste).",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "with_waiting",
+            "in": "query",
+            "description": "Inclut les tâches masquées jusqu'à leur date de début.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "recurring",
             "in": "query",
             "description": "Récurrentes.",
@@ -2908,6 +2924,12 @@
             "nullable": true,
             "example": "2026-11-27"
           },
+          "date_debut": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-05-01",
+            "description": "Date de début (`--wait`) : la tâche à faire est masquée de la liste, de `next`, des rappels et de l'agenda jusqu'à cette date."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -3038,6 +3060,11 @@
             "type": "string",
             "example": "demain"
           },
+          "date_debut": {
+            "type": "string",
+            "example": "+6m",
+            "description": "Date de début : la tâche reste masquée jusque-là (mêmes formats que `date_echeance`, au plus tard l'échéance)."
+          },
           "recurrence": {
             "type": "string",
             "example": "weekly"
@@ -3107,6 +3134,11 @@
             "type": "string",
             "nullable": true,
             "description": "`null` : supprimer l'échéance."
+          },
+          "date_debut": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nouvelle date de début ; `null` : la supprimer."
           },
           "recurrence": {
             "type": "string",

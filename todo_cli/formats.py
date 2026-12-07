@@ -28,6 +28,7 @@ CHAMPS_TACHES = {
     'status': ('STATUT', lambda t, court: 'done' if t['statut'] == "TERMINE" else 'todo'),
     'prio': ('PRIO', lambda t, court: t['priorite']),
     'due': ('ÉCHÉANCE', lambda t, court: t['date_echeance'] or ""),
+    'wait': ('DÉBUT', lambda t, court: t.get('date_debut') or ""),
     'tags': ('TAGS', lambda t, court: ",".join(t['tags'])),
     'title': ('TITRE', lambda t, court: t['titre']),
     'notes': ('NOTES', lambda t, court: len(t.get('notes') or [])),

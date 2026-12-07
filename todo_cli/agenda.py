@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from . import couleurs, etapes
 from .affichage import _afficher_texte
 from .config import PRIORITES, STATUT_A_FAIRE
-from .dates import _libelle_recurrence, _parse_date
+from .dates import en_attente, _libelle_recurrence, _parse_date
 from .formats import imprimer_plain, tableau
 from .stockage import _lire_taches, etiquette_projet
 
@@ -33,7 +33,7 @@ def construire_agenda(taches, debut, nb_jours, aujourdhui):
     fin = debut + timedelta(days=nb_jours - 1)
     retards, jours, plus_tard, sans = [], {debut + timedelta(days=i): [] for i in range(nb_jours)}, [], []
     for t in taches:
-        if t['statut'] != STATUT_A_FAIRE:
+        if t['statut'] != STATUT_A_FAIRE or en_attente(t, aujourdhui):   # masquée jusqu'à sa date de début
             continue
         echeance = _parse_date(t['date_echeance'])
         if echeance is None:

@@ -112,9 +112,10 @@ def test_parametres_de_filtre_documentes(spec):
 
 def test_champs_de_creation_et_modification_documentes(spec):
     s = spec["components"]["schemas"]
-    assert set(s["TacheEntree"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "recurrence", "tags", "apres", "saisie_rapide", "etapes"}
-    assert set(s["TacheModification"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "recurrence", "tags", "apres",
-                                                         "ajouter_tags", "retirer_tags", "note"}
+    assert set(s["TacheEntree"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "date_debut", "recurrence", "tags", "apres",
+                                                   "saisie_rapide", "etapes"}
+    assert set(s["TacheModification"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "date_debut", "recurrence", "tags",
+                                                         "apres", "ajouter_tags", "retirer_tags", "note"}
 
 
 def test_document_servi_sans_jeton(app, spec):

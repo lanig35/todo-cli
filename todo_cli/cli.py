@@ -125,6 +125,13 @@ def _args_filtres_notes(p):
     g.add_argument('--not-started', action='store_true', help="Seulement les tâches jamais démarrées")
 
 
+def _args_filtres_attente(p):
+    g = p.add_mutually_exclusive_group()
+    g.add_argument('--waiting', action='store_true',
+                   help="Seulement les tâches masquées jusqu'à leur date de début (--wait), sinon absentes de la liste")
+    g.add_argument('--with-waiting', action='store_true', help="Inclut les tâches masquées jusqu'à leur date de début")
+
+
 def _args_filtres_fin(p, archive=False):
     aide = "Terminées à partir de cette date, incluse (AAAA-MM-JJ, hier, ou durée écoulée : 7d, 2w, 1m, 1y)"
     p.add_argument('--done-after', type=str, default=None, metavar='DATE', help=aide)
@@ -188,6 +195,8 @@ def _filtres_communs(args, archive=False, sans_prio=False):
         f['demarree'] = bool(args.started)
     if args.steps:
         f['etapes'] = args.steps
+    if not archive:     # tâches masquées jusqu'à leur date de début : exclues, sauf --waiting (elles seules) ou --with-waiting
+        f['en_attente'] = True if getattr(args, 'waiting', False) else None if getattr(args, 'with_waiting', False) else False
     f['fini_apres'] = _date_passee(args.done_after, '--done-after')
     f['fini_avant'] = _date_passee(args.done_before, '--done-before')
     _plage_vide(f['fini_apres'], f['fini_avant'], '--done-after', '--done-before')
@@ -226,7 +235,8 @@ def _filtres_archive_actifs(args):
 
 
 _ATTRS_LOT = ('status', 'search', 'search_in', 'overdue', 'today', 'due_before', 'due_after', 'no_due', 'blocked', 'ready',
-              'has_notes', 'no_notes', 'has_files', 'no_files', 'steps', 'started', 'not_started', 'done_after', 'done_before', *_ATTRS_SELECTION)
+              'has_notes', 'no_notes', 'has_files', 'no_files', 'steps', 'started', 'not_started', 'waiting', 'done_after', 'done_before',
+              *_ATTRS_SELECTION)
 
 
 def _args_lot(p, statut=False, prio=True):
@@ -251,6 +261,7 @@ def _args_lot(p, statut=False, prio=True):
     gb.add_argument('--ready', action='store_true', help="Seulement les tâches à faire qui ne sont pas bloquées")
     g.add_argument('--no-due', action='store_true', help="Seulement les tâches sans échéance")
     _args_filtres_notes(g)
+    _args_filtres_attente(g)
     _args_filtres_fin(g)
     g.add_argument('--overdue', action='store_true', help="Tâches à faire dont l'échéance est dépassée")
     g.add_argument('--today', action='store_true', help="Tâches à faire dont l'échéance est aujourd'hui (avec --overdue : l'un ou l'autre)")
@@ -328,7 +339,7 @@ def _colonnes(valeur):
 def _args_colonnes(p):
     p.add_argument('--columns', type=_colonnes, default=None, metavar='COLONNES',
                    help="Colonnes des formats table et plain, séparées par des virgules, dans cet ordre : id, status, prio, due, "
-                        "tags, title, notes, files, started, created, done, archived, recurrence, description, after, blocked. L'id est toujours présent "
+                        "wait, tags, title, notes, files, started, created, done, archived, recurrence, description, after, blocked. L'id est toujours présent "
                         "(placé en tête s'il manque). Défaut : id,status,prio,due,tags,title,notes (ou [general] columns)")
 
 
@@ -471,6 +482,9 @@ def _args_add(p):
     p.add_argument('--prio', choices=list(PRIORITES), default=None, help='Gravité / Priorité (défaut : medium, ou [add] priority)')
     p.add_argument('--due', type=str, default=None,
                             help="Échéance : AAAA-MM-JJ, aujourd'hui, demain, apres-demain, +3d/+2w/+1m/+1y ou un jour (lundi...)")
+    p.add_argument('--wait', type=str, default=None, metavar='DATE',
+                   help="Date de début : la tâche reste masquée (list, next, remind, agenda) jusqu'à cette date (mêmes formats que --due ; "
+                        "au plus tard l'échéance)")
     p.add_argument('--tags', type=str, default=None, help='Tags catégoriels indexés (ex: pro,dev)')
     p.add_argument('--after', type=str, default=None, metavar='IDS',
                    help="Tâche(s) à terminer d'abord (identifiants ou préfixes, séparés par des virgules) : elle n'apparaît pas dans `next` tant qu'elles sont à faire")
@@ -502,6 +516,7 @@ def _args_list(p):
     g.add_argument('--ready', action='store_true', help="Seulement les tâches à faire qui ne sont pas bloquées")
     p.add_argument('--no-due', action='store_true', help="Seulement les tâches sans échéance")
     _args_filtres_notes(p)
+    _args_filtres_attente(p)
     _args_filtres_fin(p)
     p.add_argument('--overdue', action='store_true', help="Tâches à faire dont l'échéance est dépassée")
     p.add_argument('--today', action='store_true', help="Tâches à faire dont l'échéance est aujourd'hui (avec --overdue : l'un ou l'autre)")
@@ -535,6 +550,8 @@ def _args_edit(p):
     p.add_argument('--prio', choices=list(PRIORITES), default=None, help='Nouvelle priorité')
     p.add_argument('--due', type=str, default=None,
                              help="Nouvelle échéance : AAAA-MM-JJ, demain, +3d, lundi... ('none' pour la supprimer)")
+    p.add_argument('--wait', type=str, default=None, metavar='DATE',
+                   help="Nouvelle date de début : tâche masquée jusque-là (mêmes formats que --due ; 'none' pour la supprimer)")
     p.add_argument('--tags', type=str, default=None, help="Nouveaux tags, remplace les anciens (chaîne vide pour tout effacer)")
     p.add_argument('--add-tag', type=str, default=None, metavar='TAGS', help="Ajoute ces tags (séparés par des virgules) aux tags existants")
     p.add_argument('--remove-tag', type=str, default=None, metavar='TAGS', help="Retire ces tags (séparés par des virgules) des tags existants")
@@ -1587,7 +1604,7 @@ def main():
             else:
                 analyse = None
         prio = prio or reglages.obtenir('add', 'priority')   # option > titre > variable > fichier > défaut
-        ajouter_tache(titre, args.desc, prio, due, tags, repeter=repeter, apres=args.after, etapes_texte=args.etapes)
+        ajouter_tache(titre, args.desc, prio, due, tags, repeter=repeter, apres=args.after, etapes_texte=args.etapes, date_debut=args.wait)
         if analyse:
             compris = []
             if analyse["due"]:
@@ -1634,12 +1651,12 @@ def main():
         ids = _ids_ou_lot(args, 'done', "rouvrir", "rouvertes")
         succes = rouvrir_tache(ids, args.note) if ids else True
     elif args.commande == 'edit':
-        champs = (args.title, args.desc, args.prio, args.due, args.tags, args.repeat, args.note, args.after, args.add_tag, args.remove_tag)
+        champs = (args.title, args.desc, args.prio, args.due, args.tags, args.repeat, args.note, args.after, args.add_tag, args.remove_tag, args.wait)
         ids = args.ids if all(v is None for v in champs) else _ids_ou_lot(args, None, "modifier", "modifiées", sans_prio=True)
         if ids is not None and args.title is not None and (len(ids) > 1 or args.tout):
             _erreur_lot("invalid_combination", "--title ne s'applique qu'à une seule tâche.")
         succes = modifier_tache(ids, args.title, args.desc, args.prio, args.due, args.tags, args.repeat, args.note,
-                                apres=args.after, tags_ajout=args.add_tag, tags_retrait=args.remove_tag) if ids is not None else True
+                                apres=args.after, tags_ajout=args.add_tag, tags_retrait=args.remove_tag, date_debut=args.wait) if ids is not None else True
     elif args.commande == 'note':
         succes = commande_note(args.id, args.texte, args.format, args.edit, args.delete)
     elif args.commande == 'inbox_add':

@@ -41,7 +41,9 @@
           <input class="form-control" id="e-due" name="date_echeance" value="{{ t.date_echeance or '' }}" placeholder="vide = aucune"></div>
         <div class="col-md-4"><label class="form-label" for="e-rec">Récurrence</label>
           <input class="form-control" id="e-rec" name="recurrence" value="{{ t.recurrence or '' }}" placeholder="vide = aucune"></div>
-        <div class="col-12"><label class="form-label" for="e-tags">Tags (séparés par des virgules)</label>
+        <div class="col-md-4"><label class="form-label" for="e-wait">Masquée jusqu'au</label>
+          <input class="form-control" id="e-wait" name="date_debut" value="{{ t.date_debut or '' }}" placeholder="vide = aucune"></div>
+        <div class="col-md-8"><label class="form-label" for="e-tags">Tags (séparés par des virgules)</label>
           <input class="form-control" id="e-tags" name="tags" value="{{ t.tags|join(', ') }}"></div>
         <div class="col-12"><label class="form-label" for="e-desc">Description</label>
           <textarea class="form-control" id="e-desc" name="description" rows="4">{{ t.description }}</textarea></div>
@@ -55,6 +57,7 @@
       <li class="list-group-item d-flex justify-content-between">Statut<span>{{ 'terminée' if t.statut != 'A FAIRE' else 'à faire' }}</span></li>
       <li class="list-group-item d-flex justify-content-between">Priorité<span>{{ priorite(t.priorite) }}</span></li>
       <li class="list-group-item d-flex justify-content-between">Échéance<span>{{ echeance(t) }}</span></li>
+      {% if t.date_debut %}<li class="list-group-item d-flex justify-content-between">Masquée jusqu'au<span>{{ t.date_debut }}</span></li>{% endif %}
       <li class="list-group-item d-flex justify-content-between">Créée<span>{{ t.date_creation }}</span></li>
       {% if t.source %}<li class="list-group-item">Source<div class="small text-body-secondary text-break">{{ source_libelle(t.source) }}</div></li>{% endif %}
       {% if t.demarree %}<li class="list-group-item d-flex justify-content-between">Démarrée<span>{{ t.demarree }}</span></li>{% endif %}

@@ -20,7 +20,7 @@ from .tui_modele import Etat
 AIDE_LISTE = ("j/k ↑↓ naviguer · Entrée fiche · a ajouter · i capturer · I boîte · v trié · d terminer · s démarrer · p reporter · m déplacer · x supprimer · "
               "/ chercher · P projet · ? aide · q quitter")
 AIDE_FICHE = ("j/k défiler · [ ] étape · Espace cocher · + ajouter · E texte · < > ordre · X suppr. étape · "
-              "e D w t ! n · d s p m x v · H historique · Esc retour")
+              "e D w W t ! n · d s p m x v · H historique · Esc retour")
 AIDE_HISTORIQUE = " j/k version · R restaurer · Esc retour à la fiche"
 TEXTE_AIDE = [
     ("Liste", ""),
@@ -47,7 +47,7 @@ TEXTE_AIDE = [
     ("  r", "recharger"),
     ("  q", "quitter"),
     ("Fiche", ""),
-    ("  e D w t ! n", "titre · description · échéance · tags · priorité · note"),
+    ("  e D w W t ! n", "titre · description · échéance · masquée jusqu'au · tags · priorité · note"),
     ("  d s p m x v", "comme dans la liste (d : si des étapes restent à cocher, propose de terminer quand même)"),
     ("  [  ]", "étape précédente / suivante (la liste d'étapes est dans la fiche, avec sa progression [2/5])"),
     ("  Espace", "cocher / décocher l'étape sélectionnée"),
@@ -160,6 +160,8 @@ def lignes_fiche(t, n, sel=None):
               "vert" if fait else "normal"))
     L.append((f"Priorité    {t['priorite']}", "rouge" if t["priorite"] == "high" else "normal"))
     L.append((f"Échéance    {t.get('date_echeance') or '—'}", "normal"))
+    if t.get("date_debut"):
+        L.append((f"Masquée     jusqu'au {t['date_debut']}", "dim"))
     if t.get("recurrence"):
         L.append((f"Récurrence  {t['recurrence']}", "normal"))
     L.append((f"Créée       {t.get('date_creation') or '—'}", "dim"))
@@ -610,6 +612,10 @@ class Ecran:
             texte = self.saisir("Échéance (vide = aucune) : ", t.get("date_echeance") or "")
             if texte is not None and texte.strip() != (t.get("date_echeance") or ""):
                 self.faire(e.modifier, {"date_echeance": texte.strip() or None})
+        elif c == "W":
+            texte = self.saisir("Masquée jusqu'au (vide = aucune date de début) : ", t.get("date_debut") or "")
+            if texte is not None and texte.strip() != (t.get("date_debut") or ""):
+                self.faire(e.modifier, {"date_debut": texte.strip() or None})
         elif c == "t":
             texte = self.saisir("Tags (séparés par des virgules) : ", ", ".join(t.get("tags", [])))
             if texte is not None:

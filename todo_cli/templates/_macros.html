@@ -30,6 +30,7 @@
     <td>
       <a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none{% if t.statut != 'A FAIRE' %} text-decoration-line-through{% endif %}">{{ t.titre }}</a>
       {% if t.demarree %}<span class="badge text-bg-primary ms-1" title="Démarrée {{ t.demarree }}">en cours</span>{% endif %}
+      {% if t.statut == 'A FAIRE' and t.date_debut and t.date_debut > aujourdhui %}<span class="badge text-bg-light border ms-1" title="Masquée jusqu'au {{ t.date_debut }}">💤 {{ t.date_debut }}</span>{% endif %}
       {% if t.bloquee_par %}<span class="badge text-bg-warning ms-1" title="Bloquée par {{ t.bloquee_par|length }} tâche(s)">bloquée</span>{% endif %}
       {% if t.etapes %}<a href="{{ url_for('detail', id_=t.id) }}#etapes" class="badge text-bg-light border ms-1 text-decoration-none" title="Étapes cochées">☑ {{ t.etapes|selectattr('fait')|list|length }}/{{ t.etapes|length }}</a>{% endif %}
       {% if t.notes %}<a href="{{ url_for('detail', id_=t.id) }}#notes" class="badge text-bg-light border ms-1 text-decoration-none" title="{{ t.notes|length }} note{{ 's' if t.notes|length > 1 }}" aria-label="{{ t.notes|length }} note{{ 's' if t.notes|length > 1 }}">📝 {{ t.notes|length }}</a>{% endif %}
