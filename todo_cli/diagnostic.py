@@ -387,6 +387,25 @@ def analyser_environnement():
     url = reglages.obtenir("hooks", "webhook_url")
     if url and not _url_http(url):
         c.append(constat("avertissement", "invalid_webhook_url", f"[hooks] webhook_url : adresse invalide : {url}", "environnement"))
+    return c + _ia()
+
+
+def _ia():
+    """Section [ai] : clé en clair dans le fichier ; si l'IA est activée, dépendance, clé (et droits de son fichier), adresse."""
+    from . import ia
+    c = []
+    if reglages.obtenir_avec_origine("ai", "api_key")[1] == "fichier" and reglages.obtenir("ai", "api_key"):
+        c.append(constat("avertissement", "ai_key_in_config", "[ai] api_key : la clé d'API est en clair dans le fichier de configuration ; "
+                         "préférez [ai] api_key_file (chmod 600) ou la variable ANTHROPIC_API_KEY", "environnement"))
+    if not reglages.obtenir("ai", "enabled"):
+        return c
+    for code, verifier in (("ai_requests_missing", ia._requests), ("ai_api_key", ia.cle_api)):
+        try:
+            verifier()
+        except ia.ErreurConfig as e:
+            c.append(constat("avertissement", code, f"[ai] {e}", "environnement"))
+    if not _url_http(reglages.obtenir("ai", "url")):
+        c.append(constat("avertissement", "invalid_ai_url", f"[ai] url : adresse invalide : {reglages.obtenir('ai', 'url')}", "environnement"))
     return c
 
 

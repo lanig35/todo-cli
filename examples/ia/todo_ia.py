@@ -3,6 +3,7 @@
 
 Chaque courriel relevé (`inbox fetch` ou `inbox mail`) devient une tâche brute. Ce script la complète : titre clair, étapes,
 tags, échéance, priorité, et un résumé en note. todo-cli n'est pas modifié : tout passe par un hook et par la commande `todo`.
+Depuis la 4.19.0, `todo inbox enrich` (section [ai]) fait la même chose dans todo lui-même : ne pas activer les deux.
 
     [hooks]
     on_add = python3 /chemin/vers/examples/ia/todo_ia.py hook
