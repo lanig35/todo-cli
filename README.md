@@ -2382,6 +2382,17 @@ Une sauvegarde contient la liste, l'archive et l'historique des tâches (`task h
 Avant toute restauration, l'état actuel est lui-même sauvegardé : une restauration peut être
 annulée en restaurant cette sauvegarde (la n°2 juste après).
 
+#### Remise à zéro complète (`admin reset --full`)
+
+Pour repartir d'une base saine après des essais : `todo admin reset --full` remet à zéro **tous les projets** : listes, archives, historique des
+versions, journal des changements, sauvegardes, pièces jointes, états de synchronisation. Les projets autres que `default` disparaissent
+(`--keep-projects` les garde, vidés, avec leur description). Rien n'est détruit : tout est **déplacé** dans `<stockage>/.reset/AAAAMMJJ_HHMMSS/`
+(un dossier par projet), d'où on le remet en place à la main. La commande affiche ce qui sera déplacé et demande de taper `RESET` (`-y` pour
+sauter la question). Sont conservés : la configuration, `machine_id`, les rappels, les vues et la corbeille des projets.
+
+La référence d'une synchronisation n'est **pas** touchée : un `todo sync --pull` rapatrierait ses tâches ; videz-la aussi pour repartir de rien.
+Un client qui suit `todo changes --follow` reçoit une entrée `resync` et relit tout.
+
 Autres commandes : `todo admin reset` (vide la liste, avec confirmation et sauvegarde préalable ; `--include-archive` vide aussi l'archive, la confirmation en indique alors les effectifs, et `undo` rétablit tout) et
 `todo admin seed [N]` (ajoute N tâches factices, nécessite `faker`).
 
