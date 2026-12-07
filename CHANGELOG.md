@@ -3,6 +3,23 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.19.0] - 2026-12-07
+
+**Enrichissement des courriels par une IA, intégré : `inbox enrich`.** Troisième étape de l'étude sur l'intégration d'une IA.
+
+### Ajouté
+
+- `todo inbox enrich [ID…] [--max N] [--force] [--dry-run] [--format json]` : fait compléter par Claude les tâches reçues par courriel
+  (titre, étapes, tags, échéance, priorité, résumé en note). Sans identifiant : les courriels de la boîte jamais enrichis, les plus anciens
+  d'abord. Une écriture ordinaire par tâche (historique, hooks `on_edit`, webhook, une sauvegarde par passage) ; tag `ia` ; description
+  intacte. L'IA n'a aucun outil : todo valide son JSON et l'applique lui-même. Échec : tag `ia-echec` et note. La base n'est pas verrouillée
+  pendant les appels ; une tâche modifiée entre-temps n'est pas écrasée.
+- `inbox fetch --enrich` / `--no-enrich` : enrichit les tâches relevées (les hooks `on_add` les reçoivent enrichies) ; un échec de l'IA ne
+  change pas le code de sortie de la relève.
+- Section `[ai]` : `enabled` (faux par défaut), `model`, `api_key` (masquée par `config show`), `api_key_file` (chmod 600), `max_per_run`,
+  `max_chars`, `senders`, `timeout`, `enrich_on_fetch`, `url` ; clé aussi lue dans `ANTHROPIC_API_KEY`.
+- `admin doctor` : `ai_key_in_config`, et avec `[ai] enabled` : `ai_api_key`, `ai_requests_missing`, `invalid_ai_url`.
+
 ## [4.18.0] - 2026-12-07
 
 **Exemple : enrichissement des courriels par une IA (hook et script).** Deuxième étape de l'étude sur l'intégration d'une IA.
@@ -1201,6 +1218,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.19.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.19.0
 [4.18.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.18.0
 [4.17.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.17.0
 [4.16.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.16.0

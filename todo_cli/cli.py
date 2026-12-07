@@ -1001,6 +1001,18 @@ def _args_inbox_relever(p):
                    help="Nombre maximal de messages relevés (défaut : [inbox] max_per_run) ; les autres restent non lus pour le prochain passage")
     p.add_argument('--dry-run', action='store_true', help="Montre les tâches qui seraient créées, sans rien modifier (ni la base, ni le serveur)")
     p.add_argument('--format', choices=FORMATS, default=None, help="json : un objet JSON (bilan de la relève) sur stdout à la place des messages")
+    p.add_argument('--enrich', dest='enrichir', action='store_true', default=None,
+                   help="Fait compléter les tâches créées par l'IA, comme `inbox enrich` (il faut [ai] enabled = true ; défaut : [ai] enrich_on_fetch)")
+    p.add_argument('--no-enrich', dest='enrichir', action='store_false', help="N'enrichit pas, même avec [ai] enrich_on_fetch")
+
+def _args_inbox_enrichir(p):
+    p.add_argument('ids', nargs='*', metavar='ID',
+                   help="Tâche(s) à enrichir (préfixes uniques acceptés, y compris après un échec #ia-echec) ; sans identifiant : "
+                        "les courriels de la boîte jamais enrichis, les plus anciens d'abord")
+    p.add_argument('--max', dest='maximum', type=int, default=None, metavar='N', help="Nombre maximal de tâches (défaut : [ai] max_per_run)")
+    p.add_argument('--force', action='store_true', help="Enrichit aussi une tâche déjà enrichie (tag ia)")
+    p.add_argument('--dry-run', action='store_true', help="Appelle l'IA et montre ses propositions, sans rien modifier")
+    p.add_argument('--format', choices=FORMATS, default=None, help="json : le bilan (ou les propositions) en JSON sur stdout")
 
 def _args_inbox_trier(p):
     p.add_argument('--max', dest='maximum', type=int, default=None, metavar='N', help="Nombre maximal de tâches à examiner (défaut : toutes)")
@@ -1153,6 +1165,7 @@ _GROUPES = [
         ('file', 'inbox_file', _args_inbox_fichier, 'Importer un fichier texte (une ligne = une tâche), puis le vider', {}),
         ('mail', 'inbox_mail', _args_inbox_courriel, 'Créer une tâche depuis UN courriel lu sur l\'entrée standard (procmail, maildrop…)', {}),
         ('fetch', 'inbox_fetch', _args_inbox_relever, 'Relever une boîte IMAP : un message non lu = une tâche', {}),
+        ('enrich', 'inbox_enrich', _args_inbox_enrichir, "Faire compléter les courriels reçus par une IA (titre, étapes, tags, échéance)", {}),
         ('triage', 'inbox_triage', _args_inbox_trier, 'Trier la boîte une tâche à la fois (échéance, priorité, tags, projet, fait, supprimer)', {}),
         ('list', 'inbox_list', _args_inbox_lister, 'Lister les tâches à trier, la plus ancienne d\'abord', {}),
         ('clear', 'inbox_clear', _args_inbox_vider, "Marquer des tâches comme triées (retire le tag)", {}),
@@ -1352,7 +1365,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
 def _mode_verrou(args):
     """Verrou à prendre sur la base : None (rien), PARTAGE (lecture) ou EXCLUSIF (écriture)."""
     c = args.commande
-    if c == 'config' or c in ('serve', 'tui', 'inbox_triage') or c in ('project_current', 'project_list', 'project_create', 'project_use'):
+    if c == 'config' or c in ('serve', 'tui', 'inbox_triage', 'inbox_enrich') or c in ('project_current', 'project_list', 'project_create', 'project_use'):
         return None
     if c in ('project_rename', 'project_delete'):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
@@ -1624,7 +1637,10 @@ def main():
     elif args.commande == 'inbox_mail':
         succes = boite.commande_courriel(args.literal, args.dry_run, args.format)
     elif args.commande == 'inbox_fetch':
-        succes = boite.commande_relever(args.literal, args.dry_run, args.maximum, args.format)
+        succes = boite.commande_relever(args.literal, args.dry_run, args.maximum, args.format, args.enrichir)
+    elif args.commande == 'inbox_enrich':
+        from . import ia
+        succes = ia.commande_enrichir(args.ids, args.dry_run, args.force, args.maximum, args.format)
     elif args.commande == 'inbox_triage':
         succes = triage.commande_trier(args.maximum, getattr(args, 'fichier_config', None))
     elif args.commande == 'inbox_list':

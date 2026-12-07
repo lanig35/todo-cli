@@ -22,12 +22,15 @@ class FausseAPI:
     def __init__(self):
         self.reponses = [(200, {"titre": "Payer la facture d'électricité"})]
         self.requetes = []
+        self.pendant = None                       # fonction appelée pendant une requête, avant la réponse (accès concurrent)
         api = self
 
         class Gestion(BaseHTTPRequestHandler):
             def do_POST(self):
                 corps = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 api.requetes.append({"entetes": dict(self.headers), "corps": corps})
+                if api.pendant:
+                    api.pendant()
                 statut, contenu = api.reponses.pop(0) if len(api.reponses) > 1 else api.reponses[0]
                 if isinstance(contenu, (dict, list)):
                     contenu = json.dumps(contenu, ensure_ascii=False)

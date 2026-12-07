@@ -4,6 +4,7 @@
   inbox file FICHIER       importe un fichier (une ligne = une tâche), puis le vide (`--keep` : le garde)
   inbox list               les tâches à trier, la plus ancienne d'abord
   inbox clear ID…          « c'est trié » : retire le tag, sans autre changement
+  inbox enrich [ID…]       fait compléter les courriels reçus par une IA (voir ia.py ; [ai] enabled)
 
 La saisie rapide est celle de `add` (dates, !priorité, #tags, ~répétition ; `--literal` la désactive). Une capture en lot se
 fait sous un seul verrou, avec une seule sauvegarde à la fin : `undo` annule tout le lot. Les hooks et le webhook se
@@ -392,8 +393,11 @@ def commande_vider(ids):
 
 
 # --------------------------------------------------------------------------- relève IMAP
-def commande_relever(litteral, dry_run, maximum, fmt):
+def commande_relever(litteral, dry_run, maximum, fmt, enrichir=None):
     """`inbox fetch` : relève les messages non lus d'une boîte IMAP ([inbox] imap_*) et en fait des tâches, comme `inbox mail`.
+
+    `enrichir` (option --enrich / --no-enrich ; None : [ai] enrich_on_fetch) fait ensuite compléter les tâches créées par l'IA
+    (voir ia.py) ; un échec de l'IA ne change pas le code de sortie de la relève.
 
     Les mêmes règles s'appliquent à chaque message (expéditeurs, DKIM, taille, pas de doublon par Message-ID). Les tâches sont créées
     et sauvegardées (une seule sauvegarde pour toute la relève) AVANT de toucher au serveur : si la suite échoue, les messages restent
@@ -485,16 +489,41 @@ def commande_relever(litteral, dry_run, maximum, fmt):
     journal.noter(via="inbox", messages=etat["messages"], refuses=len(refuses))
     for ref in refuses:
         journal.informer("inbox_mail_refused", raison=ref["raison"], uid=ref["uid"])
+    enrichissement = _enrichir_releve([i for i, _ in creees], enrichir) if creees and not dry_run else None
 
     if fmt == "json":
         print(json.dumps({"dry_run": dry_run, "messages": etat["messages"], "restants": etat["restants"],
                           "creees": [{"id": i, "titre": t} for i, t in creees], "apercu": apercu, "doublons": doublons,
-                          "refuses": refuses, "erreur": erreur}, indent=2, ensure_ascii=False))
+                          "refuses": refuses, "erreur": erreur, "enrichissement": enrichissement}, indent=2, ensure_ascii=False))
     else:
         _resume_releve(etat, creees, apercu, doublons, refuses, dry_run)
+        if enrichissement is not None:
+            from . import ia
+            if "erreur" in enrichissement:
+                print(f" {couleurs.CLR_DEL}⚠️{couleurs.CLR_RESET} Enrichissement impossible : {enrichissement['erreur']}", file=sys.stderr)
+            else:
+                ia.afficher(enrichissement, "text")
     if erreur:
         return _erreur("imap_error", erreur)
     return etat["hook"] == 0
+
+
+def _enrichir_releve(ids, demande):
+    """Enrichit les tâches que la relève vient de créer ; None si ce n'est pas demandé, {"erreur": …} si c'est impossible."""
+    from . import ia
+    if demande is None:                                  # pas d'option : le réglage, et seulement si l'IA est activée
+        if not (reglages.obtenir("ai", "enrich_on_fetch") and reglages.obtenir("ai", "enabled")):
+            return None
+    elif not demande:
+        return None
+    try:
+        bilan = ia.enrichir(ids, releve=True)
+    except ia.ErreurConfig as e:
+        journal.informer("ai_unavailable", raison=str(e)[:120])
+        return {"erreur": str(e)}
+    for x in bilan["echecs"]:
+        journal.informer("ai_failed", id=x["id"][:8], raison=x["raison"])
+    return bilan
 
 
 def _resume_releve(etat, creees, apercu, doublons, refuses, dry_run):
