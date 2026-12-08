@@ -26,7 +26,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Capture rapide (`todo inbox`) : des tâches à trier arrivent par arguments, entrée standard, fichier (téléphone synchronisé), courriel ou boîte IMAP, avec un tag `inbox` ; complète la revue hebdomadaire
 - `admin doctor` : diagnostic de la base, du stockage et de la configuration, avec réparations sûres (`--fix`)
 - `report review` : revue hebdomadaire en lecture seule, avec rappel (`reminder`) et envoi par cron
-- `remind` : rappel des tâches en retard (terminal, `cron`, invite du shell)
+- `remind` : rappel des tâches en retard (terminal, `cron`, invite du shell, courriel sur le téléphone avec msmtp)
 - `next` : la prochaine tâche à traiter ; `undo` : annuler la dernière modification
 - Notes datées sur les tâches (`note`, ou `-m` sur `done`, `undone`, `postpone`, `edit`, `remove`)
 - Étapes à cocher sur une tâche (`step`, ou `--step` à la création) : une checklist de 20 étapes au plus, numérotées, avec progression `[2/5]` et filtre `--steps`
@@ -1479,6 +1479,7 @@ todo reminder check --soon 3        # + les échéances des 3 prochains jours
 todo reminder check --limit 10      # 10 tâches listées au plus (5 par défaut)
 todo reminder check --once-a-day    # une seule fois par jour
 todo reminder check --write-status  # n'affiche rien ; met à jour un résumé d'une ligne (pour cron)
+todo reminder check --summary       # affiche seulement ce résumé d'une ligne (objet d'un courriel), rien s'il n'y a rien
 todo reminder disable       # coupe les rappels ; `reminder enable` les réactive ; `reminder status` indique l'état
 ```
 
@@ -1520,6 +1521,58 @@ messagerie n'est installé (cas d'une Debian de base). Deux usages :
 
 Utilisez le chemin complet de `todo`, `cron` n'ayant pas votre `PATH`. Si vous avez redirigé le stockage
 avec `TODO_DB_DIR`, définissez-la aussi dans la crontab.
+
+#### Par courriel, sur le téléphone (msmtp et mailutils)
+
+Pour être prévenu loin du PC, le Raspberry envoie chaque matin le rappel par courriel. todo ne parle pas SMTP lui-même :
+il compose le message, la commande `mail` (paquet `mailutils`) l'envoie, et **msmtp** le relaie par le serveur SMTP de votre
+fournisseur. Les connexions sont **sortantes** : rien à ouvrir sur la box, le Raspberry n'a pas besoin d'être joignable.
+
+1. **msmtp** (`sudo apt install msmtp`), dans `~/.msmtprc` (`chmod 600 ~/.msmtprc`, msmtp refuse sinon). Exemple avec IONOS :
+
+   ```
+   defaults
+   auth           on
+   tls            on
+   tls_trust_file /etc/ssl/certs/ca-certificates.crt
+   logfile        ~/.msmtp.log
+
+   account        ionos
+   host           smtp.ionos.fr                 # voir l'aide de votre fournisseur
+   port           587                           # STARTTLS ; 465 avec « tls_starttls off »
+   from           raspberry@mon-domaine.fr
+   user           raspberry@mon-domaine.fr
+   passwordeval   "pass show mail/smtp"         # ou password … (en clair, à éviter)
+
+   account default : ionos
+   ```
+
+   Le mot de passe reste dans msmtp (`passwordeval` : gestionnaire de mots de passe, fichier chiffré…) : todo n'en connaît aucun.
+   Si le fournisseur refuse l'adresse d'expédition choisie par `mail` (`vous@raspberrypi`), ajoutez `set_from_header on`
+   à `defaults` : msmtp remplace alors l'en-tête `From` par l'adresse `from` du compte.
+2. **`mail` passe par msmtp** : soit le paquet `msmtp-mta` (il fournit `/usr/sbin/sendmail`, utilisé par défaut ; les
+   courriels de cron et de `MAILTO` partent alors aussi), soit, sans lui, une ligne dans `~/.mailrc` :
+
+   ```
+   set sendmail="sendmail:///usr/bin/msmtp"
+   ```
+3. **Essai** : `echo essai | mail -s "Essai depuis le Raspberry" vous@example.org` ; en cas d'échec, `~/.msmtp.log` dit pourquoi.
+4. **Le script** [`examples/cron/rappel-courriel.sh`](examples/cron/rappel-courriel.sh), à copier dans `~/bin` et à lancer par cron :
+
+   ```cron
+   # crontab -e : en semaine à 7 h 30, retards, tâches du jour et échéances des 3 prochains jours
+   30 7 * * 1-5  TODO_BIN=/home/vous/bin/todo RAPPEL_DEST=vous@example.org RAPPEL_SOON=3 /home/vous/bin/rappel-courriel.sh
+   ```
+
+Le script n'envoie **rien** quand il n'y a rien à signaler. Sinon, l'objet est le résumé d'une ligne
+(`todo : ⚠ 2 en retard · 1 aujourd'hui · 📥 3`, donné par `reminder check --summary`) et le corps le rappel complet, sans
+couleur : retards, tâches du jour, échéances proches (`RAPPEL_SOON`), boîte à trier, jour de la revue, synchronisation ancienne.
+Les tâches masquées par une date de début (`--wait`) n'y figurent pas, et `todo reminder disable` le rend muet. Variables :
+`RAPPEL_DEST` (défaut : l'utilisateur courant), `RAPPEL_SUJET` (début de l'objet, `todo` par défaut), `RAPPEL_SOON`,
+`RAPPEL_LIMIT`, `RAPPEL_PROJET`, `TODO_BIN`. Un échec de `mail` (mot de passe refusé, réseau) donne un code de sortie non nul ;
+sans commande `mail`, le rappel est écrit sur la sortie standard. Pour que le téléphone sonne, il suffit de régler dans
+l'application de messagerie une notification pour l'adresse d'expédition du Raspberry. La revue hebdomadaire part de la même
+façon avec `examples/cron/revue-hebdomadaire.sh` (voir *Revue hebdomadaire*).
 
 `--write-status` écrit un résumé d'une ligne, sans couleur (`⚠ 2 en retard · 1 aujourd'hui `), dans
 `~/.local/share/todo/remind_status` ; le fichier est vide quand il n'y a rien. Pour l'afficher dans

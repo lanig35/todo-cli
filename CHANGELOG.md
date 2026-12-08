@@ -3,6 +3,20 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.23.0] - 2026-12-08
+
+**Rappel par courriel, sur le téléphone.**
+
+### Ajouté
+
+- `todo reminder check --summary` : affiche seulement le résumé d'une ligne du rappel (`⚠ 2 en retard · 1 aujourd'hui · 📥 3`),
+  sans couleur, et rien s'il n'y a rien à signaler ; ne touche pas au fichier de `--write-status`. Refusé avec `--write-status`,
+  `--once-a-day` et `--format json|plain|table`.
+- `examples/cron/rappel-courriel.sh` : envoie le rappel par la commande `mail` (objet : le résumé ; corps : le rappel complet),
+  rien quand il n'y a rien à signaler ; variables `RAPPEL_DEST`, `RAPPEL_SUJET`, `RAPPEL_SOON`, `RAPPEL_LIMIT`, `RAPPEL_PROJET`,
+  `TODO_BIN`. Aucun code SMTP dans todo-cli.
+- README : configuration de msmtp et de `mail` (mailutils), essai et ligne cron (« Par courriel, sur le téléphone »).
+
 ## [4.22.0] - 2026-12-07
 
 **Date de début : masquer une tâche jusqu'au…**
@@ -1264,6 +1278,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.23.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.23.0
 [4.22.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.22.0
 [4.21.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.21.0
 [4.20.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.20.0
