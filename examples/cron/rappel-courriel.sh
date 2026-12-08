@@ -12,7 +12,7 @@
 #   RAPPEL_SUJET    début de l'objet                    (défaut : « todo ») ; l'objet devient « todo : ⚠ 2 en retard · 1 aujourd'hui »
 #   RAPPEL_SOON     échéances des N prochains jours     (défaut : [remind] soon)
 #   RAPPEL_LIMIT    nombre de tâches listées au plus    (défaut : [remind] limit)
-#   RAPPEL_PROJET   projet                              (défaut : projet courant)
+#   RAPPEL_PROJET   un seul projet                      (défaut : TOUS les projets, chaque tâche étiquetée [projet])
 #
 # Sans commande `mail`, le rappel est écrit sur la sortie standard : cron l'envoie alors lui-même à MAILTO.
 # Les rappels coupés par `todo reminder disable` (ou [remind] enabled = false) rendent le script muet.

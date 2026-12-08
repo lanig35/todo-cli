@@ -1569,7 +1569,8 @@ Le script n'envoie **rien** quand il n'y a rien à signaler. Sinon, l'objet est 
 couleur : retards, tâches du jour, échéances proches (`RAPPEL_SOON`), boîte à trier, jour de la revue, synchronisation ancienne.
 Les tâches masquées par une date de début (`--wait`) n'y figurent pas, et `todo reminder disable` le rend muet. Variables :
 `RAPPEL_DEST` (défaut : l'utilisateur courant), `RAPPEL_SUJET` (début de l'objet, `todo` par défaut), `RAPPEL_SOON`,
-`RAPPEL_LIMIT`, `RAPPEL_PROJET`, `TODO_BIN`. Un échec de `mail` (mot de passe refusé, réseau) donne un code de sortie non nul ;
+`RAPPEL_LIMIT`, `RAPPEL_PROJET`, `TODO_BIN`. Comme `reminder check`, le courriel couvre **tous les projets** (chaque tâche
+porte l'étiquette `[projet]` quand il y en a plusieurs) ; `RAPPEL_PROJET=pro` le limite à un seul. Un échec de `mail` (mot de passe refusé, réseau) donne un code de sortie non nul ;
 sans commande `mail`, le rappel est écrit sur la sortie standard. Pour que le téléphone sonne, il suffit de régler dans
 l'application de messagerie une notification pour l'adresse d'expédition du Raspberry. La revue hebdomadaire part de la même
 façon avec `examples/cron/revue-hebdomadaire.sh` (voir *Revue hebdomadaire*).

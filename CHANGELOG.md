@@ -13,8 +13,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
   sans couleur, et rien s'il n'y a rien à signaler ; ne touche pas au fichier de `--write-status`. Refusé avec `--write-status`,
   `--once-a-day` et `--format json|plain|table`.
 - `examples/cron/rappel-courriel.sh` : envoie le rappel par la commande `mail` (objet : le résumé ; corps : le rappel complet),
-  rien quand il n'y a rien à signaler ; variables `RAPPEL_DEST`, `RAPPEL_SUJET`, `RAPPEL_SOON`, `RAPPEL_LIMIT`, `RAPPEL_PROJET`,
-  `TODO_BIN`. Aucun code SMTP dans todo-cli.
+  rien quand il n'y a rien à signaler ; tous les projets par défaut, comme `reminder check` (`RAPPEL_PROJET` pour un seul) ;
+  variables `RAPPEL_DEST`, `RAPPEL_SUJET`, `RAPPEL_SOON`, `RAPPEL_LIMIT`, `RAPPEL_PROJET`, `TODO_BIN`. Aucun code SMTP dans todo-cli.
 - README : configuration de msmtp et de `mail` (mailutils), essai et ligne cron (« Par courriel, sur le téléphone »).
 
 ## [4.22.0] - 2026-12-07

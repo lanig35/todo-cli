@@ -116,6 +116,19 @@ def test_script_sujet_et_projet(garni, commande, faux_mail):
 
 
 @pytestmark_sh
+def test_script_couvre_tous_les_projets(garni, commande, faux_mail):
+    assert garni("project", "create", "pro").code == 0
+    garni("-p", "pro", "add", "Projet pro", "--due", jour(-1))
+    garni("project", "use", "pro")                 # même avec un autre projet courant
+    dossier, sortie = faux_mail
+    r = lancer(garni, commande, f"{dossier}:{os.environ['PATH']}")
+    assert r.returncode == 0, r.stderr
+    courriel = sortie.read_text(encoding="utf-8")
+    assert "ARG: todo : ⚠ 2 en retard · 1 aujourd'hui" in courriel
+    assert "Projet pro" in courriel and "[pro]" in courriel and "En retard" in courriel and "[default]" in courriel
+
+
+@pytestmark_sh
 def test_script_sans_mail_ecrit_sur_la_sortie(garni, commande, tmp_path):
     (tmp_path / "vide").mkdir()
     r = lancer(garni, commande, f"{tmp_path / 'vide'}:/usr/bin:/bin")
