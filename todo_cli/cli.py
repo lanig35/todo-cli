@@ -762,6 +762,9 @@ def _args_remind(p):
     action = p.add_mutually_exclusive_group()
     action.add_argument('--write-status', action='store_true',
                         help="N'affiche rien : met à jour le résumé d'une ligne lu par l'invite du shell (pour cron)")
+    action.add_argument('--summary', action='store_true',
+                        help="Affiche seulement le résumé d'une ligne (« ⚠ 2 en retard · 1 aujourd'hui »), rien s'il n'y a rien : "
+                             "objet d'un courriel (examples/cron/rappel-courriel.sh)")
     action.add_argument('--disable', action='store_true', help='Désactive les rappels (remind et --write-status deviennent muets)')
     action.add_argument('--enable', action='store_true', help='Réactive les rappels')
     action.add_argument('--status', action='store_true', help='Indique si les rappels sont activés')
@@ -1795,9 +1798,13 @@ def main():
             activer_rappels(args.format)
         elif args.status:
             afficher_etat_rappels(args.format)
-        elif args.once_a_day and args.write_status:
+        elif args.once_a_day and (args.write_status or args.summary):
             journal.echec("invalid_combination")
-            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --once-a-day ne s'utilise pas avec --write-status.")
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --once-a-day ne s'utilise pas avec --write-status ni --summary.")
+            sys.exit(1)
+        elif args.format in ('json', 'plain', 'table') and args.summary:
+            journal.echec("invalid_combination")
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --summary produit une ligne de texte : pas de --format {args.format}.")
             sys.exit(1)
         elif args.format == 'json' and (args.once_a_day or args.write_status):
             journal.echec("invalid_combination")
@@ -1806,7 +1813,7 @@ def main():
             sys.exit(1)
         else:
             rappeler(reglages.obtenir('remind', 'limit', args.limit), reglages.obtenir('remind', 'soon', args.soon),
-                     args.once_a_day, args.write_status, args.format)
+                     args.once_a_day, args.write_status, args.format, resume=args.summary)
     elif args.commande == 'archive':
         liste = args.lister or args.search is not None or _filtres_archive_actifs(args)
         if args.purge and liste:

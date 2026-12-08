@@ -326,11 +326,12 @@ def _afficher_rappel_tabulaire(fmt, bientot):
         print(tableau(("QUAND", "JOURS", "ID", "PRIO", "TITRE"), rangees))
 
 
-def rappeler(limite=5, bientot=0, une_fois_par_jour=False, ecrire_statut=False, fmt="text"):
-    """Affiche le rappel (ou, avec `ecrire_statut`, met à jour le résumé d'une ligne sans rien afficher)."""
+def rappeler(limite=5, bientot=0, une_fois_par_jour=False, ecrire_statut=False, fmt="text", resume=False):
+    """Affiche le rappel (ou, avec `ecrire_statut`, met à jour le résumé d'une ligne sans rien afficher ;
+    avec `resume`, affiche ce résumé seul, sans espace final, et rien s'il n'y a rien à signaler)."""
     if fmt == "json":
         return _afficher_json(rappel_json(bientot))
-    if fmt in ("plain", "table") and not (une_fois_par_jour or ecrire_statut):
+    if fmt in ("plain", "table") and not (une_fois_par_jour or ecrire_statut or resume):
         return _afficher_rappel_tabulaire(fmt, bientot)
     if not rappels_actifs():
         if ecrire_statut:
@@ -342,8 +343,12 @@ def rappeler(limite=5, bientot=0, une_fois_par_jour=False, ecrire_statut=False, 
     retards, du_jour, a_venir = construire_rappel(taches, aujourdhui, bientot)
     non_tries = len(boite.anciennes(taches, aujourdhui))
 
-    if ecrire_statut:
-        _ecrire(config.REMIND_STATUS, resume_une_ligne(retards, du_jour, a_venir, jour_de_revue(aujourdhui), non_tries))
+    if ecrire_statut or resume:
+        ligne = resume_une_ligne(retards, du_jour, a_venir, jour_de_revue(aujourdhui), non_tries)
+        if ecrire_statut:
+            _ecrire(config.REMIND_STATUS, ligne)
+        elif ligne:
+            print(ligne.strip())
         return
 
     texte = texte_rappel(retards, du_jour, a_venir, aujourdhui, limite, jour_de_revue(aujourdhui), non_tries)
