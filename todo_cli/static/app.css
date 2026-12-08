@@ -1,1 +1,4 @@
 .note { white-space: pre-wrap; }
+/* Tableau (kanban) : colonnes sur fond légèrement teinté, cartes compactes */
+.tableau .colonne { background: var(--bs-tertiary-bg); }
+.tableau .carte .btn { padding: .1rem .45rem; }

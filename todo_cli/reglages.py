@@ -179,6 +179,8 @@ REGLAGES = (
     Reglage("client", "timeout", "int", 15, "Secondes d'attente d'une réponse du serveur.", minimum=1),
     Reglage("web", "page_size", "int", 50,
             "Interface web : nombre de tâches par page dans la liste ; 0 = tout sur une seule page.", minimum=0),
+    Reglage("web", "board_done_days", "int", 7,
+            "Interface web, tableau (kanban) : la colonne « Terminé » montre les tâches terminées depuis ce nombre de jours.", minimum=1),
     Reglage("tui", "chunk", "int", 200,
             "TUI : nombre de tâches chargées par bloc (la suite est chargée en descendant dans la liste) ; 0 = tout charger d'un coup.", minimum=0),
     Reglage("server", "host", "texte", "127.0.0.1",

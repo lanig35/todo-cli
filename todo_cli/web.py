@@ -414,6 +414,37 @@ def enregistrer(app, moteur, token):
         pagination["params"] = {k: v for k, v in filtres.items() if v}
         return render_template("index.html", taches=taches, filtres=filtres, pagination=pagination)
 
+    @app.get("/board")
+    def page_tableau():
+        """Tableau (kanban) : À faire / En cours (démarrées, `task start`) / Terminé (depuis `[web] board_done_days` jours).
+
+        Lecture seule : chaque carte porte des boutons qui appellent les actions existantes (`form_agir`) ; aucun JavaScript requis.
+        Les tâches masquées jusqu'à leur date de début sont absentes, comme dans la liste ; l'ordre est celui de `next`."""
+        from . import reglages
+        from .prochaine import _rang
+        options = ["--limit=0"]
+        priorite = request.args.get("prio", "")
+        if request.args.get("q", "").strip():
+            options.append(f"--search={request.args['q'].strip()}")
+        if request.args.get("tag", "").strip():
+            options.append(f"--tag={request.args['tag'].strip()}")
+        if priorite in _PRIORITES:
+            options.append(f"--prio={priorite}")
+        jours = reglages.obtenir("web", "board_done_days")
+        aujourdhui = datetime.date.today()
+        depuis = (aujourdhui - datetime.timedelta(days=jours - 1)).isoformat()      # N jours, aujourd'hui compris
+        a_faire = moteur.json(["list"], projet_actif(), [*options, "--status=todo"])
+        termine = moteur.json(["list"], projet_actif(), [*options, "--status=done", f"--done-after={depuis}"])
+        colonnes = [
+            {"cle": "todo", "titre": "À faire", "taches": sorted((t for t in a_faire if not t.get("demarree")),
+                                                                 key=lambda t: _rang(t, aujourdhui))},
+            {"cle": "doing", "titre": "En cours", "taches": sorted((t for t in a_faire if t.get("demarree")),
+                                                                   key=lambda t: _rang(t, aujourdhui))},
+            {"cle": "done", "titre": "Terminé", "taches": sorted(termine, key=lambda t: t.get("date_terminee") or "", reverse=True)},
+        ]
+        filtres = {"prio": priorite, "q": request.args.get("q", ""), "tag": request.args.get("tag", "")}
+        return render_template("board.html", colonnes=colonnes, filtres=filtres, jours=jours)
+
     @app.get("/tasks/<id_>")
     def detail(id_):
         tache = moteur.json(["show"], projet_actif(), positionnels=[identifiant(id_)])
