@@ -129,6 +129,18 @@ def _prochaine_echeance(t, aujourdhui):
         prochaine = _decaler(base, n * k, unite)
     return prochaine
 
+def en_attente(t, aujourdhui):
+    """Vrai si la tâche est à faire et masquée jusqu'à sa date de début (`date_debut`, `--wait`), encore à venir."""
+    debut = _parse_date(t.get('date_debut'))
+    return t['statut'] == STATUT_A_FAIRE and debut is not None and debut > aujourdhui
+
+def debut_suivant(t, prochaine):
+    """Date de début de l'occurrence suivante d'une tâche récurrente : le même écart avant l'échéance (None sans date de début)."""
+    debut, echeance = _parse_date(t.get('date_debut')), _parse_date(t['date_echeance'])
+    if debut is None or echeance is None:
+        return None
+    return prochaine - (echeance - debut)
+
 def _jours_restants(t, maintenant):
     """Nombre de jours avant l'échéance (négatif = en retard), ou None sans échéance valide."""
     date_obj = _parse_date(t['date_echeance'])

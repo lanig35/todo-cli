@@ -25,7 +25,7 @@ from .stockage import _lire_archive, _lire_taches, _normaliser_notes
 
 FORMAT = "todo-cli"
 VERSION = 1
-CHAMPS = ("titre", "description", "priorite", "statut", "date_creation", "date_echeance", "date_terminee",
+CHAMPS = ("titre", "description", "priorite", "statut", "date_creation", "date_echeance", "date_debut", "date_terminee",
           "tags", "recurrence", "suivante", "ancre", "apres", "notes", "demarree", "etapes")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DATE_HEURE = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?")
@@ -155,6 +155,9 @@ def _valider(entree, archive):
     echeance = entree.get("date_echeance") or None
     if echeance is not None and not (isinstance(echeance, str) and _DATE.fullmatch(echeance)):
         return None, f"échéance invalide : {echeance!r} (AAAA-MM-JJ attendu)"
+    debut = entree.get("date_debut") or None
+    if debut is not None and not (isinstance(debut, str) and _DATE.fullmatch(debut)):
+        return None, f"date de début invalide : {debut!r} (AAAA-MM-JJ attendu)"
     for champ in ("date_creation", "date_terminee", "date_archivage"):
         valeur = entree.get(champ) or None
         if valeur is not None and not (isinstance(valeur, str) and _DATE_HEURE.fullmatch(valeur)):
@@ -195,7 +198,7 @@ def _valider(entree, archive):
     enregistrement = {
         "titre": titre.strip(), "description": description, "priorite": priorite, "statut": statut,
         "date_creation": entree.get("date_creation") or _maintenant(), "date_echeance": echeance,
-        "date_terminee": entree.get("date_terminee") or None,
+        "date_debut": debut, "date_terminee": entree.get("date_terminee") or None,
         "tags": [x.strip().lower() for x in tags if x.strip()], "recurrence": recurrence,
         "suivante": entree.get("suivante") or None, "ancre": ancre, "apres": list(dict.fromkeys(apres)), "notes": _normaliser_notes(entree.get("notes")),
         "demarree": demarree[:16] if demarree else None,

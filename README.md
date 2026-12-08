@@ -11,6 +11,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Tâches avec titre, description, priorité (`low`, `medium`, `high`), échéance et tags
 - Dates relatives : `demain`, `+3d`, `+2w`, `vendredi`…
 - Report d'échéance en une commande (`postpone`), sur une ou plusieurs tâches
+- Date de début (`--wait`) : une tâche reste masquée jusqu'au jour où elle devient utile (renouveler un passeport dans six mois…)
 - Actions en lot par filtre : `todo done --tag courses`, `todo task postpone --overdue --to demain` (aperçu `--dry-run`, confirmation)
 - Tâches récurrentes (quotidiennes, hebdomadaires, mensuelles, annuelles)
 - Dépendances entre tâches (`--after`) : une tâche attend que d'autres soient terminées
@@ -216,6 +217,7 @@ Options de `list` :
 | `--has-files`, `--no-files` | tâches qui ont au moins une pièce jointe, ou aucune |
 | `--steps open\|done\|none` | checklist : étapes restant à cocher, toutes cochées, ou aucune étape (voir « Étapes ») |
 | `--started`, `--not-started` | tâches démarrées (`task start`), ou jamais démarrées ; avec `--status todo` : les tâches en cours |
+| `--waiting`, `--with-waiting` | seulement les tâches masquées jusqu'à leur date de début, ou les inclure (sinon elles sont absentes ; voir « Date de début ») |
 | `--done-after DATE`, `--done-before DATE` | terminées à partir de / au plus tard à cette date, **incluse** (voir ci-dessous) |
 | `--sort alpha\|status\|priority\|due` | critère de tri |
 | `--overdue-first`, `--no-overdue-first` | regroupe (par défaut) ou non les retards en tête |
@@ -915,7 +917,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /tombstones` | tombes des tâches supprimées `{"tombstones": {id: {rev, origine, maj, supprimee}}}` (voir *Synchronisation entre machines*) |
 | `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio`, `feed=longpoll` + `timeout`, `feed=eventsource` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
-| `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `recurrence` |
+| `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `date_debut` / `recurrence` |
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
 | `GET /tasks/ID/history` | versions de la tâche (`?version=N`, `?diff=true`) |
 | `POST /tasks/ID/revert` | revient à une version : `{"to": N}` (facultatif : dernière version dont le contenu diffère) ; `If-Match` accepté ; rend la tâche et `ETag` |
@@ -928,7 +930,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /views`, `/views/NOM` | vues enregistrées et leur exécution |
 
 `?project=NOM` (sur toutes les routes sauf `health`) choisit le projet, sinon c'est le projet courant. Les corps JSON reprennent
-les noms de champs de la sortie : `titre`, `description`, `priorite`, `date_echeance`, `tags` (liste), `recurrence`, `apres`
+les noms de champs de la sortie : `titre`, `description`, `priorite`, `date_echeance`, `date_debut`, `tags` (liste), `recurrence`, `apres`
 (liste d'identifiants), `etapes` (liste de textes, à l'ajout) ; `PATCH` accepte en plus `ajouter_tags`, `retirer_tags`, `note`. À l'ajout, le titre est pris tel
 quel ; `"saisie_rapide": true` active la saisie rapide (`Appeler Paul demain !high #pro`).
 
@@ -1120,7 +1122,7 @@ todo tui --url https://todo.example.org -p perso
 | `H` | dans la fiche : historique de la tâche (`j` `k` choisissent une version, comparée à l'état actuel ; `R` la restaure après confirmation ; `Esc` revient à la fiche) |
 | `+` `E` `X` `<` `>` | dans la fiche : ajouter une étape · modifier son texte · la supprimer · la monter ou la descendre |
 | `d` `s` `p` `m` `x` | terminer ou rouvrir · démarrer ou arrêter · reporter · déplacer · supprimer |
-| `e` `n` `!` | modifier le titre · ajouter une note · changer la priorité (dans la fiche aussi : `D` description, `w` échéance, `t` tags) |
+| `e` `n` `!` | modifier le titre · ajouter une note · changer la priorité (dans la fiche aussi : `D` description, `w` échéance, `W` date de début, `t` tags) |
 | `/` `t` `f` `F` `o` `c` | rechercher · tag · statut · priorité · tri · réinitialiser les filtres |
 | `P` | changer de projet |
 | `g` `S` | agenda · statistiques |
@@ -1381,9 +1383,33 @@ La commande affiche l'ancienne et la nouvelle échéance. Elle suit les mêmes r
 d'échec). Une tâche terminée ne peut pas être reportée (`undone` d'abord). Pour une tâche
 récurrente, les prochaines occurrences partent de la nouvelle échéance.
 
+### Date de début (masquer jusqu'au…)
+
+Une tâche qui ne demande rien avant une date (renouveler un passeport dans six mois, préparer la déclaration d'impôts en avril)
+encombre la liste. `--wait` lui donne une **date de début** : jusque-là, elle n'apparaît ni dans `list`, ni dans `next`, ni dans
+les rappels (`reminder check`), ni dans l'agenda. Elle n'est pas supprimée pour autant, et réapparaît d'elle-même le jour venu.
+
+```bash
+todo add "Renouveler le passeport" --wait +6m --due +7m
+todo task edit a1b2c3 --wait 2027-03-01    # poser ou changer la date de début
+todo task edit a1b2c3 --wait none          # la retirer : la tâche redevient visible
+todo list --waiting                        # seulement les tâches masquées (💤 dès le …)
+todo list --with-waiting                   # toutes, masquées comprises
+todo list --columns id,due,wait,title      # colonne de la date de début
+```
+
+- Formats : ceux de `--due` (ci-dessous). Une date passée ou du jour laisse la tâche visible.
+- La date de début ne peut pas être postérieure à l'échéance : `add`, `task edit` et `task postpone` le refusent (`wait_after_due`).
+- `list` en mode texte indique combien de tâches sont masquées ; `show` affiche la date de début.
+- Les actions en lot suivent `list` : `todo done --all` épargne les tâches masquées, `--with-waiting` les inclut, `--waiting` ne vise qu'elles.
+- **Tâche récurrente** : l'occurrence suivante reçoit une date de début décalée du même écart avant sa nouvelle échéance. Avec
+  `--repeat monthly --due 2027-01-15 --wait 2027-01-08`, chaque occurrence apparaît une semaine avant son échéance.
+- API : champ `date_debut` (lecture, création, modification ; `null` le retire), `GET /tasks?waiting=1` ou `?with_waiting=1`.
+  Interface web : champ « Masquée jusqu'au » et filtre « Masquées » ; TUI : touche `W` dans la fiche.
+
 ### Dates
 
-`--due` (sur `add` et `edit`), `--due-before` et `--due-after` acceptent :
+`--due` (sur `add` et `edit`), `--wait`, `--due-before` et `--due-after` acceptent :
 
 | Format | Exemple |
 |---|---|

@@ -153,17 +153,21 @@ class Todo:
         """Écrit des tâches directement dans la base, avec des clés connues (aucune sauvegarde créée).
 
         Chaque tâche est un dict : cle, titre, et au choix statut, priorite, echeance, recurrence,
-        tags, description, creation, terminee, demarree, apres, etapes (liste de dicts `texte`, `fait`, `date_fait`, `id`).
+        tags, description, creation, terminee, demarree, apres, etapes (liste de dicts `texte`, `fait`, `date_fait`, `id`),
+        debut (date de début, `--wait` : écrite seulement si elle est donnée).
         """
         with dbm.open(str(self.db_dir / "todo_db"), "c") as db:
             for t in taches:
-                db[t["cle"]] = json.dumps({
+                tache = {
                     "titre": t["titre"], "statut": t.get("statut", "A FAIRE"), "priorite": t.get("priorite", "medium"),
                     "description": t.get("description", ""), "date_echeance": t.get("echeance"),
                     "tags": t.get("tags", []), "recurrence": t.get("recurrence"),
                     "date_creation": t.get("creation", "2026-01-01 10:00"), "date_terminee": t.get("terminee"),
                     "apres": t.get("apres", []), "demarree": t.get("demarree"), "etapes": t.get("etapes", []),
-                })
+                }
+                if "debut" in t:
+                    tache["date_debut"] = t["debut"]
+                db[t["cle"]] = json.dumps(tache)
 
     def seed_brut(self, cle, octets):
         """Écrit une valeur brute (par exemple une entrée corrompue)."""

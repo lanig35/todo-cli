@@ -76,14 +76,17 @@ _ETAG = {"type": "string", "description": "ETag rendu par l'aperçu (dry_run=tru
 _APERCU = {"type": "boolean", "description": "true (défaut) : aperçu sans rien écrire ; false : écrire (après accord de l'utilisateur)."}
 _PRIO = {"type": "string", "enum": ["low", "medium", "high"]}
 _DATE = {"type": "string", "description": "Échéance : AAAA-MM-JJ, demain, +3d, lundi…"}
+_DEBUT = {"type": "string", "description": "Date de début : la tâche reste masquée jusque-là (mêmes formats que l'échéance, au plus tard elle)."}
 OUTILS_ECRITURE = {
     "add_task": ("Crée une tâche.", {
-        "title": {"type": "string"}, "description": {"type": "string"}, "priority": _PRIO, "due": _DATE,
+        "title": {"type": "string"}, "description": {"type": "string"}, "priority": _PRIO, "due": _DATE, "wait": _DEBUT,
         "tags": {"type": "array", "items": {"type": "string"}}, "steps": {"type": "array", "items": {"type": "string"}},
         "project": _PROJET, "dry_run": _APERCU}, ["title"], False),
-    "edit_task": ("Modifie une tâche : titre, description, priorité, échéance (null : la retirer), tags à ajouter ou retirer.", {
+    "edit_task": ("Modifie une tâche : titre, description, priorité, échéance et date de début (null : les retirer), tags à ajouter "
+                  "ou retirer.", {
         "id": _ID, "title": {"type": "string"}, "description": {"type": "string"}, "priority": _PRIO,
         "due": {"type": ["string", "null"], "description": "Échéance (AAAA-MM-JJ, demain, +3d…) ; null : la retirer."},
+        "wait": {"type": ["string", "null"], "description": "Date de début : tâche masquée jusque-là ; null : la retirer."},
         "add_tags": {"type": "array", "items": {"type": "string"}}, "remove_tags": {"type": "array", "items": {"type": "string"}},
         "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU}, ["id"], True),
     "add_note": ("Ajoute une note à une tâche (500 caractères au plus).", {
@@ -124,7 +127,7 @@ def _apercu(nom, a):
 
 
 def _resume(t):
-    return {k: t.get(k) for k in ("id", "titre", "statut", "priorite", "date_echeance", "tags") if k in t} | \
+    return {k: t.get(k) for k in ("id", "titre", "statut", "priorite", "date_echeance", "date_debut", "tags") if k in t} | \
         {"etapes": [e.get("texte") for e in t.get("etapes") or []]}
 
 
@@ -136,7 +139,7 @@ def ecrire(client, nom, a):
         champs = {"titre": (a.get("title") or "").strip()}
         if not champs["titre"]:
             raise ErreurOutil("« title » est obligatoire")
-        for cle, champ in (("description", "description"), ("priority", "priorite"), ("due", "date_echeance")):
+        for cle, champ in (("description", "description"), ("priority", "priorite"), ("due", "date_echeance"), ("wait", "date_debut")):
             if a.get(cle):
                 champs[champ] = a[cle]
         if a.get("tags"):
@@ -158,12 +161,14 @@ def ecrire(client, nom, a):
                 champs[champ] = a[cle]
         if "due" in a:
             champs["date_echeance"] = a["due"] or None
+        if "wait" in a:
+            champs["date_debut"] = a["wait"] or None
         if a.get("add_tags"):
             champs["ajouter_tags"] = _liste(a, "add_tags")
         if a.get("remove_tags"):
             champs["retirer_tags"] = _liste(a, "remove_tags")
         if not champs:
-            raise ErreurOutil("rien à modifier : title, description, priority, due, add_tags ou remove_tags")
+            raise ErreurOutil("rien à modifier : title, description, priority, due, wait, add_tags ou remove_tags")
         prevu = {"modifications": champs}
         faire = lambda e: client.modifier(ident, champs, projet, etag=e)          # noqa: E731
     elif nom == "add_note":

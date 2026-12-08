@@ -45,6 +45,8 @@
         <input class="form-control" id="n-tags" name="tags" placeholder="pro, maison"></div>
       <div class="col-md-3"><label class="form-label" for="n-rec">Récurrence</label>
         <input class="form-control" id="n-rec" name="recurrence" placeholder="1w, daily…"></div>
+      <div class="col-md-3"><label class="form-label" for="n-wait">Masquée jusqu'au</label>
+        <input class="form-control" id="n-wait" name="date_debut" placeholder="+6m, 2027-05-01…"></div>
       <div class="col-12"><label class="form-label" for="n-desc">Description</label>
         <textarea class="form-control" id="n-desc" name="description" rows="2"></textarea></div>
       <div class="col-12"><label class="form-label" for="n-etapes">Étapes (une par ligne, 20 au plus)</label>
@@ -65,6 +67,7 @@
     <select class="form-select" name="status" aria-label="Statut">
       <option value="todo"{% if filtres.status == 'todo' %} selected{% endif %}>À faire</option>
       <option value="done"{% if filtres.status == 'done' %} selected{% endif %}>Terminées</option>
+      <option value="waiting"{% if filtres.status == 'waiting' %} selected{% endif %}>Masquées (date de début à venir)</option>
       <option value="all"{% if filtres.status == 'all' %} selected{% endif %}>Toutes</option>
     </select></div>
   <div class="col-6 col-md-2">

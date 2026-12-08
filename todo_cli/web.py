@@ -399,6 +399,8 @@ def enregistrer(app, moteur, token):
         options = []
         if statut in ("todo", "done"):
             options.append(f"--status={statut}")
+        elif statut == "waiting":           # tâches masquées jusqu'à leur date de début (`--wait`)
+            options += ["--status=todo", "--waiting"]
         if request.args.get("q", "").strip():
             options.append(f"--search={request.args['q'].strip()}")
         if request.args.get("tag", "").strip():
@@ -521,7 +523,7 @@ def enregistrer(app, moteur, token):
     def form_ajouter():
         f = request.form
         corps = {"titre": f.get("titre", "")}
-        for champ in ("description", "priorite", "date_echeance", "recurrence"):
+        for champ in ("description", "priorite", "date_echeance", "date_debut", "recurrence"):
             if f.get(champ, "").strip():
                 corps[champ] = f[champ].strip()
         if _csv(f.get("tags")):
@@ -563,6 +565,7 @@ def enregistrer(app, moteur, token):
         corps = {"titre": f.get("titre", ""), "description": f.get("description", ""),
                  "priorite": f.get("priorite", "medium"), "tags": _csv(f.get("tags")),
                  "date_echeance": f.get("date_echeance", "").strip() or None,
+                 "date_debut": f.get("date_debut", "").strip() or None,
                  "recurrence": f.get("recurrence", "").strip() or None}
         return tenter("edit", lambda: ecrire(["task", "edit"], options_modification(corps) + ["-y"], [id_], id_, f.get("etag")),
                       url_for("detail", id_=id_))

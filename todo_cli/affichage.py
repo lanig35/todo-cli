@@ -11,7 +11,7 @@ from datetime import datetime
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
 from . import couleurs, dependances, journal
-from .dates import _jours_restants, _libelle_echeance, _libelle_recurrence, _parse_date, _sans_accents, duree_lisible, duree_minutes, lire_instant
+from .dates import en_attente, _jours_restants, _libelle_echeance, _libelle_recurrence, _parse_date, _sans_accents, duree_lisible, duree_minutes, lire_instant
 from .filtres import garder
 from .formats import imprimer_plain, sortie_taches, tableau
 from . import etapes, sources
@@ -29,6 +29,8 @@ def champs_tache(t, id_complet):
               ("statut", "Statut", "done" if t['statut'] == STATUT_TERMINE else "todo"),
               ("priorite", "Priorité", t['priorite']), ("creee", "Créée le", t.get('date_creation') or ""),
               ("echeance", "Échéance", t['date_echeance'] or "")]
+    if t['date_debut']:
+        champs.append(("debut", "Début", t['date_debut']))
     if t['demarree']:
         champs.append(("demarree", "Démarrée le", t['demarree']))
     if t['statut'] == STATUT_TERMINE:
@@ -115,6 +117,9 @@ def afficher_tache(id_recherche, fmt="text"):
         if t['source'].get('message_id'):
             print(f"  {couleurs.CLR_BOLD}Message-ID  :{couleurs.CLR_RESET} {couleurs.CLR_DIM}{t['source']['message_id']}{couleurs.CLR_RESET}")
     print(f"  {couleurs.CLR_BOLD}Échéance    :{couleurs.CLR_RESET} {echeance}")
+    if t['date_debut']:
+        attente = f" {couleurs.CLR_DIM}(masquée jusque-là){couleurs.CLR_RESET}" if en_attente(t, maintenant) else ""
+        print(f"  {couleurs.CLR_BOLD}Début       :{couleurs.CLR_RESET} {t['date_debut']}{attente}")
     debut = lire_instant(t['demarree'])
     if debut:
         fin = lire_instant(t['date_terminee']) if not a_faire else datetime.now()
@@ -280,11 +285,21 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
     # Application sélective des filtres
     liste_taches = selectionner(toutes, statut_filtre, recherche_filtre, champs, retard, aujourdhui, avant, apres, filtres, maintenant)
 
+    # Tâches masquées jusqu'à leur date de début (`--wait`) qui auraient été retenues : signalées en mode texte
+    note_masquees = ""
+    if fmt == "text" and filtres and filtres.get('en_attente') is False:
+        masquees = len(selectionner(toutes, statut_filtre, recherche_filtre, champs, retard, aujourdhui, avant, apres,
+                                    {**filtres, 'en_attente': True}, maintenant))
+        if masquees:
+            note_masquees = f" {couleurs.CLR_DIM}💤 {masquees} tâche(s) masquée(s) jusqu'à leur date de début → todo list --waiting{couleurs.CLR_RESET}"
+
     if not liste_taches:
         if fmt == "json":
             _json_vide()
         elif fmt != "plain":
             print(f" {couleurs.CLR_DIM}Aucune tâche ne correspond à vos critères.{couleurs.CLR_RESET}")
+            if note_masquees:
+                print(note_masquees)
         return
 
     # Ordre de base DÉTERMINISTE (indispensable pour que --limit/--start ne répètent ni ne sautent
@@ -364,6 +379,8 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
             nb_notes = f" {couleurs.CLR_TODO}▶ {duree_lisible(duree_minutes(debut, datetime.now()))}{couleurs.CLR_RESET}" + nb_notes
         if t['pieces_jointes']:
             nb_notes += f" {couleurs.CLR_DIM}📎{len(t['pieces_jointes'])}{couleurs.CLR_RESET}"
+        if en_attente(t, maintenant):
+            nb_notes += f" {couleurs.CLR_DIM}💤 dès le {t['date_debut']}{couleurs.CLR_RESET}"
         if t.get('bloquee_par'):
             nb_notes += f" {couleurs.CLR_DEL}🔒{couleurs.CLR_RESET}{couleurs.CLR_DIM} après {', '.join(d[:8] for d in t['bloquee_par'])}{couleurs.CLR_RESET}"
         numero = f"{couleurs.CLR_DIM}{position:>{largeur}}.{couleurs.CLR_RESET}"
@@ -380,7 +397,9 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
             resume += f" · suite : --start {derniere + 1}" + (f" --limit {limite}" if limite else "")
     else:
         resume = f"{total} tâche(s)"
-    lignes.append(f" {couleurs.CLR_DIM}{resume}{couleurs.CLR_RESET}\n")
+    lignes.append(f" {couleurs.CLR_DIM}{resume}{couleurs.CLR_RESET}" + ("" if note_masquees else "\n"))
+    if note_masquees:
+        lignes.append(note_masquees + "\n")
 
     _afficher_texte("\n".join(lignes), pager)
 
