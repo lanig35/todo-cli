@@ -32,6 +32,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Étapes à cocher sur une tâche (`step`, ou `--step` à la création) : une checklist de 20 étapes au plus, numérotées, avec progression `[2/5]` et filtre `--steps`
 - Vues enregistrées : une commande de lecture et ses filtres mémorisés sous un nom, par projet (`view save`, `view run`)
 - Hooks : une commande de votre choix lancée après chaque modification (`[hooks] on_done`, `on_change`…), ou un webhook HTTP intégré (`webhook_url`)
+- MQTT : l'état de chaque projet (compteurs, prochaine tâche) publié en messages retenus sur un broker (Mosquitto…), par un client MQTT écrit à la main, sans dépendance (`[mqtt] host`, `todo mqtt`)
 - Interface texte `todo tui` (curses), cliente de l'API : utilisable en SSH
 - Interface web (Flask + Jinja + Bootstrap) servie par `todo serve`, à côté de l'API
 - API REST (Flask, optionnelle) : `todo serve` pour gérer les tâches à distance, avec jeton obligatoire et `ETag` / `If-Match` ; description OpenAPI et page Swagger UI (`/api/v1/docs`)
@@ -96,6 +97,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `project` | `current`, `list`, `create`, `use`, `rename`, `delete` |
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
+| `mqtt` | `publish`, `clear`, `check` (état des projets sur un broker MQTT) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -882,6 +884,54 @@ on_change = python3 /home/vous/todo-cli/examples/hooks/redis_hook.py
 Variables lues par le script : `REDIS_HOST` (127.0.0.1), `REDIS_PORT` (6379), `REDIS_PASSWORD`, `REDIS_STREAM` (todo:events),
 `REDIS_MAXLEN` (10000). Lecture : `redis-cli XRANGE todo:events - +` ou `redis-cli HGETALL todo:tasks:default`. Avec `redis-py`
 (`pip install redis`), la même chose tient en quelques lignes : `r.xadd(...)`, `r.hset(...)`, avec `json.load(sys.stdin)` pour la tâche.
+
+### MQTT : l'état des projets sur un broker
+
+Avec un broker MQTT sur le réseau (Mosquitto sur un Raspberry Pi, par exemple), todo publie après chaque modification l'état
+du projet, **un topic par valeur**, chaque message **retenu** : un abonné qui arrive (tableau de bord, Home Assistant,
+application sur le téléphone) reçoit aussitôt la dernière valeur. Rien n'est publié tant que `[mqtt] host` est vide.
+
+```ini
+[mqtt]
+host = raspberrypi.local        # vide = désactivé
+username = todo                 # facultatif ; password, ou mieux TODO_MQTT_PASSWORD
+# port = 0                      # 0 = 1883, ou 8883 avec tls = true (ca_file : autorité d'un certificat auto-signé)
+# topic_prefix = todo
+# payload = full                # ids : jamais de titre, seulement des compteurs et des identifiants
+# timeout = 3
+```
+
+```text
+todo/perso/stats/a_faire              12          tâches à faire visibles (hors tâches masquées par --wait)
+todo/perso/stats/en_retard            3
+todo/perso/stats/aujourdhui           1
+todo/perso/stats/en_cours             1           démarrées (task start)
+todo/perso/stats/a_trier              2           boîte de capture
+todo/perso/stats/masquees             4           date de début à venir
+todo/perso/stats/terminees_aujourdhui 5
+todo/perso/prochaine/id               3f9a…       la tâche que propose `todo next`
+todo/perso/prochaine/titre            Appeler Paul
+todo/perso/prochaine/echeance         2026-12-10
+todo/perso/etat                       {"a_faire": 12, …, "projet": "perso", "maj": "2026-12-09T20:31:02+0100"}
+```
+
+```bash
+todo mqtt check                       # se connecter et se déconnecter : hôte, port, TLS, identifiants
+todo mqtt publish                     # publier maintenant (--all-projects : tous ; cron après minuit pour les retards)
+todo mqtt publish --dry-run           # voir les topics et les valeurs, sans broker
+todo mqtt clear                       # effacer du broker les messages retenus du projet (--name : un projet disparu)
+mosquitto_sub -h raspberrypi.local -t 'todo/+/stats/#' -v     # regarder, depuis n'importe quelle machine
+```
+
+- **Messages retenus, QoS 0** : une charge vide efface un message retenu ; s'il n'y a pas de prochaine tâche, `prochaine/id`
+  disparaît du broker. `project rename` et `project delete` effacent les topics de l'ancien nom.
+- **Jamais bloquant** : un broker injoignable ou un refus donnent un avertissement (stderr et journal), jamais un échec de la
+  commande ; `todo mqtt publish` rattrape. Les lectures (`list`, `next`…) ne publient rien. `TODO_MQTT_ENABLED=0` coupe tout.
+- **Sans dépendance** : le client (`todo_cli/mqtt.py`) encode lui-même les paquets CONNECT, PUBLISH et DISCONNECT de
+  MQTT 3.1.1, avec `socket` et `ssl`.
+
+Installation de Mosquitto, comptes et droits (ACL), TLS, abonnements avec jokers et détail des paquets octet par octet :
+[`docs/mqtt.md`](docs/mqtt.md).
 
 ### API REST
 
@@ -2579,6 +2629,8 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `revision.py` | révision par tâche (`rev`, `origine`, `maj`) et identité de machine |
 | `serveur.py` | API REST Flask (`todo serve`) : sous-processus du CLI, jeton, `ETag`, erreurs |
 | `webhook.py` | webhook HTTP : envoi, signature HMAC, file d'attente et renvoi |
+| `mqtt.py` | client MQTT 3.1.1 minimal écrit à la main (`socket`, `ssl`) : CONNECT, PUBLISH en QoS 0, DISCONNECT |
+| `mqtt_etat.py` | état des projets publié en messages retenus après chaque modification ; groupe `mqtt` (publish, clear, check) |
 | `boite.py` | capture rapide : groupe `inbox` (add, file, mail, fetch, list, clear), tâches non triées |
 | `triage.py` | `inbox triage` : tri interactif de la boîte (chaque action est une vraie commande `todo` lancée dans un sous-processus) |
 | `releve_imap.py` | relève IMAP pour `inbox fetch` (`imaplib`) : connexion, mot de passe, lecture, marquage, suppression, déplacement |
