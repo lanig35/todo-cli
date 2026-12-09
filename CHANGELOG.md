@@ -3,6 +3,30 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.25.0] - 2026-12-09
+
+**MQTT : l'état des projets sur un broker, par un client écrit à la main.**
+
+### Ajouté
+
+- Publication MQTT : après chaque commande qui modifie quelque chose, l'état du projet est publié sur le broker de `[mqtt] host`,
+  un topic **retenu** par valeur : `todo/<projet>/stats/a_faire`, `en_retard`, `aujourdhui`, `en_cours`, `a_trier`, `masquees`,
+  `terminees_aujourdhui`, `todo/<projet>/prochaine/id`, `titre`, `echeance` (la tâche de `todo next`) et `todo/<projet>/etat`
+  (tout en JSON, avec `maj`). `task move` publie aussi le projet de destination ; `project rename` et `project delete` effacent
+  les topics de l'ancien nom (charge vide retenue). Les lectures ne publient rien.
+- Client MQTT 3.1.1 minimal écrit à la main, sans dépendance (`todo_cli/mqtt.py`, `socket` et `ssl`) : CONNECT avec identifiants,
+  CONNACK et ses codes de refus, PUBLISH en QoS 0 avec RETAIN, DISCONNECT, TLS avec vérification du certificat. Identifiant de
+  client unique par processus.
+- Groupe `todo mqtt` : `publish` (maintenant ; `--all-projects`, `--dry-run` sans broker), `clear` (efface les messages retenus
+  d'un projet ; `--name` pour un projet disparu), `check` (connexion au broker). Formats text, table, plain, json.
+- Réglages `[mqtt]` : `host`, `port`, `username`, `password` (masqué par `config show`), `tls`, `ca_file`, `topic_prefix`,
+  `payload` (`full` ou `ids` : jamais de titre), `timeout`, `enabled` ; variables `TODO_MQTT_*`.
+- Jamais bloquant : broker injoignable ou connexion refusée = avertissement sur stderr et au journal, jamais un échec de la
+  commande ; le verrou de la base est relâché avant l'accès au réseau.
+- `docs/mqtt.md` : Mosquitto sur un Raspberry Pi (comptes, ACL, TLS), abonnements avec jokers, republication par cron après
+  minuit, et paquets MQTT détaillés octet par octet. README : section « MQTT ».
+- Tests : faux broker MQTT (`tests/serveur_mqtt.py`) qui décode les paquets sans importer le code du programme.
+
 ## [4.24.0] - 2026-12-08
 
 **Tableau kanban dans l'interface web.**
@@ -1291,6 +1315,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.25.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.25.0
 [4.24.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.24.0
 [4.23.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.23.0
 [4.22.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.22.0

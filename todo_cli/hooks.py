@@ -26,7 +26,7 @@ import shlex
 import subprocess
 import sys
 
-from . import changements, config, couleurs, journal, reglages, verrou, webhook
+from . import changements, config, couleurs, journal, mqtt_etat, reglages, verrou, webhook
 from .stockage import _normaliser_tache
 
 EVENEMENTS = ("add", "done", "undone", "start", "unstart", "edit", "postpone", "revert", "remove", "move", "step_add", "step_done", "step_undone")
@@ -148,6 +148,7 @@ def declencher():
         if bilan["modifie"] and bilan["commande"]:         # le journal des changements est tenu même sans hook, même depuis un hook
             ids_complets = bilan["ids_complets"] if len(bilan["ids_complets"]) == len(bilan["ids"]) else []
             changements.enregistrer(bilan["commande"], ids_complets, vers=bilan["champs"].get("to"))
+            mqtt_etat.apres_modification(bilan)             # état retenu sur le broker, lui aussi même sans hook ni webhook
         if (not bilan["modifie"] or os.environ.get("TODO_IN_HOOK") or not reglages.obtenir('hooks', 'enabled')
                 or not bilan["commande"]):
             return
