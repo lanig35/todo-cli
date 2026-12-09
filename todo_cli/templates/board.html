@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import bouton, priorite, echeance with context %}
+{% block titre %}Tableau{% endblock %}
+{% block contenu %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h3 mb-0">Tableau</h1>
+  <form method="get" class="d-flex flex-wrap gap-2" role="search" aria-label="Filtres du tableau">
+    <input class="form-control form-control-sm w-auto" name="q" value="{{ filtres.q }}" placeholder="Rechercher" aria-label="Rechercher">
+    <input class="form-control form-control-sm w-auto" name="tag" value="{{ filtres.tag }}" placeholder="Tag" aria-label="Tag">
+    <select class="form-select form-select-sm w-auto" name="prio" aria-label="Priorité" data-autosubmit>
+      <option value="">Toutes priorités</option>
+      {% for p, libelle in (('high', 'haute'), ('medium', 'moyenne'), ('low', 'basse')) %}
+      <option value="{{ p }}"{% if filtres.prio == p %} selected{% endif %}>{{ libelle }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-sm btn-outline-secondary">Filtrer</button>
+    {% if filtres.q or filtres.tag or filtres.prio %}<a class="btn btn-sm btn-link" href="{{ url_for('page_tableau') }}">Effacer</a>{% endif %}
+  </form>
+</div>
+
+<div id="live" class="alert alert-info d-none d-flex flex-wrap justify-content-between align-items-center gap-2 py-2" role="status" data-events="{{ url_for('evenements') }}">
+  <span>Les tâches ont été modifiées ailleurs (<span id="live-count"></span>).</span>
+  <a class="alert-link" href="{{ chemin }}">Actualiser</a>
+</div>
+
+<div class="row g-3 tableau">
+  {% for c in colonnes %}
+  <section class="col-lg-4" aria-labelledby="col-{{ c.cle }}" data-colonne="{{ c.cle }}">
+    <div class="colonne rounded p-2 h-100">
+      <h2 class="h6 px-1 mb-2 d-flex justify-content-between" id="col-{{ c.cle }}">
+        <span>{{ c.titre }}{% if c.cle == 'done' %} <small class="text-body-secondary fw-normal">({{ jours }} derniers jours)</small>{% endif %}</span>
+        <span class="badge text-bg-secondary">{{ c.taches|length }}</span>
+      </h2>
+      {% for t in c.taches %}
+      <article class="card carte shadow-sm mb-2" data-id="{{ t.id }}">
+        <div class="card-body p-2">
+          <a href="{{ url_for('detail', id_=t.id) }}" class="fw-semibold text-decoration-none{% if c.cle == 'done' %} text-decoration-line-through text-body-secondary{% endif %}">{{ t.titre }}</a>
+          {% if t.projet is defined and t.projet %}<span class="badge text-bg-light border ms-1">{{ t.projet }}</span>{% endif %}
+          <div class="small mt-1 d-flex flex-wrap gap-1 align-items-center">
+            {% if c.cle != 'done' %}
+              {{ priorite(t.priorite) }}
+              {% if t.date_echeance %}<span title="Échéance">📅 {{ echeance(t) }}</span>{% endif %}
+              {% if t.bloquee_par %}<span class="badge text-bg-warning" title="Bloquée par {{ t.bloquee_par|length }} tâche(s)">🔒 bloquée</span>{% endif %}
+              {% if c.cle == 'doing' %}<span class="text-body-secondary" title="Démarrée">▶ depuis le {{ t.demarree }}</span>{% endif %}
+            {% else %}
+              <span class="text-body-secondary">✓ {{ t.date_terminee }}</span>
+            {% endif %}
+            {% if t.etapes %}<span class="badge text-bg-light border" title="Étapes cochées">☑ {{ t.etapes|selectattr('fait')|list|length }}/{{ t.etapes|length }}</span>{% endif %}
+            {% if t.recurrence %}<span class="badge text-bg-light border" title="Récurrence">↻ {{ t.recurrence }}</span>{% endif %}
+            {% for tag in t.tags %}<a class="badge text-bg-light border text-decoration-none" href="{{ url_for('page_tableau', tag=tag) }}">{{ tag }}</a>{% endfor %}
+          </div>
+          <div class="text-end mt-1">
+            {% if c.cle == 'todo' %}
+              {{ bouton('start', t, 'Démarrer (passer en cours)', 'btn-outline-primary', chemin, '▶') }}
+              {{ bouton('done', t, 'Terminer', 'btn-outline-success', chemin, '✓') }}
+            {% elif c.cle == 'doing' %}
+              {{ bouton('unstart', t, 'Remettre à faire (efface le démarrage)', 'btn-outline-secondary', chemin, '⏸') }}
+              {{ bouton('done', t, 'Terminer', 'btn-outline-success', chemin, '✓') }}
+            {% else %}
+              {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', chemin, '↺') }}
+            {% endif %}
+          </div>
+        </div>
+      </article>
+      {% else %}
+      <p class="text-body-secondary small px-1">Aucune tâche.</p>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

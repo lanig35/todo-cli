@@ -975,12 +975,23 @@ processus** (les écritures sont sérialisées par un verrou de processus), par 
 Le même `todo serve` sert, à la racine, une interface web (Flask + Jinja + Bootstrap 5) : `http://127.0.0.1:8765/`. On s'y
 connecte avec le **jeton du serveur** (celui de l'API). Elle offre : la liste des tâches (recherche, tag, statut, priorité, tri),
 l'ajout (case « saisie rapide » pour `Appeler Paul demain !high #pro`), la fiche d'une tâche (modifier, notes, reporter,
-déplacer vers un autre projet, démarrer, terminer, supprimer), l'agenda (7, 14 ou 30 jours), les statistiques, les vues
+déplacer vers un autre projet, démarrer, terminer, supprimer), un tableau kanban (À faire / En cours / Terminé), l'agenda (7, 14 ou 30 jours), les statistiques, les vues
 enregistrées (menu « Vues ») et le changement de projet (menu en haut à droite). Un **champ de capture** (« 📥 Capturer… ») est en haut de la
 liste, et la page **Boîte** (menu, avec le nombre de tâches à trier) offre une zone de saisie en lot (une ligne = une tâche, une ligne indentée =
 description ; case « texte tel quel » pour désactiver la saisie rapide) et la liste des captures, la plus ancienne d'abord, avec leur âge et un bouton
 « ✓ Trié » (retire le tag, voir *Capture rapide*). L'affichage suit le thème clair ou sombre du
 système et s'adapte au téléphone.
+
+**Tableau (kanban).** Le menu **Tableau** (`/board`) présente les tâches du projet affiché en trois colonnes : **À faire**, **En cours**
+(tâches démarrées par `task start`, avec la date de démarrage) et **Terminé** (terminées depuis `[web] board_done_days` jours, 7 par défaut, et
+pas encore archivées). Chaque carte montre le titre (lien vers la fiche), la priorité, l'échéance (en rouge si elle est dépassée), 🔒 si la tâche
+est bloquée, la progression des étapes, la récurrence et les tags ; dans une colonne, l'ordre est celui de `todo next` (retards, priorité,
+échéance). Les boutons des cartes font passer d'une colonne à l'autre : **▶** démarrer (`task start`), **⏸** remettre à faire (`task unstart` :
+l'heure de démarrage est effacée), **✓** terminer (`done` ; une tâche récurrente laisse sa suivante dans « À faire »), **↺** rouvrir
+(`task undone` : retour dans « À faire »). Ce sont de simples formulaires : le tableau fonctionne **sans JavaScript**, au clavier et sur le
+téléphone. Chaque passage est une écriture ordinaire (historique, hooks, `todo undo`) ; un refus (par exemple `[steps] on_done = refuse`)
+s'affiche en message et la tâche reste où elle était. Filtres : recherche, tag (un clic sur un tag de carte), priorité ; les tâches masquées
+jusqu'à leur date de début n'y figurent pas. Pas de glisser-déposer ni de réordonnancement manuel dans une colonne.
 
 **Archive.** Le menu **Archive** ouvre les tâches archivées du projet affiché : recherche (titre, description, tags, notes), tag, ancienneté
 (« terminées depuis au moins 30d, 2w, 6m, 1y »), tri (terminées ou archivées récemment, alphabétique, priorité), pagination comme la liste
@@ -2181,6 +2192,7 @@ overdue_first = true
 
 [web]
 page_size = 50          # tâches par page dans l'interface web ; 0 = tout
+board_done_days = 7     # tableau (kanban) : colonne « Terminé » = tâches terminées depuis ce nombre de jours
 
 [tui]
 chunk = 200             # tâches chargées par bloc dans la TUI ; 0 = tout
@@ -2286,6 +2298,7 @@ soon = 0
 | `server` | `timeout` | `30` (secondes par requête) | `TODO_SERVER_TIMEOUT` | — |
 | `server` | `max_body` | `65536` (octets, minimum 1024) | `TODO_SERVER_MAX_BODY` | — |
 | `web` | `page_size` | `50` (0 = tout) | `TODO_WEB_PAGE_SIZE` | — |
+| `web` | `board_done_days` | `7` | `TODO_WEB_BOARD_DONE_DAYS` | — |
 | `tui` | `chunk` | `200` (0 = tout) | `TODO_TUI_CHUNK` | — |
 | `sync` | `machine` | *(vide : identifiant aléatoire du fichier `machine_id`)* | `TODO_SYNC_MACHINE` | — |
 | `sync` | `tombstone_retention` | `3` (mois ; 0 = jamais purgées) | `TODO_SYNC_TOMBSTONE_RETENTION` | — |

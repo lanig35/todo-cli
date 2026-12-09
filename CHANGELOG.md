@@ -3,6 +3,19 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.24.0] - 2026-12-08
+
+**Tableau kanban dans l'interface web.**
+
+### Ajouté
+
+- Interface web : page **Tableau** (`/board`, menu) en trois colonnes, **À faire**, **En cours** (tâches démarrées, `task start`) et
+  **Terminé** (terminées depuis `[web] board_done_days` jours, 7 par défaut). Cartes : titre, priorité, échéance, 🔒, étapes, récurrence, tags ;
+  ordre de `next`. Boutons ▶ (`task start`), ⏸ (`task unstart`), ✓ (`done`), ↺ (`task undone`) : de simples formulaires, sans JavaScript,
+  qui réutilisent les actions existantes (aucune nouvelle route d'écriture). Filtres recherche, tag, priorité ; tâches masquées absentes ;
+  bandeau « modifié ailleurs » comme la liste.
+- Réglage `[web] board_done_days` (`TODO_WEB_BOARD_DONE_DAYS`).
+
 ## [4.23.0] - 2026-12-08
 
 **Rappel par courriel, sur le téléphone.**
@@ -1278,6 +1291,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.24.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.24.0
 [4.23.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.23.0
 [4.22.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.22.0
 [4.21.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.21.0
