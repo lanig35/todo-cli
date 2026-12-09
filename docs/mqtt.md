@@ -5,7 +5,8 @@ par exemple un Mosquitto sur un Raspberry Pi. Un tableau de bord (Home Assistant
 téléphone) s'y abonne et affiche toujours la situation à jour.
 
 Ce document décrit l'installation du broker, la configuration de todo et ce qui circule sur le réseau. Le client MQTT de todo est
-écrit à la main (`todo_cli/mqtt.py`, aucune dépendance) : la dernière partie détaille les paquets échangés, octet par octet.
+écrit à la main (`todo_cli/mqtt.py`, aucune dépendance) : la dernière partie détaille les paquets échangés, octet par octet, et
+`todo mqtt watch --hex` les montre en direct.
 
 ## Ce qui est publié
 
@@ -93,6 +94,7 @@ todo mqtt publish                                  # publie tout de suite l'éta
 | `topic_prefix` | `todo` | début des topics (`maison/todo` → `maison/todo/<projet>/…`) |
 | `payload` | `full` | `ids` : ne jamais publier de titre (seulement compteurs et identifiants) |
 | `timeout` | `3` | secondes au plus pour joindre le broker |
+| `keepalive` | `60` | secondes annoncées au broker ; `mqtt watch` envoie un PINGREQ à mi-parcours quand il n'a rien envoyé |
 | `enabled` | `true` | interrupteur général (`TODO_MQTT_ENABLED=0`) |
 
 Chaque réglage a sa variable d'environnement : `TODO_MQTT_HOST`, `TODO_MQTT_PORT`…
@@ -102,7 +104,31 @@ un échec de la commande : `todo add` réussit même si le Raspberry Pi dort. `t
 
 ## 4. Regarder ce qui circule
 
-Depuis n'importe quelle machine du réseau :
+Avec todo lui-même (depuis la 4.26.0) :
+
+```bash
+todo mqtt watch                                   # tout ce que publie todo (filtre <topic_prefix>/#), jusqu'à Ctrl+C
+todo mqtt watch -t 'todo/+/stats/en_retard'       # un filtre, avec jokers ; -t est répétable
+todo mqtt watch --seconds 2                       # l'état retenu, puis s'arrêter
+todo mqtt watch --count 5 --format json           # une ligne JSON par message, pour jq
+todo mqtt watch --hex                             # en plus, chaque paquet envoyé (→) et reçu (←), en hexadécimal, sur stderr
+```
+
+```text
+ ─── 👀 todo/# · raspberrypi.local:1883 ───
+  Les messages retenus arrivent d'abord, puis les nouveaux. Ctrl+C pour arrêter.
+  20:58:58  retenu   todo/perso/stats/a_faire  1
+  20:58:58  retenu   todo/perso/prochaine/titre  Appeler Paul
+  …
+  20:59:00  nouveau  todo/perso/stats/a_faire  2
+```
+
+**Retenu ou nouveau ?** À l'abonnement, le broker envoie d'abord le message gardé de chaque topic qui correspond au filtre, avec
+le drapeau RETAIN à 1 : c'est l'état connu, pas un événement. Les messages publiés ensuite arrivent avec RETAIN à 0, même s'ils
+ont été publiés en retenu : en MQTT 3.1.1, le broker remet ce drapeau à 0 pour un abonné déjà présent. Une charge vide montre
+qu'un message retenu vient d'être effacé.
+
+Ou avec les outils de Mosquitto, depuis n'importe quelle machine du réseau :
 
 ```bash
 mosquitto_sub -h raspberrypi.local -u telephone -P '…' -t 'todo/#' -v
@@ -120,7 +146,7 @@ Les **jokers** ne servent qu'à s'abonner :
 Avec `-F '%r %t %p'`, `mosquitto_sub` affiche aussi le drapeau *retain* (`1` pour un message retenu reçu à l'abonnement).
 MQTT Explorer (application graphique) montre l'arborescence des topics, c'est très parlant.
 
-`todo mqtt publish --dry-run` affiche les topics et les valeurs sans rien envoyer (aucun broker nécessaire) :
+En dehors de todo, `todo mqtt publish --dry-run` affiche les topics et les valeurs sans rien envoyer (aucun broker nécessaire) :
 
 ```text
  ─── 📡 ÉTAT · perso ───
@@ -162,7 +188,25 @@ todo config set mqtt.ca_file ~/.config/todo/ca.crt    # le certificat de l'autor
 todo mqtt check                                        # ✅ Connexion acceptée par raspberrypi.local:8883 (TLS), …
 ```
 
-Le nom de `mqtt.host` doit figurer dans le certificat du broker (CN ou subjectAltName), sinon la connexion est refusée.
+Le nom de `mqtt.host` doit figurer dans le certificat du broker (subjectAltName), sinon la connexion est refusée.
+
+**Créer l'autorité et le certificat du broker.** Depuis Python 3.13, la vérification est stricte : une autorité sans extension
+`keyUsage` est refusée (« CA cert does not include key usage extension »). Ces commandes, sur le Raspberry Pi, produisent des
+certificats acceptés (remplacez `raspberrypi.local` par le nom que vous mettez dans `mqtt.host`) :
+
+```bash
+cd /etc/mosquitto/certs
+# l'autorité, valable 10 ans
+sudo openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout ca.key -out ca.crt -subj "/CN=Autorite MQTT maison" \
+     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+# le certificat du broker, signé par l'autorité
+sudo openssl req -newkey rsa:2048 -nodes -keyout broker.key -out broker.csr -subj "/CN=raspberrypi.local"
+printf "subjectAltName=DNS:raspberrypi.local\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid\n" > /tmp/ext
+sudo openssl x509 -req -in broker.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out broker.crt -days 825 -extfile /tmp/ext
+sudo chown mosquitto: broker.key && sudo chmod 600 broker.key ca.key
+```
+
+Seul `ca.crt` est à copier sur les postes clients (`mqtt.ca_file`) ; `ca.key` reste sur le Raspberry Pi.
 
 ## 8. Sous le capot : les paquets MQTT 3.1.1
 
@@ -205,4 +249,31 @@ incorrects, 5 = non autorisé).
 **DISCONNECT** : `e0 00`. En QoS 0 il n'y a aucun accusé de réception : todo envoie DISCONNECT puis attend que le broker ferme
 la connexion, signe qu'il a lu tout ce qui précédait.
 
-Les étapes suivantes (QoS 1 avec PUBACK, *Last Will*, abonnements) sont décrites dans la feuille de route du projet.
+### S'abonner : SUBSCRIBE, SUBACK, PINGREQ
+
+`todo mqtt watch --hex` affiche ces échanges. **SUBSCRIBE** du filtre `todo/#` en QoS 0 :
+
+```text
+82 0b                                     type 8 (SUBSCRIBE), drapeaux 0010 (imposés par la norme) ; 11 octets suivent
+00 01                                     identifiant du paquet : 1 (le SUBACK reprendra le même)
+00 06 74 6f 64 6f 2f 23                   filtre « todo/# »
+00                                        QoS demandée : 0
+```
+
+Le broker répond **SUBACK** `90 03 00 01 00` : identifiant `00 01`, puis la QoS accordée pour chaque filtre (`00`), ou `80` si
+l'abonnement est refusé (ACL : un compte qui n'a pas le droit de lire ces topics).
+
+Les messages arrivent ensuite en **PUBLISH**, comme ceux que todo envoie. Le premier octet porte le drapeau RETAIN :
+
+```text
+31 1d 00 1a 74 6f 64 6f 2f …  31          31 = PUBLISH + RETAIN : message retenu, reçu parce qu'on vient de s'abonner
+30 1d 00 1a 74 6f 64 6f 2f …  32          30 = PUBLISH sans RETAIN : message nouveau
+31 b1 02 00 11 …                          longueur b1 02 = 0x31 + 2 × 128 = 305 octets : la longueur tient sur deux octets
+```
+
+**Keepalive.** CONNECT annonce un délai (`00 3c` = 60 s, réglage `[mqtt] keepalive`). Un broker qui ne reçoit rien d'un client
+pendant 1,5 fois ce délai coupe la connexion. Un abonné qui ne fait qu'écouter n'envoie rien : `watch` envoie donc **PINGREQ**
+`c0 00` quand il n'a rien envoyé depuis la moitié du délai, et le broker répond **PINGRESP** `d0 00`. Sans réponse dans
+`[mqtt] timeout` secondes, la connexion est considérée comme perdue. Pour le voir : `TODO_MQTT_KEEPALIVE=4 todo mqtt watch --hex`.
+
+Les étapes suivantes (QoS 1 avec PUBACK, *Last Will*, écoute entrante) sont décrites dans la feuille de route du projet.

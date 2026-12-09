@@ -272,6 +272,9 @@ REGLAGES = (
             choix=("full", "ids")),
     Reglage("mqtt", "timeout", "int", 3,
             "Secondes d'attente au plus pour joindre le broker (une commande n'est jamais bloquée plus longtemps).", minimum=1),
+    Reglage("mqtt", "keepalive", "int", 60,
+            "Keepalive annoncé au broker, en secondes : `mqtt watch` envoie un PINGREQ quand il n'a rien envoyé depuis la moitié "
+            "de ce délai ; le broker coupe un client muet pendant 1,5 fois ce délai.", minimum=2, maximum=65535),
     Reglage("mqtt", "enabled", "bool", True,
             "Interrupteur général de la publication MQTT (TODO_MQTT_ENABLED=0 la coupe sans toucher au fichier)."),
     Reglage("changes", "enabled", "bool", True,

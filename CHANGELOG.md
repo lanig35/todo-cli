@@ -3,6 +3,25 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.26.0] - 2026-12-09
+
+**MQTT : `todo mqtt watch`, s'abonner et regarder passer les messages.**
+
+### Ajouté
+
+- `todo mqtt watch` : s'abonne au broker et affiche les messages, d'abord les **retenus** (l'état connu, drapeau RETAIN à 1), puis
+  les **nouveaux**, jusqu'à Ctrl+C (déconnexion propre, code 0). Filtre par défaut `<topic_prefix>/#` ; `-t FILTRE` (répétable,
+  jokers `+` et `#` vérifiés avant connexion), `--count N`, `--seconds S`. Formats text (`retenu` / `nouveau`, charge vide signalée
+  comme effacement), plain (heure, retain, qos, topic, charge échappée) et json (une ligne par message) ; bilan sur stderr hors du
+  format text.
+- `--hex` : chaque paquet MQTT envoyé (→) et reçu (←), avec son type et ses octets en hexadécimal, sur stderr.
+- Client MQTT (`todo_cli/mqtt.py`) : SUBSCRIBE et SUBACK (refus 0x80 signalé), réception et décodage de PUBLISH (accusé PUBACK si
+  le broker accorde QoS 1), keepalive par PINGREQ / PINGRESP, connexion perdue détectée ; attente avec `select`, y compris en TLS.
+- Réglage `[mqtt] keepalive` (60 s, 2 au moins ; `TODO_MQTT_KEEPALIVE`).
+- `docs/mqtt.md` : `todo mqtt watch`, retenu ou nouveau, et paquets SUBSCRIBE, SUBACK, PINGREQ détaillés octet par octet ;
+  création d'une autorité et d'un certificat de broker acceptés par la vérification stricte de Python 3.13 (`keyUsage`).
+- Tests : le faux broker gère les abonnements (messages retenus puis transmis, jokers, PINGREQ, refus, coupure).
+
 ## [4.25.0] - 2026-12-09
 
 **MQTT : l'état des projets sur un broker, par un client écrit à la main.**
@@ -1315,6 +1334,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.26.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.26.0
 [4.25.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.25.0
 [4.24.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.24.0
 [4.23.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.23.0
