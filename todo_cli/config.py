@@ -35,6 +35,7 @@ _FICHIERS = {
     "ARCHIVE_AUTO_LAST": "archive_auto",   # date du dernier archivage automatique
     "LOCK_FILE": "todo.lock",              # verrou de la base
     "WEBHOOK_QUEUE": "webhook_queue.json", # événements du webhook à renvoyer (hors base)
+    "MQTT_QUEUE": "mqtt_queue.json",       # événements MQTT (QoS 1) à renvoyer (hors base)
     "CHANGES_FILE": "changes.jsonl",       # journal des changements (hors base : ni sauvegardé ni touché par restore/reset/undo)
     "TOMBSTONES_FILE": "tombstones.json",  # tombes des suppressions, pour la synchronisation (hors base : ni sauvegardé ni touché par restore/reset/undo)
     "PROJECT_FILE": "projet.json",         # métadonnées du projet (description), hors base : suit le dossier du projet

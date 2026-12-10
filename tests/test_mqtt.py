@@ -31,11 +31,14 @@ def test_ajout_publie_l_etat_retenu(todo, broker):
     r = todo("add", "Appeler Paul demain !high", env=broker.env())
     assert r.code == 0 and r.err == ""
     (c,) = broker.connexions
-    assert c["protocole"] == "MQTT" and c["niveau"] == 4 and c["session_propre"]          # MQTT 3.1.1, session propre
+    assert c["protocole"] == "MQTT" and c["niveau"] == 5 and c["session_propre"]          # MQTT 5 par défaut, session propre
     assert c["client_id"].startswith("todo-") and len(c["client_id"]) <= 23
     assert c["utilisateur"] is None and c["mot_de_passe"] is None
     assert broker.deconnexions == 1 and broker.erreurs == []                               # DISCONNECT propre
-    assert all(retain and qos == 0 for _, _, retain, qos in broker.publications)          # tout est retenu, en QoS 0
+    etat = [p for p in broker.publications if "/events/" not in p[0]]
+    assert all(retain and qos == 0 for _, _, retain, qos in etat)                         # l'état : retenu, en QoS 0
+    ((_, _, retain, qos),) = [p for p in broker.publications if "/events/" in p[0]]
+    assert not retain and qos == 1                                                         # l'événement : non retenu, QoS 1
     assert stats(broker) == {"a_faire": 1, "en_retard": 0, "aujourdhui": 0, "en_cours": 0, "a_trier": 0, "masquees": 0,
                              "terminees_aujourdhui": 0}
     tache = todo.une("Appeler Paul")
@@ -125,7 +128,7 @@ def test_broker_injoignable_simple_avertissement(todo):
 
 
 @pytest.mark.parametrize("code,message", [(4, "nom d'utilisateur ou mot de passe incorrect"),
-                                          (5, "connexion non autorisée")])
+                                          (5, "non autorisé")])
 def test_connexion_refusee(todo, code, message):
     b = Broker(code_connack=code)
     try:
@@ -230,8 +233,8 @@ def test_clear_nom_invalide(todo, broker):
 
 def test_check(todo, broker):
     r = todo("mqtt", "check", "--format", "json", env=broker.env(username="todo", password="x"))
-    assert r.code == 0 and r.json() == {"ok": True, "broker": f"127.0.0.1:{broker.port}", "tls": False, "username": "todo",
-                                        "error": None}
+    assert r.code == 0 and r.json() == {"ok": True, "broker": f"127.0.0.1:{broker.port}", "protocol": "5", "tls": False,
+                                        "username": "todo", "server": {}, "error": None}
     assert broker.publications == [] and broker.deconnexions == 1
 
 

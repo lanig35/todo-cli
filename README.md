@@ -32,7 +32,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Étapes à cocher sur une tâche (`step`, ou `--step` à la création) : une checklist de 20 étapes au plus, numérotées, avec progression `[2/5]` et filtre `--steps`
 - Vues enregistrées : une commande de lecture et ses filtres mémorisés sous un nom, par projet (`view save`, `view run`)
 - Hooks : une commande de votre choix lancée après chaque modification (`[hooks] on_done`, `on_change`…), ou un webhook HTTP intégré (`webhook_url`)
-- MQTT : l'état de chaque projet (compteurs, prochaine tâche) publié en messages retenus sur un broker (Mosquitto…), par un client MQTT écrit à la main, sans dépendance (`[mqtt] host`, `todo mqtt`)
+- MQTT 5 : l'état de chaque projet (compteurs, prochaine tâche, tâche en cours) en messages retenus, les modifications et les alertes d'échéance en QoS 1 avec durée de vie et file d'attente, sur un broker (Mosquitto…), par un client MQTT écrit à la main, sans dépendance (`[mqtt] host`, `todo mqtt`)
 - Interface texte `todo tui` (curses), cliente de l'API : utilisable en SSH
 - Interface web (Flask + Jinja + Bootstrap) servie par `todo serve`, à côté de l'API
 - API REST (Flask, optionnelle) : `todo serve` pour gérer les tâches à distance, avec jeton obligatoire et `ETag` / `If-Match` ; description OpenAPI et page Swagger UI (`/api/v1/docs`)
@@ -97,7 +97,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `project` | `current`, `list`, `create`, `use`, `rename`, `delete` |
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
-| `mqtt` | `publish`, `clear`, `check`, `watch` (état des projets sur un broker MQTT) |
+| `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush` (état, événements et alertes sur un broker MQTT) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -889,7 +889,9 @@ Variables lues par le script : `REDIS_HOST` (127.0.0.1), `REDIS_PORT` (6379), `R
 
 Avec un broker MQTT sur le réseau (Mosquitto sur un Raspberry Pi, par exemple), todo publie après chaque modification l'état
 du projet, **un topic par valeur**, chaque message **retenu** : un abonné qui arrive (tableau de bord, Home Assistant,
-application sur le téléphone) reçoit aussitôt la dernière valeur. Rien n'est publié tant que `[mqtt] host` est vide.
+application sur le téléphone) reçoit aussitôt la dernière valeur. Il publie aussi chaque modification comme un **événement**,
+et des **alertes** (retards, échéances du jour) : non retenus, en **QoS 1**, avec une durée de vie (MQTT 5). Rien n'est publié
+tant que `[mqtt] host` est vide.
 
 ```ini
 [mqtt]
@@ -900,6 +902,10 @@ username = todo                 # facultatif ; password, ou mieux TODO_MQTT_PASS
 # payload = full                # ids : jamais de titre, seulement des compteurs et des identifiants
 # timeout = 3
 # keepalive = 60                # secondes ; `mqtt watch` envoie un PINGREQ à mi-parcours
+# protocol = 5                  # 3.1.1 pour un broker qui ne connaît pas MQTT 5
+# events = true                 # événements : <préfixe>/<projet>/events/<commande>
+# expiry = 43200                # durée de vie des événements et alertes (s) ; 0 = sans limite
+# queue_max = 500               # messages QoS 1 non acquittés gardés au plus
 ```
 
 ```text
@@ -913,7 +919,12 @@ todo/perso/stats/terminees_aujourdhui 5
 todo/perso/prochaine/id               3f9a…       la tâche que propose `todo next`
 todo/perso/prochaine/titre            Appeler Paul
 todo/perso/prochaine/echeance         2026-12-10
+todo/perso/active                     {"id": …, "titre": "Rapport", "depuis": "2026-12-10 09:12"}   dernière tâche démarrée
 todo/perso/etat                       {"a_faire": 12, …, "projet": "perso", "maj": "2026-12-09T20:31:02+0100"}
+
+todo/perso/events/add                 {"event": "add", "ids": […], "titles": […], …}       non retenu, QoS 1, durée de vie
+todo/perso/alerts/en_retard           {"message": "3 tâches en retard : …", "tasks": […]}  `todo mqtt remind`, idem
+todo/perso/alerts/aujourdhui          {"message": "1 tâche à faire aujourd'hui : …", …}
 ```
 
 ```bash
@@ -924,6 +935,9 @@ todo mqtt clear                       # effacer du broker les messages retenus d
 todo mqtt watch                       # s'abonner (todo/#) : les messages retenus, puis les nouveaux, jusqu'à Ctrl+C
 todo mqtt watch -t 'todo/+/stats/en_retard' --seconds 2       # un filtre avec jokers ; --count N, --format json (une ligne par message)
 todo mqtt watch --hex                 # montrer aussi chaque paquet MQTT (CONNECT, SUBSCRIBE, PUBLISH, PINGREQ…) en hexadécimal
+todo mqtt watch --new-only            # sans les messages retenus (MQTT 5 : « retain handling »)
+todo mqtt remind                      # publier les alertes (--all-projects, --dry-run) ; pour cron, chaque matin
+todo mqtt queue                       # messages QoS 1 non acquittés (--drop : les abandonner) ; `todo mqtt flush` : les renvoyer
 ```
 
 - **Messages retenus, QoS 0** : une charge vide efface un message retenu ; s'il n'y a pas de prochaine tâche, `prochaine/id`
@@ -934,8 +948,14 @@ todo mqtt watch --hex                 # montrer aussi chaque paquet MQTT (CONNEC
   depuis) ; formats text, plain (`heure`, `retain`, `qos`, `topic`, `charge` séparés par des tabulations) et json (une ligne par
   message). Le bilan va sur stderr hors du format text. Keepalive : un PINGREQ quand rien n'a été envoyé depuis la moitié de
   `[mqtt] keepalive` (60 s) ; une connexion perdue ou un abonnement refusé (ACL) donnent le code 1.
-- **Sans dépendance** : le client (`todo_cli/mqtt.py`) encode lui-même les paquets CONNECT, PUBLISH, SUBSCRIBE, PINGREQ et
-  DISCONNECT de MQTT 3.1.1, et décode CONNACK, SUBACK, PUBLISH et PINGRESP, avec `socket`, `ssl` et `select`.
+- **QoS 1 et file d'attente** : un événement ou une alerte sans accusé (PUBACK) va dans `mqtt_queue.json` et repart, dans
+  l'ordre et avec le drapeau DUP, à la prochaine connexion, avec sa durée de vie restante ; expiré, il est abandonné. Un refus
+  explicite du broker (PUBACK ≥ 0x80, ex. ACL) est définitif. L'état n'y va jamais : il est republié à chaque fois.
+- **MQTT 5** (défaut ; `protocol = 3.1.1` sinon) : propriétés (durée de vie, `content_type`, propriétés utilisateur
+  `source` et `version`), codes de raison détaillés, capacités du broker affichées par `todo mqtt check`, DISCONNECT expliqué.
+- **Sans dépendance** : le client (`todo_cli/mqtt.py`) encode lui-même les paquets CONNECT, PUBLISH, PUBACK, SUBSCRIBE,
+  PINGREQ et DISCONNECT de MQTT 5 et 3.1.1, et décode CONNACK, PUBACK, SUBACK, PUBLISH, PINGRESP et DISCONNECT, avec
+  `socket`, `ssl` et `select`.
 
 Installation de Mosquitto, comptes et droits (ACL), TLS, abonnements avec jokers et détail des paquets octet par octet :
 [`docs/mqtt.md`](docs/mqtt.md).
@@ -2636,8 +2656,8 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `revision.py` | révision par tâche (`rev`, `origine`, `maj`) et identité de machine |
 | `serveur.py` | API REST Flask (`todo serve`) : sous-processus du CLI, jeton, `ETag`, erreurs |
 | `webhook.py` | webhook HTTP : envoi, signature HMAC, file d'attente et renvoi |
-| `mqtt.py` | client MQTT 3.1.1 minimal écrit à la main (`socket`, `ssl`) : CONNECT, PUBLISH en QoS 0, SUBSCRIBE, keepalive, DISCONNECT |
-| `mqtt_etat.py` | état des projets publié en messages retenus après chaque modification ; groupe `mqtt` (publish, clear, check, watch) |
+| `mqtt.py` | client MQTT 5 et 3.1.1 minimal écrit à la main (`socket`, `ssl`) : propriétés, PUBLISH en QoS 0 et 1, SUBSCRIBE, keepalive |
+| `mqtt_etat.py` | état (retenu), événements et alertes (QoS 1) des projets, file d'attente ; groupe `mqtt` (publish, remind, watch, queue…) |
 | `boite.py` | capture rapide : groupe `inbox` (add, file, mail, fetch, list, clear), tâches non triées |
 | `triage.py` | `inbox triage` : tri interactif de la boîte (chaque action est une vraie commande `todo` lancée dans un sous-processus) |
 | `releve_imap.py` | relève IMAP pour `inbox fetch` (`imaplib`) : connexion, mot de passe, lecture, marquage, suppression, déplacement |

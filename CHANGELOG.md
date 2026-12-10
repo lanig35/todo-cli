@@ -3,6 +3,40 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.27.0] - 2026-12-10
+
+**MQTT 5 : événements et alertes en QoS 1, tâche en cours, file d'attente.**
+
+### Ajouté
+
+- **MQTT 5** dans le client écrit à la main (`todo_cli/mqtt.py`), par défaut : propriétés (encodage et décodage de tout le
+  registre de la norme), codes de raison détaillés (CONNACK, PUBACK, SUBACK, DISCONNECT envoyé par le broker), capacités du
+  broker lues dans CONNACK (QoS maximale, messages retenus, keepalive imposé…). Réglage `[mqtt] protocol` (`5` ou `3.1.1`) ;
+  un broker sans MQTT 5 est détecté et la solution indiquée.
+- **QoS 1** : PUBLISH avec identifiant de paquet, attente du PUBACK ; 0x10 (« aucun abonné ») est un succès, un code ≥ 0x80
+  un refus définitif. QoS ramenée à 0 si le broker l'impose.
+- **Événements** : chaque modification publie `todo/<projet>/events/<commande>` (non retenu, QoS 1, JSON : `event`, `project`,
+  `count`, `ids`, `titles`, `time`), avec durée de vie (`[mqtt] expiry`, 12 h), `content_type` et propriétés utilisateur
+  `source` / `version`. Réglage `[mqtt] events`.
+- **Alertes** : `todo mqtt remind` (`--all-projects`, `--dry-run`) publie `alerts/en_retard` et `alerts/aujourdhui` (message
+  lisible, nombre, tâches), pour cron ; rien pour un projet sans retard ni échéance du jour.
+- **Tâche en cours** : `todo/<projet>/active` (retenu) donne la dernière tâche démarrée (`id`, `titre`, `depuis`), effacé quand
+  il n'y en a plus ; aussi dans `etat`.
+- **File d'attente** (`mqtt_queue.json`) : un événement ou une alerte non acquitté est renvoyé à la prochaine connexion, dans
+  l'ordre, avec le drapeau DUP et sa durée de vie restante ; expiré, il est abandonné. `[mqtt] queue_max` (500).
+  `todo mqtt queue` (`--drop`) et `todo mqtt flush`.
+- `todo mqtt check` affiche le protocole et, en MQTT 5, les capacités annoncées par le broker (valeurs par défaut signalées).
+- `todo mqtt watch` : propriétés des messages reçus (durée de vie restante, type de contenu, propriétés utilisateur ; `properties`
+  en JSON), abonnement en QoS 1 avec PUBACK, `--new-only` (« retain handling » 2 en MQTT 5), raison d'un DISCONNECT du broker.
+- `docs/mqtt.md` : événements et alertes, file d'attente, cron du matin, MQTT 5 octet par octet (propriétés, PUBACK et codes de
+  raison, options d'abonnement), Mosquitto 1.6 et l'identifiant de client vide en MQTT 5. README.
+- Tests : faux broker MQTT 5 (propriétés, PUBACK et codes, retain handling, DISCONNECT, broker 3.1.1 seulement).
+
+### Modifié
+
+- Le protocole par défaut passe de MQTT 3.1.1 à MQTT 5 (`todo config set mqtt.protocol 3.1.1` pour revenir en arrière).
+- `todo mqtt watch` s'abonne en QoS 1 (au lieu de 0).
+
 ## [4.26.0] - 2026-12-09
 
 **MQTT : `todo mqtt watch`, s'abonner et regarder passer les messages.**
@@ -1334,6 +1368,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.27.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.27.0
 [4.26.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.26.0
 [4.25.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.25.0
 [4.24.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.24.0

@@ -52,7 +52,7 @@ def test_retenus_puis_nouveaux(todo, broker):
     assert all(m["qos"] == 0 and m["time"] for m in messages)
     assert "12 message(s) reçu(s), dont 10 retenu(s)" in err                  # le bilan va sur stderr hors du format text
     ((_, demandes),) = broker.abonnements
-    assert demandes == [("todo/#", 0)] and broker.erreurs == [] and broker.deconnexions == 2   # add, puis watch
+    assert demandes == [("todo/#", 1)] and broker.erreurs == [] and broker.deconnexions == 2   # add, puis watch
 
 
 def test_plusieurs_filtres_et_prefixe(todo, broker):
@@ -60,12 +60,12 @@ def test_plusieurs_filtres_et_prefixe(todo, broker):
                  env=broker.env(topic_prefix="maison"))
     assert fin(p)[0] == 0
     ((_, demandes),) = broker.abonnements
-    assert demandes == [("maison/+/stats/en_retard", 0), ("maison/+/etat", 0)]
+    assert demandes == [("maison/+/stats/en_retard", 1), ("maison/+/etat", 1)]        # options : QoS 1
 
 
 def test_filtre_par_defaut_suit_le_prefixe(todo, broker):
     assert fin(observer(todo, "--seconds", 0.5, env=broker.env(topic_prefix="maison")))[0] == 0
-    assert broker.abonnements[0][1] == [("maison/#", 0)]
+    assert broker.abonnements[0][1] == [("maison/#", 1)]
 
 
 def test_rien_recu_avant_la_fin(todo, broker):
@@ -104,9 +104,9 @@ def test_keepalive_pingreq(todo, broker):
 def test_trace_hexadecimale(todo, broker):
     code, _, err = fin(observer(todo, "--seconds", 0.5, "--hex", env=broker.env()))
     assert code == 0
-    assert "→ CONNECT    10 " in err and "← CONNACK    20 02 00 00" in err
-    assert "→ SUBSCRIBE  82 0b 00 01 00 06 74 6f 64 6f 2f 23 00" in err            # todo/# en QoS 0
-    assert "← SUBACK     90 03 00 01 00" in err and "→ DISCONNECT e0 00" in err
+    assert "→ CONNECT    10 " in err and "← CONNACK    20 03 00 00 00" in err        # MQTT 5 : propriétés vides (00)
+    assert "→ SUBSCRIBE  82 0c 00 01 00 00 06 74 6f 64 6f 2f 23 01" in err         # id 1, propriétés 00, todo/#, options QoS 1
+    assert "← SUBACK     90 04 00 01 00 01" in err and "→ DISCONNECT e0 00" in err
 
 
 def test_ctrl_c_deconnexion_propre(todo, broker):

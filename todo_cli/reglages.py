@@ -272,6 +272,17 @@ REGLAGES = (
             choix=("full", "ids")),
     Reglage("mqtt", "timeout", "int", 3,
             "Secondes d'attente au plus pour joindre le broker (une commande n'est jamais bloquée plus longtemps).", minimum=1),
+    Reglage("mqtt", "protocol", "choix", "5",
+            "Version du protocole : 5 (propriétés, durée de vie des messages, codes de raison détaillés) ou 3.1.1 "
+            "(pour un broker qui ne connaît pas MQTT 5).", choix=("5", "3.1.1")),
+    Reglage("mqtt", "events", "bool", True,
+            "Publier aussi chaque modification comme un événement (non retenu, QoS 1) sur <préfixe>/<projet>/events/<commande>."),
+    Reglage("mqtt", "expiry", "int", 43200,
+            "Durée de vie (s) des événements et des alertes (MQTT 5 : le broker ne les remet plus ensuite ; aussi dans la file "
+            "d'attente) ; 0 = sans limite.", minimum=0),
+    Reglage("mqtt", "queue_max", "int", 500,
+            "Messages QoS 1 non acquittés gardés au plus dans la file d'attente (mqtt_queue.json) ; les plus anciens sautent.",
+            minimum=1),
     Reglage("mqtt", "keepalive", "int", 60,
             "Keepalive annoncé au broker, en secondes : `mqtt watch` envoie un PINGREQ quand il n'a rien envoyé depuis la moitié "
             "de ce délai ; le broker coupe un client muet pendant 1,5 fois ce délai.", minimum=2, maximum=65535),
