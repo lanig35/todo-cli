@@ -1,4 +1,5 @@
-"""Faux broker MQTT 3.1.1 pour les tests : accepte des connexions, note CONNECT et PUBLISH, répond CONNACK.
+"""Faux broker MQTT 3.1.1 pour les tests : accepte des connexions, note CONNECT, PUBLISH et SUBSCRIBE, répond CONNACK et SUBACK,
+transmet les messages aux abonnés et répond aux PINGREQ.
 
 Il décode les paquets lui-même, sans importer le code du programme (voir `outils.py`) : il vérifie donc, de l'extérieur,
 que ce que todo envoie est du MQTT valide. Il garde aussi les messages retenus comme un vrai broker (une charge vide efface
@@ -6,15 +7,50 @@ le topic), pour vérifier ce qu'un abonné verrait.
 """
 import socket
 import threading
+import time
+
+
+def correspond(filtre, topic):
+    """Le topic correspond-il au filtre (jokers + et #) ? Écrit ici sans rien emprunter au programme."""
+    f, t = filtre.split("/"), topic.split("/")
+    for i, niveau in enumerate(f):
+        if niveau == "#":
+            return True
+        if i >= len(t) or (niveau != "+" and niveau != t[i]):
+            return False
+    return len(f) == len(t)
+
+
+def _chaine(texte):
+    donnees = texte.encode("utf-8")
+    return len(donnees).to_bytes(2, "big") + donnees
+
+
+def _longueur(n):
+    octets = bytearray()
+    while True:
+        octet, n = n % 128, n // 128
+        octets.append(octet | (0x80 if n else 0))
+        if not n:
+            return bytes(octets)
+
+
+def _publish(topic, charge, retain):
+    corps = _chaine(topic) + charge.encode("utf-8")
+    return bytes([0x30 | (1 if retain else 0)]) + _longueur(len(corps)) + corps
 
 
 class Broker:
-    def __init__(self, code_connack=0):
+    def __init__(self, code_connack=0, code_suback=None):
         self.code_connack = code_connack           # 0 = accepté ; 4 = mauvais identifiants ; 5 = non autorisé
+        self.code_suback = code_suback             # None = QoS 0 accordée ; 0x80 = abonnement refusé
         self.connexions = []                       # une entrée par CONNECT : dict (protocole, niveau, drapeaux, client_id…)
         self.publications = []                     # (topic, charge, retain, qos) dans l'ordre d'arrivée
         self.retenus = {}                          # topic -> charge, comme un vrai broker
         self.deconnexions = 0
+        self.abonnements = []                      # (identifiant de paquet, [(filtre, qos demandée)]) par SUBSCRIBE
+        self.pings = 0
+        self._abonnes = []                         # (connexion, [filtres]) des clients abonnés
         self.erreurs = []
         self._verrou = threading.Lock()
         self._ecoute = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -29,6 +65,42 @@ class Broker:
         """Variables d'environnement qui dirigent todo vers ce broker (TODO_MQTT_HOST, TODO_MQTT_PORT, autres réglages)."""
         return {"TODO_MQTT_HOST": "127.0.0.1", "TODO_MQTT_PORT": str(self.port),
                 **{f"TODO_MQTT_{k.upper()}": str(v) for k, v in autres.items()}}
+
+    def publier(self, topic, charge, retain=False):
+        """Publie comme un autre client : retenu si demandé, transmis aux abonnés avec RETAIN à 0 (message nouveau)."""
+        with self._verrou:
+            if retain:
+                if charge:
+                    self.retenus[topic] = charge
+                else:
+                    self.retenus.pop(topic, None)
+            abonnes = list(self._abonnes)
+        for connexion, filtres in abonnes:
+            if any(correspond(f, topic) for f in filtres):
+                try:
+                    connexion.sendall(_publish(topic, charge, False))
+                except OSError:
+                    pass
+
+    def couper(self):
+        """Ferme brutalement la connexion des abonnés (panne du broker)."""
+        with self._verrou:
+            abonnes = list(self._abonnes)
+        for connexion, _ in abonnes:
+            try:
+                connexion.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def attendre_abonnement(self, delai=10):
+        """Attend qu'un client se soit abonné (et ait reçu les messages retenus)."""
+        fin = time.time() + delai
+        while time.time() < fin:
+            with self._verrou:
+                if self._abonnes:
+                    return True
+            time.sleep(0.02)
+        raise AssertionError("aucun abonnement reçu")
 
     def fermer(self):
         self._actif = False
@@ -77,7 +149,7 @@ class Broker:
         return corps[pos + 2:pos + 2 + n].decode("utf-8"), pos + 2 + n
 
     def _servir(self, connexion):
-        connexion.settimeout(10)
+        connexion.settimeout(60)        # un abonné peut rester longtemps silencieux
         try:
             type_, _, corps = self._paquet(connexion)
             if type_ != 1:
@@ -114,6 +186,28 @@ class Broker:
                                 self.retenus[topic] = charge
                             else:
                                 self.retenus.pop(topic, None)
+                elif type_ == 8:                      # SUBSCRIBE : drapeaux 0010 imposés
+                    if drapeaux != 0x02:
+                        self.erreurs.append(f"SUBSCRIBE avec les drapeaux {drapeaux:04b} au lieu de 0010")
+                    identifiant, pos, demandes = int.from_bytes(corps[:2], "big"), 2, []
+                    while pos < len(corps):
+                        filtre, pos = self._chaine(corps, pos)
+                        demandes.append((filtre, corps[pos]))
+                        pos += 1
+                    codes = [self.code_suback if self.code_suback is not None else 0 for _ in demandes]
+                    connexion.sendall(bytes([0x90]) + _longueur(2 + len(codes)) + identifiant.to_bytes(2, "big") + bytes(codes))
+                    filtres = [f for (f, _), code in zip(demandes, codes) if code != 0x80]
+                    with self._verrou:
+                        self.abonnements.append((identifiant, demandes))
+                        retenus = [(t, c) for t, c in self.retenus.items() if any(correspond(f, t) for f in filtres)]
+                    for topic, charge in retenus:     # les messages retenus d'abord, avec RETAIN à 1
+                        connexion.sendall(_publish(topic, charge, True))
+                    with self._verrou:
+                        self._abonnes.append((connexion, filtres))
+                elif type_ == 12:                     # PINGREQ → PINGRESP
+                    with self._verrou:
+                        self.pings += 1
+                    connexion.sendall(bytes([0xD0, 0]))
                 elif type_ == 14:
                     with self._verrou:
                         self.deconnexions += 1
@@ -124,4 +218,6 @@ class Broker:
         except (EOFError, OSError):
             pass
         finally:
+            with self._verrou:
+                self._abonnes = [(c, f) for c, f in self._abonnes if c is not connexion]
             connexion.close()

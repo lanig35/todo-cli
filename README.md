@@ -97,7 +97,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `project` | `current`, `list`, `create`, `use`, `rename`, `delete` |
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
-| `mqtt` | `publish`, `clear`, `check` (état des projets sur un broker MQTT) |
+| `mqtt` | `publish`, `clear`, `check`, `watch` (état des projets sur un broker MQTT) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -899,6 +899,7 @@ username = todo                 # facultatif ; password, ou mieux TODO_MQTT_PASS
 # topic_prefix = todo
 # payload = full                # ids : jamais de titre, seulement des compteurs et des identifiants
 # timeout = 3
+# keepalive = 60                # secondes ; `mqtt watch` envoie un PINGREQ à mi-parcours
 ```
 
 ```text
@@ -920,15 +921,21 @@ todo mqtt check                       # se connecter et se déconnecter : hôte,
 todo mqtt publish                     # publier maintenant (--all-projects : tous ; cron après minuit pour les retards)
 todo mqtt publish --dry-run           # voir les topics et les valeurs, sans broker
 todo mqtt clear                       # effacer du broker les messages retenus du projet (--name : un projet disparu)
-mosquitto_sub -h raspberrypi.local -t 'todo/+/stats/#' -v     # regarder, depuis n'importe quelle machine
+todo mqtt watch                       # s'abonner (todo/#) : les messages retenus, puis les nouveaux, jusqu'à Ctrl+C
+todo mqtt watch -t 'todo/+/stats/en_retard' --seconds 2       # un filtre avec jokers ; --count N, --format json (une ligne par message)
+todo mqtt watch --hex                 # montrer aussi chaque paquet MQTT (CONNECT, SUBSCRIBE, PUBLISH, PINGREQ…) en hexadécimal
 ```
 
 - **Messages retenus, QoS 0** : une charge vide efface un message retenu ; s'il n'y a pas de prochaine tâche, `prochaine/id`
   disparaît du broker. `project rename` et `project delete` effacent les topics de l'ancien nom.
 - **Jamais bloquant** : un broker injoignable ou un refus donnent un avertissement (stderr et journal), jamais un échec de la
   commande ; `todo mqtt publish` rattrape. Les lectures (`list`, `next`…) ne publient rien. `TODO_MQTT_ENABLED=0` coupe tout.
-- **Sans dépendance** : le client (`todo_cli/mqtt.py`) encode lui-même les paquets CONNECT, PUBLISH et DISCONNECT de
-  MQTT 3.1.1, avec `socket` et `ssl`.
+- **`watch`** : chaque message est marqué `retenu` (envoyé par le broker à l'abonnement : l'état connu) ou `nouveau` (publié
+  depuis) ; formats text, plain (`heure`, `retain`, `qos`, `topic`, `charge` séparés par des tabulations) et json (une ligne par
+  message). Le bilan va sur stderr hors du format text. Keepalive : un PINGREQ quand rien n'a été envoyé depuis la moitié de
+  `[mqtt] keepalive` (60 s) ; une connexion perdue ou un abonnement refusé (ACL) donnent le code 1.
+- **Sans dépendance** : le client (`todo_cli/mqtt.py`) encode lui-même les paquets CONNECT, PUBLISH, SUBSCRIBE, PINGREQ et
+  DISCONNECT de MQTT 3.1.1, et décode CONNACK, SUBACK, PUBLISH et PINGRESP, avec `socket`, `ssl` et `select`.
 
 Installation de Mosquitto, comptes et droits (ACL), TLS, abonnements avec jokers et détail des paquets octet par octet :
 [`docs/mqtt.md`](docs/mqtt.md).
@@ -2629,8 +2636,8 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `revision.py` | révision par tâche (`rev`, `origine`, `maj`) et identité de machine |
 | `serveur.py` | API REST Flask (`todo serve`) : sous-processus du CLI, jeton, `ETag`, erreurs |
 | `webhook.py` | webhook HTTP : envoi, signature HMAC, file d'attente et renvoi |
-| `mqtt.py` | client MQTT 3.1.1 minimal écrit à la main (`socket`, `ssl`) : CONNECT, PUBLISH en QoS 0, DISCONNECT |
-| `mqtt_etat.py` | état des projets publié en messages retenus après chaque modification ; groupe `mqtt` (publish, clear, check) |
+| `mqtt.py` | client MQTT 3.1.1 minimal écrit à la main (`socket`, `ssl`) : CONNECT, PUBLISH en QoS 0, SUBSCRIBE, keepalive, DISCONNECT |
+| `mqtt_etat.py` | état des projets publié en messages retenus après chaque modification ; groupe `mqtt` (publish, clear, check, watch) |
 | `boite.py` | capture rapide : groupe `inbox` (add, file, mail, fetch, list, clear), tâches non triées |
 | `triage.py` | `inbox triage` : tri interactif de la boîte (chaque action est une vraie commande `todo` lancée dans un sous-processus) |
 | `releve_imap.py` | relève IMAP pour `inbox fetch` (`imaplib`) : connexion, mot de passe, lecture, marquage, suppression, déplacement |

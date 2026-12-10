@@ -69,7 +69,8 @@ def client():
     ca = reglages.obtenir("mqtt", "ca_file").strip()
     return mqtt.Client(hote(), port=reglages.obtenir("mqtt", "port") or None, utilisateur=reglages.obtenir("mqtt", "username"),
                        mot_de_passe=reglages.obtenir("mqtt", "password"), tls=reglages.obtenir("mqtt", "tls"),
-                       ca=os.path.expanduser(ca) if ca else None, delai=reglages.obtenir("mqtt", "timeout"))
+                       ca=os.path.expanduser(ca) if ca else None, delai=reglages.obtenir("mqtt", "timeout"),
+                       keepalive=reglages.obtenir("mqtt", "keepalive"))
 
 
 # ---------------------------------------------------------------------------------------------- état d'un projet
@@ -296,3 +297,86 @@ def commande_verifier(fmt="text"):
         print(f" ✅ Connexion acceptée par {cible}" + (" (TLS)" if c.tls else "") + (f", utilisateur « {c.utilisateur} »" if c.utilisateur else "")
               + ".")
     return not erreur
+
+
+# ---------------------------------------------------------------------------------------------- `todo mqtt watch`
+def _hexa(octets, maxi=48):
+    texte = " ".join(f"{o:02x}" for o in octets[:maxi])
+    return texte + (f" … ({len(octets)} octets)" if len(octets) > maxi else "")
+
+
+def _tracer(sens, octets):
+    """`--hex` : chaque paquet envoyé (→) ou reçu (←), son type et ses premiers octets, sur stderr."""
+    nom = mqtt.NOMS.get(octets[0] >> 4, f"type {octets[0] >> 4}")
+    print(f" {couleurs.CLR_DIM}{sens} {nom:<10} {_hexa(octets)}{couleurs.CLR_RESET}", file=sys.stderr, flush=True)
+
+
+def _info(texte, fmt):
+    """Messages d'état : sur stdout en texte, sur stderr sinon (stdout ne garde que les messages reçus, pour un pipe)."""
+    print(texte, file=sys.stdout if fmt == "text" else sys.stderr, flush=True)
+
+
+def _afficher_message(m, fmt):
+    heure = datetime.now().strftime("%H:%M:%S")
+    charge = m.texte()
+    if fmt == "json":
+        print(json.dumps({"time": datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"), "topic": m.topic, "payload": charge,
+                          "retain": m.retain, "qos": m.qos}, ensure_ascii=False), flush=True)
+    elif fmt == "plain":
+        print("\t".join((heure, "1" if m.retain else "0", str(m.qos), m.topic,
+                         charge.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n"))), flush=True)
+    else:
+        marque = f"{couleurs.CLR_DIM}retenu {couleurs.CLR_RESET}" if m.retain else f"{couleurs.CLR_CYAN}nouveau{couleurs.CLR_RESET}"
+        valeur = charge if charge else f"{couleurs.CLR_DIM}(vide : message retenu effacé){couleurs.CLR_RESET}"
+        print(f"  {couleurs.CLR_DIM}{heure}{couleurs.CLR_RESET}  {marque}  {m.topic}  {couleurs.CLR_BOLD}{valeur}{couleurs.CLR_RESET}",
+              flush=True)
+
+
+def commande_observer(filtres=None, nombre=None, secondes=None, hexa=False, fmt="text"):
+    """`mqtt watch` : s'abonne et affiche les messages qui arrivent, d'abord les retenus, puis les nouveaux, jusqu'à Ctrl+C
+    (ou `--count` messages, ou `--seconds` secondes)."""
+    if not hote():
+        return _non_configure()
+    fmt = "text" if fmt == "table" else fmt
+    filtres = filtres or [f"{prefixe()}/#"]
+    for f in filtres:
+        try:
+            mqtt.valider_filtre(f)
+        except ValueError as e:
+            journal.echec("invalid_topic_filter", filtre=f)
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} {e}", file=sys.stderr)
+            return False
+    c = client()
+    if hexa:
+        c.trace = _tracer
+    recus = retenus = 0
+    fin = None if secondes is None else datetime.now().timestamp() + secondes
+    try:
+        c.connecter()
+        c.abonner(filtres)
+        _info(f"\n {couleurs.CLR_CYAN}─── 👀 {', '.join(filtres)} · {c.hote}:{c.port} ───{couleurs.CLR_RESET}"
+              f"\n  {couleurs.CLR_DIM}Les messages retenus arrivent d'abord, puis les nouveaux. Ctrl+C pour arrêter.{couleurs.CLR_RESET}", fmt)
+        while nombre is None or recus < nombre:
+            attente = None if fin is None else fin - datetime.now().timestamp()
+            if attente is not None and attente <= 0:
+                break
+            m = c.recevoir(attente)
+            if m is None:
+                break                                      # --seconds écoulées
+            recus += 1
+            retenus += m.retain
+            _afficher_message(m, fmt)
+        c.deconnecter()
+    except KeyboardInterrupt:
+        c.deconnecter()
+        if fmt == "text":
+            print()
+    except mqtt.ErreurMQTT as e:
+        c.fermer()
+        journal.echec("mqtt_unreachable", detail=str(e))
+        print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} MQTT : {e}", file=sys.stderr)
+        return False
+    journal.informer("mqtt_watch", filters=",".join(filtres), received=recus, retained=retenus)
+    _info(f"\n  {recus} message(s) reçu(s), dont {retenus} retenu(s).\n" if fmt == "text"
+          else f"{recus} message(s) reçu(s), dont {retenus} retenu(s).", fmt)
+    return True
