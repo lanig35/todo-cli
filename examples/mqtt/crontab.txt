@@ -1,0 +1,7 @@
+# crontab -e   (adaptez le chemin de todo : command -v todo)
+# L'état : les retards changent à minuit sans qu'aucune commande ne modifie la base
+5 0 * * *    $HOME/.local/bin/todo mqtt publish --all-projects --format plain >/dev/null
+# Les alertes du matin (QoS 1, durée de vie [mqtt] expiry)
+30 7 * * *   $HOME/.local/bin/todo mqtt remind --all-projects --format plain >/dev/null
+# La file d'attente, si aucune commande ne l'a renvoyée (broker revenu pendant la nuit)
+*/30 * * * * $HOME/.local/bin/todo mqtt flush --format plain >/dev/null 2>&1

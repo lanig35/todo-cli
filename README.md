@@ -97,7 +97,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `project` | `current`, `list`, `create`, `use`, `rename`, `delete` |
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
-| `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush` (état, événements et alertes sur un broker MQTT) |
+| `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -361,6 +361,9 @@ todo inbox clear 3f9a 8c21                          # « c'est trié » : retire
   une ligne ajoutée pendant l'import va dans un nouveau fichier et n'est pas perdue ; en cas d'échec, il est remis en place (avec ce qui a été
   ajouté entre-temps) ; après l'import, `inbox.txt` reste en place, vide, avec les mêmes droits. Un `.processing` oublié (import interrompu) est
   signalé et bloque l'import suivant tant qu'il existe. Les tâches importées d'un fichier portent aussi le tag `file`.
+- **Par MQTT, en direct** : `todo mqtt listen` (service systemd) crée une tâche de la boîte pour chaque message publié sur
+  `todo/<projet>/inbox`, depuis un téléphone, un bouton ou un script ; les captures envoyées pendant son absence arrivent à son
+  retour. Voir « MQTT » plus bas et [`docs/mqtt.md`](docs/mqtt.md).
 - **Par courriel, cas avancé : `todo inbox mail`.** Pour une boîte IMAP (IONOS, Gmail…), utilisez plutôt `inbox fetch` (ci-dessous), qui n'a besoin de
   rien d'autre. `inbox mail` sert quand le courrier **arrive déjà sur la machine** ou quand on veut le traiter à l'instant, sans attendre le prochain
   passage : une chaîne procmail, maildrop ou Sieve (`pipe`) derrière un serveur de messagerie local, une touche « envoyer ce message à une commande »
@@ -906,6 +909,11 @@ username = todo                 # facultatif ; password, ou mieux TODO_MQTT_PASS
 # events = true                 # événements : <préfixe>/<projet>/events/<commande>
 # expiry = 43200                # durée de vie des événements et alertes (s) ; 0 = sans limite
 # queue_max = 500               # messages QoS 1 non acquittés gardés au plus
+# watch_username =              # comptes dédiés de `mqtt watch` et `mqtt listen` (+ watch_password, listener_password) :
+# listener_username =           #   indispensables si le broker a use_username_as_clientid ; vides = username
+# listener_id =                 # identifiant fixe de `mqtt listen` ; vide = todo-listen-<machine>
+# session_expiry = 604800       # MQTT 5 : session de l'écouteur gardée 7 jours par le broker
+# will_delay = 5                # MQTT 5 : délai avant le testament « offline »
 ```
 
 ```text
@@ -938,6 +946,8 @@ todo mqtt watch --hex                 # montrer aussi chaque paquet MQTT (CONNEC
 todo mqtt watch --new-only            # sans les messages retenus (MQTT 5 : « retain handling »)
 todo mqtt remind                      # publier les alertes (--all-projects, --dry-run) ; pour cron, chaque matin
 todo mqtt queue                       # messages QoS 1 non acquittés (--drop : les abandonner) ; `todo mqtt flush` : les renvoyer
+todo mqtt listen                      # écouteur permanent : chaque message sur todo/<projet>/inbox devient une tâche de la boîte
+mosquitto_pub -q 1 -t todo/perso/inbox -m 'Acheter du pain demain #courses'   # … depuis le téléphone, un bouton, un script
 ```
 
 - **Messages retenus, QoS 0** : une charge vide efface un message retenu ; s'il n'y a pas de prochaine tâche, `prochaine/id`
@@ -951,13 +961,20 @@ todo mqtt queue                       # messages QoS 1 non acquittés (--drop : 
 - **QoS 1 et file d'attente** : un événement ou une alerte sans accusé (PUBACK) va dans `mqtt_queue.json` et repart, dans
   l'ordre et avec le drapeau DUP, à la prochaine connexion, avec sa durée de vie restante ; expiré, il est abandonné. Un refus
   explicite du broker (PUBACK ≥ 0x80, ex. ACL) est définitif. L'état n'y va jamais : il est republié à chaque fois.
+- **Capture par MQTT** (`todo mqtt listen`, service systemd : `examples/mqtt/`) : abonné à `todo/+/inbox`, il crée une tâche
+  de la boîte par ligne reçue (saisie rapide, comme `inbox add` ; historique `via mqtt`). Session persistante (identifiant
+  fixe, QoS 1, `session_expiry` 7 jours) : les captures envoyées pendant son absence arrivent à son retour ; PUBACK après la
+  création de la tâche ; reconnexion automatique (1 s → 5 min) ; présence sur `todo/listener/status` avec un **testament**
+  (`offline` publié par le broker s'il disparaît) ; accusé de capture sur le *response topic* (MQTT 5) ; messages retenus,
+  projets inconnus et messages vides refusés.
 - **MQTT 5** (défaut ; `protocol = 3.1.1` sinon) : propriétés (durée de vie, `content_type`, propriétés utilisateur
   `source` et `version`), codes de raison détaillés, capacités du broker affichées par `todo mqtt check`, DISCONNECT expliqué.
 - **Sans dépendance** : le client (`todo_cli/mqtt.py`) encode lui-même les paquets CONNECT, PUBLISH, PUBACK, SUBSCRIBE,
   PINGREQ et DISCONNECT de MQTT 5 et 3.1.1, et décode CONNACK, PUBACK, SUBACK, PUBLISH, PINGRESP et DISCONNECT, avec
   `socket`, `ssl` et `select`.
 
-Installation de Mosquitto, comptes et droits (ACL), TLS, abonnements avec jokers et détail des paquets octet par octet :
+Installation de Mosquitto, comptes et droits (ACL, exemples vérifiés), TLS, broker dans le cloud, abonnements avec jokers,
+écouteur et détail des paquets octet par octet :
 [`docs/mqtt.md`](docs/mqtt.md).
 
 ### API REST

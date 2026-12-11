@@ -1147,6 +1147,12 @@ def _args_mqtt_rappeler(p):
     p.add_argument('--dry-run', action='store_true', help="Afficher les alertes sans rien envoyer (broker inutile)")
 
 
+def _args_mqtt_ecouter(p):
+    _args_format(p)
+    p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N tâches capturées (essai)")
+    p.add_argument('--seconds', dest='secondes', type=float, metavar='S', help="S'arrêter après S secondes (essai)")
+
+
 def _args_mqtt_file(p):
     _args_format(p)
     p.add_argument('--drop', dest='abandonner', action='store_true', help="Abandonner les messages en attente (sans les envoyer)")
@@ -1296,6 +1302,8 @@ _GROUPES = [
         ('remind', 'mqtt_remind', _args_mqtt_rappeler, "Publier les alertes : tâches en retard et du jour (QoS 1, pour cron)", {}),
         ('queue', 'mqtt_queue', _args_mqtt_file, "Messages QoS 1 en attente de renvoi (--drop : les abandonner)", {}),
         ('flush', 'mqtt_flush', _args_format, "Renvoyer maintenant la file d'attente", {}),
+        ('listen', 'mqtt_listen', _args_mqtt_ecouter,
+         "Écouter <préfixe>/+/inbox en permanence : chaque message devient une tâche de la boîte (service systemd)", {}),
     ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
@@ -1431,7 +1439,8 @@ def _completer_ligne():
 # Commandes qui ne déclenchent pas l'archivage automatique (elles gèrent déjà l'archive ou l'historique)
 _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'import', 'seed', 'project_rename', 'project_delete', 'attachment_gc', 'doctor',
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
-                        'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush')
+                        'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
+                        'mqtt_listen')
 
 
 def _mode_verrou(args):
@@ -1443,7 +1452,7 @@ def _mode_verrou(args):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
     if c == 'sync':
         return None                    # le verrou n'est pris qu'après la lecture du réseau, le temps d'appliquer (voir synchro.tirer)
-    if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush'):
+    if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush', 'mqtt_listen'):
         return None                    # aucune lecture de la base
     if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
@@ -1996,6 +2005,12 @@ def main():
         succes = mqtt_etat.commande_file(args.abandonner, args.format)
     elif args.commande == 'mqtt_flush':
         succes = mqtt_etat.commande_vider(args.format)
+    elif args.commande == 'mqtt_listen':
+        if (args.nombre is not None and args.nombre < 1) or (args.secondes is not None and args.secondes <= 0):
+            journal.echec("invalid_value")
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
+            sys.exit(1)
+        succes = mqtt_etat.commande_ecouter(args.nombre, args.secondes, args.format)
     elif args.commande == 'view_save':
         succes = vues.commande_enregistrer(args.nom, args.mots, args.replace, lambda mots: _canon_de(parser, mots), args.format)
     elif args.commande == 'view_list':

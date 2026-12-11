@@ -1,0 +1,31 @@
+# Écouteur MQTT : `todo mqtt listen` transforme chaque message publié sur todo/<projet>/inbox en tâche de la boîte de capture
+# (service utilisateur systemd, sur la machine qui porte la base todo).
+#
+# Installation :
+#   mkdir -p ~/.config/systemd/user ~/.config/todo
+#   cp todo-mqtt-listen.service ~/.config/systemd/user/
+#   printf 'TODO_MQTT_LISTENER_USERNAME=ecouteur\nTODO_MQTT_LISTENER_PASSWORD=son-mot-de-passe\n' > ~/.config/todo/mqtt.env
+#   chmod 600 ~/.config/todo/mqtt.env
+#   systemctl --user daemon-reload && systemctl --user enable --now todo-mqtt-listen
+#   loginctl enable-linger "$USER"        # démarrer avec la machine, sans session ouverte
+#   journalctl --user -u todo-mqtt-listen -f
+#
+# Le broker et les autres réglages viennent de la section [mqtt] de la configuration (host, username, tls…). L'écouteur a son
+# propre compte (listener_username) : avec `use_username_as_clientid` côté broker, chaque commande todo du compte principal le
+# chasserait sinon (docs/mqtt.md, « Un compte par processus permanent »).
+# Adaptez le chemin de `todo` (`command -v todo`).
+[Unit]
+Description=todo-cli : capture de tâches par MQTT (todo mqtt listen)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/todo/mqtt.env
+ExecStart=%h/.local/bin/todo mqtt listen --format text --no-color
+# Broker injoignable : l'écouteur ne s'arrête pas, il réessaie seul (1 s, 2 s, 5 s… jusqu'à 5 min).
+# SIGTERM (arrêt du service) publie « offline » et se déconnecte proprement ; un plantage déclenche le testament.
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

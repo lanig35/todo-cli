@@ -3,6 +3,39 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.28.0] - 2026-12-11
+
+**MQTT : la boîte de capture par MQTT (`todo mqtt listen`), testament et sessions persistantes.**
+
+### Ajouté
+
+- `todo mqtt listen` : écouteur permanent, abonné à `<préfixe>/+/inbox`. Chaque message devient une tâche de la boîte de capture
+  du projet (une par ligne, saisie rapide, ligne indentée = description), via `todo inbox add` dans un sous-processus ; le texte
+  n'est qu'une donnée, l'historique note `via mqtt`. Refusés (journalisés, acquittés) : projet inconnu, message vide ou de plus de
+  10 000 octets, message retenu (effacé du broker). Formats text (horodaté) et json (une ligne par événement) ; `--count`,
+  `--seconds` ; arrêt propre sur Ctrl+C et SIGTERM.
+- **Session persistante** : identifiant fixe (`[mqtt] listener_id`, défaut `todo-listen-<machine>`), clean start à 0, session
+  expiry interval (`[mqtt] session_expiry`, 7 jours), abonnement en QoS 1 : les captures publiées pendant l'absence de
+  l'écouteur arrivent à son retour. PUBACK envoyé après la création de la tâche (au moins une fois ; renvoi DUP).
+- **Testament** (*Last Will*) : `offline` retenu sur `<préfixe>/listener/status`, publié par le broker si l'écouteur disparaît
+  sans DISCONNECT, après `[mqtt] will_delay` secondes (5) ; `online` / `offline` publiés par l'écouteur lui-même sinon.
+- **Reconnexion automatique** avec délai croissant (1 s, 2 s, 5 s… jusqu'à 5 min).
+- **Comptes dédiés** pour les processus permanents : `[mqtt] watch_username` / `watch_password` et `listener_username` /
+  `listener_password` (vides = `username`), mots de passe masqués par `config show`. Avec `use_username_as_clientid` côté broker,
+  chaque commande todo du même compte chassait `watch` (signalé par un utilisateur) ; une déconnexion 0x8E (« session reprise »)
+  explique désormais la cause et la solution.
+- **Accusé de capture** (MQTT 5) : réponse JSON sur le *response topic* du message, avec sa *correlation data*.
+- Client MQTT : testament dans CONNECT (propriétés, QoS, retain), sessions persistantes (*session present*), accusé différé
+  (`recevoir(acquitter=False)` puis `acquitter()`), option d'abonnement *retain as published*, et mise de côté des PUBLISH reçus
+  pendant l'attente d'un PUBACK ou d'un SUBACK (messages en attente livrés dès la reconnexion : ils étaient perdus).
+- `examples/mqtt/` : service utilisateur systemd de l'écouteur, crontab (état après minuit, alertes du matin, file d'attente).
+- `docs/mqtt.md` : la boîte de capture par MQTT, exemples d'ACL vérifiés avec Mosquitto 2.0.18 (machine de todo, écouteur,
+  observateur, téléphone, bouton limité à un projet, tableau de bord, `pattern` avec `%u`) et ce que produit un refus, un compte
+  par processus permanent (`use_username_as_clientid`), `persistence true`, broker dans le
+  cloud (TLS, pare-feu, keepalive et NAT), CONNECT de l'écouteur octet par octet. README.
+- Tests : le faux broker gère sessions persistantes, messages en vol et en attente, testament (avec délai), *retain as published*,
+  prise de contrôle d'un identifiant (DISCONNECT 0x8E) et `use_username_as_clientid`.
+
 ## [4.27.0] - 2026-12-10
 
 **MQTT 5 : événements et alertes en QoS 1, tâche en cours, file d'attente.**
@@ -1368,6 +1401,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.28.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.28.0
 [4.27.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.27.0
 [4.26.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.26.0
 [4.25.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.25.0
