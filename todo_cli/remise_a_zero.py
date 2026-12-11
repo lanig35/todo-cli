@@ -16,7 +16,7 @@ from . import config, couleurs, garde, journal, pieces_jointes, projets
 DOSSIER = ".reset"
 MOT = "RESET"
 # Fichiers d'un projet qui disparaissent (préfixes : le moteur DBM ajoute selon le cas .db, .dat, .dir, .bak…)
-_PREFIXES = ("todo_db", "todo_archive", "todo_history", "backups", "archive_auto", "webhook_queue", "changes.jsonl", "tombstones.json", "sync_",
+_PREFIXES = ("todo_db", "todo_archive", "todo_history", "backups", "archive_auto", "webhook_queue", "mqtt_queue", "changes.jsonl", "tombstones.json", "sync_",
              pieces_jointes.DOSSIER)
 _DESCRIPTION = "projet.json"
 

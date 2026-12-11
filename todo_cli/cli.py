@@ -1137,6 +1137,19 @@ def _args_mqtt_observer(p):
     p.add_argument('--seconds', dest='secondes', type=float, metavar='S', help="S'arrêter après S secondes")
     p.add_argument('--hex', dest='hexa', action='store_true',
                    help="Montrer aussi chaque paquet MQTT envoyé (→) et reçu (←), en hexadécimal, sur stderr")
+    p.add_argument('--new-only', dest='nouveaux', action='store_true',
+                   help="Sans les messages retenus : seulement ce qui est publié à partir de maintenant")
+
+
+def _args_mqtt_rappeler(p):
+    _args_format(p)
+    _ajouter_tous_projets(p)
+    p.add_argument('--dry-run', action='store_true', help="Afficher les alertes sans rien envoyer (broker inutile)")
+
+
+def _args_mqtt_file(p):
+    _args_format(p)
+    p.add_argument('--drop', dest='abandonner', action='store_true', help="Abandonner les messages en attente (sans les envoyer)")
 
 
 def _completer_vues(prefix, parsed_args, **kwargs):
@@ -1280,6 +1293,9 @@ _GROUPES = [
         ('clear', 'mqtt_clear', _args_mqtt_effacer, "Effacer du broker les messages retenus d'un projet", {}),
         ('check', 'mqtt_check', _args_format, "Vérifier la connexion au broker (hôte, port, TLS, identifiants)", {}),
         ('watch', 'mqtt_watch', _args_mqtt_observer, "S'abonner et afficher les messages qui arrivent (retenus, puis nouveaux)", {}),
+        ('remind', 'mqtt_remind', _args_mqtt_rappeler, "Publier les alertes : tâches en retard et du jour (QoS 1, pour cron)", {}),
+        ('queue', 'mqtt_queue', _args_mqtt_file, "Messages QoS 1 en attente de renvoi (--drop : les abandonner)", {}),
+        ('flush', 'mqtt_flush', _args_format, "Renvoyer maintenant la file d'attente", {}),
     ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
@@ -1415,7 +1431,7 @@ def _completer_ligne():
 # Commandes qui ne déclenchent pas l'archivage automatique (elles gèrent déjà l'archive ou l'historique)
 _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'import', 'seed', 'project_rename', 'project_delete', 'attachment_gc', 'doctor',
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
-                        'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch')
+                        'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush')
 
 
 def _mode_verrou(args):
@@ -1427,9 +1443,9 @@ def _mode_verrou(args):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
     if c == 'sync':
         return None                    # le verrou n'est pris qu'après la lecture du réseau, le temps d'appliquer (voir synchro.tirer)
-    if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch'):
+    if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush'):
         return None                    # aucune lecture de la base
-    if c == 'mqtt_publish':
+    if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
     if c == 'changes':
         return None                    # le journal a son propre verrou (ajout seulement) : lecture sans toucher à la base
@@ -1973,7 +1989,13 @@ def main():
             journal.echec("invalid_value")
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
             sys.exit(1)
-        succes = mqtt_etat.commande_observer(args.filtres, args.nombre, args.secondes, args.hexa, args.format)
+        succes = mqtt_etat.commande_observer(args.filtres, args.nombre, args.secondes, args.hexa, args.format, args.nouveaux)
+    elif args.commande == 'mqtt_remind':
+        succes = mqtt_etat.commande_rappeler(args.tous_projets, args.dry_run, args.format)
+    elif args.commande == 'mqtt_queue':
+        succes = mqtt_etat.commande_file(args.abandonner, args.format)
+    elif args.commande == 'mqtt_flush':
+        succes = mqtt_etat.commande_vider(args.format)
     elif args.commande == 'view_save':
         succes = vues.commande_enregistrer(args.nom, args.mots, args.replace, lambda mots: _canon_de(parser, mots), args.format)
     elif args.commande == 'view_list':
