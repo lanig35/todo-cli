@@ -306,8 +306,21 @@ def _lire(prefixes, maximum, forcer):
 
 
 def par_amqp(via=None):
-    """Les appels à l'IA passent-ils par des workers RabbitMQ (`[ai] via = amqp` ou `inbox enrich --via amqp`) ?"""
-    return (via or reglages.obtenir("ai", "via")) == "amqp"
+    """Les appels à l'IA passent-ils par des workers RabbitMQ ?
+
+    `--via amqp` (explicite) : oui, et ErreurConfig si le connecteur RabbitMQ est désactivé. `--via direct` : non.
+    Sans option, `[ai] via = amqp` ne vaut que si le connecteur est activé (`[amqp] enabled`) : connecteur désactivé, l'IA est
+    appelée d'ici, comme avant la 4.34.0. On garde ainsi les deux voies et on passe de l'une à l'autre par `amqp.enabled`.
+    """
+    if via == "direct":
+        return False
+    connecteur = bool(reglages.obtenir("amqp", "enabled"))
+    if via == "amqp":
+        if not connecteur:
+            raise ErreurConfig("--via amqp : le connecteur RabbitMQ est désactivé (todo config set amqp.enabled true), "
+                               "ou --via direct pour appeler l'IA d'ici.")
+        return True
+    return reglages.obtenir("ai", "via") == "amqp" and connecteur
 
 
 def enrichir(prefixes=(), dry_run=False, forcer=False, maximum=None, releve=False, via=None):

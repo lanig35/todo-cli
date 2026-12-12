@@ -165,7 +165,8 @@ REGLAGES = (
             "`inbox fetch` enrichit les tâches créées comme avec --enrich (il faut aussi enabled = true)."),
     Reglage("ai", "via", "choix", "direct",
             "direct : `inbox enrich` appelle l'IA lui-même ; amqp : il confie les demandes à des workers RabbitMQ "
-            "(`todo amqp ai-worker`, qui ont la clé d'API), et `todo amqp consume` applique leurs propositions.",
+            "(`todo amqp ai-worker`, qui ont la clé d'API), et `todo amqp consume` applique leurs propositions. Ignoré si le "
+            "connecteur RabbitMQ est désactivé ([amqp] enabled) : l'IA est alors appelée d'ici.",
             choix=("direct", "amqp")),
     Reglage("ai", "amqp_ttl", "int", 3600,
             "via amqp : secondes au bout desquelles une demande non prise par un worker est abandonnée (propriété expiration) "

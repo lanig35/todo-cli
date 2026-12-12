@@ -162,3 +162,32 @@ def test_apply_direct(todo, rabbit):
              env=rabbit.env(TODO_AI_VIA="direct"))
     assert r.code == 0 and "1 tâche(s) enrichie(s)" in r.sortie
     assert "illisible" in todo("inbox", "enrich", "--apply", "-", entree="pas du json", env=rabbit.env()).err
+
+
+# ---------------------------------------------------------------------------------------------- les deux voies
+def test_connecteur_desactive_appel_direct_comme_avant(todo, rabbit, api):
+    """[ai] via = amqp reste réglé, mais sans le connecteur RabbitMQ, inbox enrich appelle l'IA d'ici (comme en 4.33.0)."""
+    recevoir(todo, rabbit)
+    env = rabbit.env(TODO_AMQP_ENABLED=None, TODO_AI_URL=api.url, ANTHROPIC_API_KEY="cle-locale",
+                     NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
+    r = todo("inbox", "enrich", env=env)
+    assert r.code == 0, r.texte
+    assert "1 tâche(s) enrichie(s)" in r.sortie and "confié" not in r.sortie
+    (req,) = api.requetes
+    assert req["entetes"]["x-api-key"] == "cle-locale"
+    assert todo.une("Payer la facture d'électricité")["priorite"] == "high"
+    assert contenu(rabbit, "todo.ia") == [] and len(rabbit.etat()["connexions"]) == 1      # seulement celle de setup
+
+
+def test_via_direct_force_l_appel_local(todo, rabbit, api):
+    recevoir(todo, rabbit)
+    env = rabbit.env(TODO_AI_URL=api.url, ANTHROPIC_API_KEY="cle-locale", NO_PROXY="127.0.0.1,localhost",
+                     no_proxy="127.0.0.1,localhost")
+    r = todo("inbox", "enrich", "--via", "direct", env=env)                     # connecteur activé, mais appel direct
+    assert r.code == 0 and "1 tâche(s) enrichie(s)" in r.sortie and contenu(rabbit, "todo.ia") == []
+
+
+def test_via_amqp_explicite_sans_connecteur(todo, rabbit):
+    recevoir(todo, rabbit)
+    r = todo("inbox", "enrich", "--via", "amqp", env=rabbit.env(TODO_AMQP_ENABLED=None))
+    assert r.code == 1 and "--via amqp : le connecteur RabbitMQ est désactivé" in r.err and "--via direct" in r.err

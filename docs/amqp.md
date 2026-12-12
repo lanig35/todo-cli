@@ -481,6 +481,7 @@ la main ; des **workers** se partagent les demandes, appellent l'API avec **leur
 [ai]
 enabled = true                  # inchangé : le texte des courriels quitte la machine (vers un worker, puis l'API)
 via = amqp                      # direct (défaut) : comme avant ; amqp : par des workers. Puis `todo amqp setup`
+                                # sans le connecteur ([amqp] enabled = false), via = amqp est ignoré : appel direct
 # amqp_ttl = 3600               # une demande qu'aucun worker n'a prise est abandonnée au bout de ce délai (s)
 ```
 
@@ -507,7 +508,11 @@ tâche enrichie (titre, étapes, tags, échéance, priorité, note) — ou #ia-e
 - **Ce que RabbitMQ apporte** : deux workers divisent le temps par deux ; la clé d'API ne vit que chez les workers ; le
   nombre de workers (et `prefetch_count = 1`) borne les appels simultanés à l'API ; un worker qui s'arrête en plein appel rend
   la demande, un autre la reprend ; `x-delivery-limit` met de côté une demande qui fait tomber les workers.
-- `todo inbox enrich --via amqp` (ou `--via direct`) choisit pour une fois, sans changer le réglage.
+- **Les deux voies restent disponibles.** `[ai] via = amqp` ne vaut que si le connecteur RabbitMQ est activé : avec
+  `[amqp] enabled = false`, `inbox enrich` (et `inbox fetch --enrich`) appelle l'IA d'ici, exactement comme en 4.33.0 (il
+  faut alors la clé et `requests` sur cette machine). On passe donc d'une voie à l'autre par `todo config set amqp.enabled`.
+- `todo inbox enrich --via direct` force l'appel d'ici, même connecteur activé ; `--via amqp` force les workers, et refuse
+  (avec un message clair) si le connecteur est désactivé.
 
 ### Les workers
 

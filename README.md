@@ -1028,7 +1028,8 @@ todo amqp ai-worker --name gpu-1          # [ai] via = amqp : un worker IA (clé
 - **Événements** (`[amqp] events = true`) : chaque modification part sur `todo.events`, clé `<projet>.<commande>`, avec le
   corps du webhook ; durée de vie dans la file d'un abonné `[amqp] events_ttl` (43 200 s, 0 = sans limite) ; `events_payload
   = ids` pour ne publier ni titres ni contenu.
-- **IA par des workers** (`[ai] via = amqp`, ou `inbox enrich --via amqp`) : `inbox enrich` dépose une demande par courriel
+- **IA par des workers** (`[ai] via = amqp` avec le connecteur activé, ou `inbox enrich --via amqp` ; connecteur désactivé :
+  appel direct comme avant, `--via direct` pour le forcer) : `inbox enrich` dépose une demande par courriel
   dans `todo.ia` (modèle, consignes et courriel : le worker n'a besoin ni de la base ni de la configuration) ;
   `todo amqp ai-worker` ou `examples/amqp/ia_worker.py` appellent l'API avec leur clé ; `consume` valide et applique la
   proposition (`inbox enrich --apply`), en une modification annulable. Demande abandonnée après `[ai] amqp_ttl` secondes.

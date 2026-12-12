@@ -9,8 +9,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Ajouté
 
-- **`[ai] via`** (`direct` par défaut, ou `amqp`) et **`inbox enrich --via`** : avec `amqp`, `inbox enrich` n'appelle plus
-  l'IA ; il dépose une demande par courriel dans la file quorum `todo.ia` (exchange fanout du même nom, déclarés par
+- **`[ai] via`** (`direct` par défaut, ou `amqp`) et **`inbox enrich --via`** : avec `amqp` **et le connecteur RabbitMQ
+  activé**, `inbox enrich` n'appelle plus l'IA ; connecteur désactivé, `[ai] via = amqp` est ignoré et l'IA est appelée
+  d'ici comme en 4.33.0 (les deux voies restent disponibles ; `--via direct` force l'appel d'ici, `--via amqp` refuse sans
+  connecteur). Par les workers, il dépose une demande par courriel dans la file quorum `todo.ia` (exchange fanout du même nom, déclarés par
   `setup`) et rend la main. Ni `requests` ni clé d'API ne sont alors nécessaires sur la machine de la base.
   - La demande porte `modele`, `systeme`, `message` (le courriel entre balises), `max_tokens` et `tache` (`id`, `titre`,
     `rev`) : un worker n'a besoin ni de la base ni de la configuration de todo. `correlation_id` =
