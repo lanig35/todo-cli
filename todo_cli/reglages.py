@@ -341,6 +341,14 @@ REGLAGES = (
     Reglage("amqp", "steps_mode", "choix", "sequential",
             "sequential : une étape à la fois, la suivante quand la précédente est cochée ; parallel : toutes les étapes "
             "ouvertes d'un coup.", choix=("sequential", "parallel")),
+    Reglage("amqp", "events", "bool", False,
+            "Publier chaque modification comme un événement sur l'exchange topic <préfixe>.events (clé <projet>.<commande>), "
+            "pour autant d'abonnés que l'on veut (todo amqp watch -e events)."),
+    Reglage("amqp", "events_ttl", "int", 43200,
+            "Durée de vie (s) d'un événement dans la file d'un abonné (propriété expiration) ; 0 = sans limite.", minimum=0),
+    Reglage("amqp", "events_payload", "choix", "full",
+            "full : l'événement porte les tâches (20 au plus), comme le webhook ; ids : seulement les identifiants, ni titres ni "
+            "contenu.", choix=("full", "ids")),
     Reglage("amqp", "retention", "int", 7,
             "Jours pendant lesquels `todo amqp consume` se souvient d'un message traité (message_id), pour ignorer un renvoi.",
             minimum=1),

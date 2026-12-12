@@ -125,9 +125,25 @@ def _router(etat, exchange, cle, message, vus=()):
         secours = ex.get("arguments", {}).get("alternate-exchange")
         if not cibles and secours and secours in etat["exchanges"] and secours not in vus:
             return _router(etat, secours, cle, message, vus + (exchange,))
+    import time
     for f in dict.fromkeys(cibles):
-        etat["files"][f].setdefault("contenu", []).append({**message, "cle": cle, "exchange": exchange, "retours": 0})
+        etat["files"][f].setdefault("contenu", []).append({**message, "cle": cle, "exchange": exchange, "retours": 0,
+                                                           "publie_a": time.time()})
     return cibles
+
+
+def _expire(message):
+    """Propriété `expiration` (ms, en texte) dépassée : le message ne sera jamais livré (RabbitMQ le retire en tête de file)."""
+    import time
+    expiration = (message.get("proprietes") or {}).get("expiration")
+    return bool(expiration) and "publie_a" in message and time.time() > message["publie_a"] + int(expiration) / 1000
+
+
+def _premier(contenu):
+    """Retire de la tête de file les messages expirés, puis retourne le premier (ou None)."""
+    while contenu and _expire(contenu[0]):
+        contenu.pop(0)
+    return contenu.pop(0) if contenu else None
 
 
 def _mort(etat, file, message, raison):
@@ -199,9 +215,10 @@ class BlockingConnection:
                     self.is_open = False
                     raise exceptions.StreamLostError("Stream connection lost: ConnectionResetError(104, 'Connection reset by peer')")
                 contenu = etat["files"].get(file, {}).get("contenu") or []
-                if not contenu:
+                message = _premier(contenu)
+                if message is None:
+                    _ecrire(etat)
                     break
-                message = contenu.pop(0)
                 etat["livres"] += 1
                 _ecrire(etat)
                 self.compteur += 1
@@ -376,9 +393,10 @@ class _Canal:
         if queue not in etat["files"]:
             self._refus(404, f"NOT_FOUND - no queue '{queue}'")
         contenu = etat["files"][queue].get("contenu") or []
-        if not contenu:
+        message = _premier(contenu)
+        if message is None:
+            _ecrire(etat)
             return None, None, None
-        message = contenu.pop(0)
         _ecrire(etat)
         self.connexion.compteur += 1
         if not auto_ack:

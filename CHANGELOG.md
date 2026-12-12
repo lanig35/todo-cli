@@ -3,6 +3,30 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.33.0] - 2026-12-12
+
+**RabbitMQ : les événements, optionnels, avec une durée de vie réglable.**
+
+### Ajouté
+
+- **Événements** (`[amqp] events`, désactivé par défaut) : après chaque commande qui modifie quelque chose, un événement part
+  sur l'exchange topic `todo.events` (déclaré par `setup`), clé `<projet>.<commande>` (`maison.add`, `perso.done`…). Corps du
+  webhook (`event`, `project`, `count`, `ids`, `tasks` et `titles`, `version`, `time`, `delivery`) ; `message_id` = `delivery`,
+  `type` = la commande, persistant, confirmé par le broker. Broker injoignable : file de sortie, `todo amqp flush`.
+- **`[amqp] events_ttl`** (43 200 s ; 0 = sans limite) : durée de vie d'un événement dans la file d'un abonné (propriété
+  `expiration`) ; un événement périmé n'est jamais livré.
+- **`[amqp] events_payload`** : `full` (défaut, tâches et titres, 20 tâches au plus) ou `ids` (identifiants seulement).
+- **`todo amqp publish`** : un événement `resync` par projet (`--all-projects`), avec toutes ses tâches ; `--dry-run`.
+- `todo amqp watch` affiche la durée de vie et le `type` des messages ; `-e events` guide vers `amqp.events` si l'exchange
+  n'existe pas.
+- `docs/amqp.md` : section « Événements » (corps, durée de vie et sa subtilité en tête de file, comparaison avec MQTT).
+- Tests : le faux pika fait expirer les messages ; `tests/test_amqp_evenements.py` ; durée de vie vérifiée contre un vrai broker.
+
+### Modifié
+
+- Un seul appel après chaque commande publie l'événement et les étapes, sur une seule connexion ; l'avertissement d'un broker
+  injoignable compte tous les messages en attente.
+
 ## [4.32.0] - 2026-12-12
 
 **RabbitMQ : `todo amqp watch`, regarder passer les messages.**
@@ -1516,6 +1540,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.33.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.33.0
 [4.32.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.32.0
 [4.31.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.31.0
 [4.30.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.30.0

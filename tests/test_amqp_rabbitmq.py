@@ -154,3 +154,26 @@ def test_watch_recoit_une_copie(todo, broker):
     assert json.loads(sortie)["body"] == "Vu passer"
     d = {x["queue"]: x for x in todo("amqp", "status", "--format", "json", env=env()).json()}
     assert d["todo.taches.default"]["messages"] == 1     # consume aura toujours le sien
+
+
+# ---------------------------------------------------------------------------------------------- événements (4.33.0)
+def test_evenements_et_duree_de_vie(todo, broker):
+    import time
+    ev = env(TODO_AMQP_EVENTS="1")
+    assert todo("amqp", "setup", env=ev).code == 0
+    broker.queue_declare("todo.abonne", durable=False, auto_delete=False)
+    broker.queue_bind("todo.abonne", "todo.events", routing_key="default.*")
+    try:
+        assert todo("add", "Éphémère", env={**ev, "TODO_AMQP_EVENTS_TTL": "1"}).code == 0
+        assert todo("add", "Durable", env={**ev, "TODO_AMQP_EVENTS_TTL": "0"}).code == 0
+        time.sleep(1.5)                                  # le premier événement expire dans la file de l'abonné
+        recus = []
+        while True:
+            methode, proprietes, corps = broker.basic_get("todo.abonne", auto_ack=True)
+            if methode is None:
+                break
+            recus.append((methode.routing_key, json.loads(corps)["tasks"][0]["titre"]))
+        assert recus == [("default.add", "Durable")]
+    finally:
+        broker.queue_delete("todo.abonne")
+        broker.exchange_delete("todo.events")

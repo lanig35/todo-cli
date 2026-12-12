@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
-| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
+| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch`, `publish` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -985,7 +985,8 @@ Un connecteur vers un broker **RabbitMQ** (AMQP 0-9-1), avec la bibliothèque `p
 s'installe à part : sans lui, todo fonctionne comme avant. Depuis la 4.30.0, des tâches **entrent par une file par projet** :
 un script, un automate ou une autre application publie un message (texte en saisie rapide, ou JSON aux champs de l'API), et
 `todo amqp consume` le range dans la boîte de réception. Depuis la 4.31.0, les étapes des tâches `#worker` partent dans une
-**file de travail** que se partagent des workers, et le résultat de chacun coche l'étape. Les événements et les logs suivront.
+**file de travail** que se partagent des workers, et le résultat de chacun coche l'étape. Depuis la 4.33.0, chaque modification
+peut être publiée comme un **événement** (`[amqp] events`, durée de vie `events_ttl`). La copie des logs suivra.
 
 ```ini
 [amqp]
@@ -1006,6 +1007,8 @@ todo amqp rejects                     # messages refusés (avec la raison) ou sa
 todo amqp rejects --id 3f2a --edit    # corriger un message refusé dans l'éditeur, puis le republier
 todo amqp push-steps ID               # [amqp] steps : (re)envoyer aux workers les étapes ouvertes d'une tâche #worker
 todo amqp watch -e etapes -k 'maison.#'   # regarder passer les messages (une copie : personne n'en perd) ; --durable NOM
+todo amqp watch -e events -k '*.done'     # [amqp] events : les tâches terminées, tous projets
+todo amqp publish --all-projects          # un événement resync par projet, pour un abonné qui arrive
 ```
 
 - **Topologie** : un exchange `topic` `todo.taches` (clé de routage = nom du projet), une file **quorum** par projet
@@ -1020,6 +1023,9 @@ todo amqp watch -e etapes -k 'maison.#'   # regarder passer les messages (une co
   fois en mode `sequential`, toutes en `parallel`) avec `reply_to` et `correlation_id` ; le worker répond `fait` ou `echec`
   sur `todo.resultats`, `consume` coche l'étape (ou note l'échec, sans renvoi automatique). Broker injoignable : file locale,
   `todo amqp flush`. Worker d'exemple avec pika seul : `examples/amqp/worker.py`.
+- **Événements** (`[amqp] events = true`) : chaque modification part sur `todo.events`, clé `<projet>.<commande>`, avec le
+  corps du webhook ; durée de vie dans la file d'un abonné `[amqp] events_ttl` (43 200 s, 0 = sans limite) ; `events_payload
+  = ids` pour ne publier ni titres ni contenu.
 - `project create`, `rename` et `delete` mettent à jour les files ; une file qui contient encore des messages est gardée.
 - `config show` masque le mot de passe, y compris dans l'URL ; `admin doctor` signale pika absent ou une URL invalide.
 

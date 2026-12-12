@@ -179,7 +179,7 @@ def test_push_steps_refus(todo, rabbit):
 def test_broker_absent_file_de_sortie_puis_flush(todo, rabbit):
     rabbit.regler(mode="injoignable")
     r = todo("add", "Hors ligne #worker", "--step", "Étape", env=rabbit.env())
-    assert r.code == 0 and "1 message(s) d'étape en file d'attente" in r.err
+    assert r.code == 0 and "1 message(s) en file d'attente" in r.err
     sortie = json.loads((todo.db_dir / "amqp_outbox.json").read_text(encoding="utf-8"))
     assert len(sortie) == 1 and sortie[0]["exchange"] == "todo.etapes"
     assert "toujours en file d'attente" in todo("amqp", "flush", env=rabbit.env()).err
