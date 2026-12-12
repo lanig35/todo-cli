@@ -249,12 +249,28 @@ def topologie(projets=None):
         Element("liaison", inconnu, inconnu),
         Element("exchange", taches, "topic", {"alternate-exchange": inconnu}, role="entrée de tâches (clé = projet)"),
     ]
+    etapes = reglages.obtenir("amqp", "steps")
+    if etapes:
+        elements += [
+            Element("exchange", f"{p}.etapes", "topic", {"alternate-exchange": inconnu},
+                    role="étapes confiées aux workers (clé = <projet>.<catégorie>)"),
+            Element("exchange", f"{p}.resultats", "fanout", {}, role="résultats des workers"),
+            Element("file", f"{p}.resultats", "quorum", _ARGS_QUORUM(rejets), role="résultats des workers, lus par consume"),
+            Element("liaison", f"{p}.resultats", f"{p}.resultats"),
+        ]
     for projet in (config.projets() if projets is None else projets):
         file = f"{taches}.{projet}"
-        elements.append(Element("file", file, "quorum", {"x-queue-type": "quorum", "x-dead-letter-exchange": rejets,
-                                                         "x-delivery-limit": LIMITE_LIVRAISONS}, role=f"tâches du projet {projet}"))
+        elements.append(Element("file", file, "quorum", _ARGS_QUORUM(rejets), role=f"tâches du projet {projet}"))
         elements.append(Element("liaison", file, taches, cle=projet))
+        if etapes:
+            elements.append(Element("file", f"{p}.etapes.{projet}", "quorum", _ARGS_QUORUM(rejets),
+                                    role=f"étapes du projet {projet}, pour les workers"))
+            elements.append(Element("liaison", f"{p}.etapes.{projet}", f"{p}.etapes", cle=f"{projet}.#"))
     return elements
+
+
+def _ARGS_QUORUM(rejets):
+    return {"x-queue-type": "quorum", "x-dead-letter-exchange": rejets, "x-delivery-limit": LIMITE_LIVRAISONS}
 
 
 def _detail(e):
@@ -634,8 +650,21 @@ def nom_inconnu():
     return f"{prefixe()}.inconnu"
 
 
+def nom_exchange_etapes():
+    return f"{prefixe()}.etapes"
+
+
+def nom_file_etapes(projet):
+    return f"{prefixe()}.etapes.{projet}"
+
+
+def nom_resultats():
+    return f"{prefixe()}.resultats"
+
+
 def _elements_projet(projet):
-    return [e for e in topologie([projet]) if e.nom == nom_file(projet)]
+    """La file d'entrée du projet (et sa file d'étapes si elles sont activées), avec leurs liaisons."""
+    return [e for e in topologie([projet]) if e.nom in (nom_file(projet), nom_file_etapes(projet))]
 
 
 # ---------------------------------------------------------------------------------------------- `todo amqp consume`
@@ -664,14 +693,14 @@ def _entetes_rejet(projet, file, cle, raison):
     return {"x-todo-reason": raison[:500], "x-todo-project": projet, "x-todo-queue": file, "x-todo-routing-key": cle or projet}
 
 
-def rejeter(conn, canal, methode, proprietes, octets, projet, raison):
+def rejeter(conn, canal, methode, proprietes, octets, projet, raison, file=None):
     """Refus définitif : une copie part vers <préfixe>.rejets avec la raison (en-têtes x-todo-*), confirmée par le broker,
     puis l'original est acquitté. Sans confirmation, le message est rendu tel quel (basic_reject → dead-letter)."""
     pika = conn.pika
     entetes = dict(getattr(proprietes, "headers", None) or {})
-    entetes.update(_entetes_rejet(projet, nom_file(projet), methode.routing_key, raison))
-    copie = pika.BasicProperties(content_type=getattr(proprietes, "content_type", None), message_id=getattr(proprietes, "message_id", None),
-                                 app_id=getattr(proprietes, "app_id", None), timestamp=getattr(proprietes, "timestamp", None),
+    entetes.update(_entetes_rejet(projet, file or nom_file(projet), methode.routing_key, raison))
+    copie = pika.BasicProperties(**{c: getattr(proprietes, c, None) for c in ("content_type", "message_id", "app_id", "timestamp",
+                                                                              "correlation_id", "reply_to")},
                                  headers=entetes, delivery_mode=2)
     try:
         canal.basic_publish(nom_rejets(), methode.routing_key or projet, octets, properties=copie)
@@ -694,7 +723,7 @@ def commande_consommer(nombre=None, secondes=None, fmt="text"):
     except ErreurAmqp as e:
         return _erreur(str(e), e.code)
     noter = _Journal(fmt)
-    stats = {"messages": 0, "taches": 0, "refus": 0, "max": nombre}
+    stats = {"messages": 0, "taches": 0, "refus": 0, "etapes": 0, "max": nombre}
 
     def arreter(*_):
         raise _Arret()
@@ -732,8 +761,10 @@ def commande_consommer(nombre=None, secondes=None, fmt="text"):
             print()
     finally:
         signal.signal(signal.SIGTERM, precedent)
-    noter("stop", f"👋 Arrêt : {stats['messages']} message(s) traité(s), {stats['taches']} tâche(s) créée(s), "
-                  f"{stats['refus']} refus.", messages=stats["messages"], created=stats["taches"], rejected=stats["refus"])
+    etapes = f", {stats['etapes']} étape(s) cochée(s)" if stats["etapes"] else ""
+    noter("stop", f"👋 Arrêt : {stats['messages']} message(s) traité(s), {stats['taches']} tâche(s) créée(s){etapes}, "
+                  f"{stats['refus']} refus.", messages=stats["messages"], created=stats["taches"], rejected=stats["refus"],
+          steps_done=stats["etapes"])
     journal.informer("amqp_consume_stop", messages=stats["messages"], created=stats["taches"], rejected=stats["refus"])
     return True
 
@@ -748,12 +779,13 @@ def _boucle(conn, noter, stats, nombre, fin):
         prefetch = max(1, min(prefetch, nombre - stats["messages"]))    # --count : ne pas se faire confier plus que nécessaire
     canal.basic_qos(prefetch_count=prefetch)
     abonnes = {}                                        # projet → consumer_tag
+    ch_resultats = {}
 
     def traiter(ch, methode, proprietes, octets):
         projet = next((p for p, tag in abonnes.items() if tag == methode.consumer_tag), methode.routing_key)
         if nombre is not None and stats["messages"] + 1 >= nombre:
-            for tag in list(abonnes.values()):          # dernier message de --count : plus aucune livraison ensuite
-                ch.basic_cancel(tag)
+            for tag in list(abonnes.values()) + ([ch_resultats["tag"]] if ch_resultats else []):
+                ch.basic_cancel(tag)                    # dernier message de --count : plus aucune livraison ensuite
             abonnes.clear()
         _traiter(conn, ch, methode, proprietes, octets, projet, noter, stats)
 
@@ -768,12 +800,26 @@ def _boucle(conn, noter, stats, nombre, fin):
             noter("unsubscribed", f"·  projet {projet} supprimé : file {nom_file(projet)} abandonnée", project=projet)
         return projets
 
-    present, _ = existe(conn, Element("exchange", nom_exchange_taches(), "topic"))
-    if not present:
-        raise ErreurAmqp(f"exchange {nom_exchange_taches()} absent : lancez `todo amqp setup`", "amqp_not_setup")
+    etapes = reglages.obtenir("amqp", "steps")
+    for nom in [nom_exchange_taches()] + ([nom_exchange_etapes(), nom_resultats()] if etapes else []):
+        if not existe(conn, Element("exchange", nom, "topic"))[0]:
+            raise ErreurAmqp(f"exchange {nom} absent : lancez `todo amqp setup`", "amqp_not_setup")
     projets = synchroniser()
-    noter("connected", f"✅ Connecté à {conn.cible.adresse()} ({conn.produit} {conn.version}) ; {len(projets)} file(s) : "
-                       + ", ".join(nom_file(p) for p in sorted(projets)), broker=conn.cible.adresse(), queues=[nom_file(p) for p in sorted(projets)])
+    files = [nom_file(p) for p in sorted(projets)]
+    if etapes:
+        if not existe(conn, Element("file", nom_resultats(), "quorum"))[0]:
+            raise ErreurAmqp(f"file {nom_resultats()} absente : lancez `todo amqp setup`", "amqp_not_setup")
+
+        def resultat(ch, methode, proprietes, octets):
+            if nombre is not None and stats["messages"] + 1 >= nombre:
+                for tag in list(abonnes.values()) + [ch_resultats["tag"]]:
+                    ch.basic_cancel(tag)
+                abonnes.clear()
+            _traiter_resultat(conn, ch, methode, proprietes, octets, noter, stats)
+        ch_resultats = {"tag": canal.basic_consume(nom_resultats(), resultat, consumer_tag="todo-resultats")}
+        files.append(nom_resultats())
+    noter("connected", f"✅ Connecté à {conn.cible.adresse()} ({conn.produit} {conn.version}) ; {len(files)} file(s) : "
+                       + ", ".join(files), broker=conn.cible.adresse(), queues=files)
     journal.informer("amqp_consume_connected", broker=conn.cible.adresse(), queues=len(projets))
     prochaine = time.monotonic() + reglages.obtenir("amqp", "refresh")
     while nombre is None or stats["messages"] < nombre:
@@ -906,65 +952,149 @@ def _projet_rejet(proprietes, methode):
     return methode.routing_key
 
 
-def commande_rejets(remettre=False, supprimer=False, fmt="text"):
-    """`amqp rejects` : liste les messages de <préfixe>.rejets et <préfixe>.inconnu (sans les retirer) ; `--requeue` les republie
-    sur <préfixe>.taches avec leur clé d'origine ; `--drop` les supprime."""
+def _origine(proprietes, methode, file):
+    """(exchange, clé) où republier un message mis de côté : celui de sa file d'origine (tâches, étapes ou résultats)."""
+    entetes = getattr(proprietes, "headers", None) or {}
+    morts = entetes.get("x-death") or []
+    origine = _texte(entetes.get("x-todo-queue")) or (_texte(morts[0].get("queue")) if morts else "")
+    cle = _texte(entetes.get("x-todo-routing-key")) or (_texte(morts[0]["routing-keys"][0]) if morts and morts[0].get("routing-keys")
+                                                         else methode.routing_key)
+    if origine == nom_resultats():
+        return nom_resultats(), ""
+    if origine.startswith(nom_exchange_etapes() + "."):
+        return nom_exchange_etapes(), cle
+    return nom_exchange_taches(), _projet_rejet(proprietes, methode) if file != nom_inconnu() else methode.routing_key
+
+
+def _court(texte, n):
+    return texte if len(texte) <= n else texte[:n - 1] + "…"
+
+
+def _editer(octets, json_):
+    """Ouvre le message dans l'éditeur ($VISUAL, $EDITOR, sinon vi) ; retourne le texte modifié, ou None s'il est inchangé."""
+    import shlex
+    import subprocess
+    import tempfile
+    editeur = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
+    with tempfile.NamedTemporaryFile("w", suffix=".json" if json_ else ".txt", delete=False, encoding="utf-8") as f:
+        f.write(octets.decode("utf-8", "replace"))
+        chemin = f.name
+    try:
+        subprocess.run([*shlex.split(editeur), chemin], check=True)
+        with open(chemin, encoding="utf-8") as f:
+            texte = f.read()
+    except (OSError, subprocess.CalledProcessError, ValueError) as e:
+        raise ErreurAmqp(f"éditeur « {editeur} » : {e}", "editor_failed") from None
+    finally:
+        os.remove(chemin)
+    if texte.strip() == octets.decode("utf-8", "replace").strip() or not texte.strip():
+        return None
+    if json_:
+        try:
+            if not isinstance(json.loads(texte), dict):
+                raise ValueError("un objet est attendu")
+        except ValueError as e:
+            raise ErreurAmqp(f"JSON invalide après modification ({e}) : message laissé tel quel", "invalid_json") from None
+    return texte
+
+
+def commande_rejets(remettre=False, supprimer=False, fmt="text", ident=None, editer=False):
+    """`amqp rejects` : liste les messages de <préfixe>.rejets et <préfixe>.inconnu (sans les retirer).
+
+    `--requeue` les republie dans leur file d'origine (tâches, étapes ou résultats), `--drop` les supprime ; `--id` ne vise que
+    les messages dont le message_id commence ainsi ; `--edit` (avec `--id`, un seul message) l'ouvre dans l'éditeur, republie la
+    version corrigée et retire l'original.
+    """
     if not _prerequis():
         return False
-    lignes, actions = [], {"remis": 0, "supprimes": 0}
+    if editer and not ident:
+        return _erreur("--edit vise un seul message : précisez --id MESSAGE_ID (voir `todo amqp rejects`)", "missing_id")
+    lignes, actions = [], {"remis": 0, "supprimes": 0, "modifies": 0}
     try:
         with connecter("rejects") as conn:
+            lus = []                                     # (canal, file, méthode, propriétés, octets)
             for file in (nom_rejets(), nom_inconnu()):
                 if not existe(conn, Element("file", file, "classic"))[0]:
                     continue
                 canal = conn.canal(neuf=True)
-                if remettre:
-                    canal.confirm_delivery()
-                recus = []
+                canal.confirm_delivery()
                 while True:
                     methode, proprietes, octets = canal.basic_get(file, auto_ack=False)
                     if methode is None:
                         break
-                    recus.append((methode, proprietes, octets))
-                for methode, proprietes, octets in recus:
-                    projet = _projet_rejet(proprietes, methode)
-                    lignes.append({"queue": file, "project": projet, "reason": _raison_rejet(proprietes, file),
-                                   "message_id": _texte(getattr(proprietes, "message_id", None)) or None,
-                                   "content_type": _texte(getattr(proprietes, "content_type", None)) or None,
-                                   "body": octets.decode("utf-8", "replace")})
-                    if remettre:
-                        entetes = {k: v for k, v in (getattr(proprietes, "headers", None) or {}).items()
-                                   if not str(k).startswith(("x-death", "x-todo-", "x-first-death", "x-last-death"))}
-                        copie = conn.pika.BasicProperties(content_type=getattr(proprietes, "content_type", None),
-                                                          message_id=getattr(proprietes, "message_id", None),
-                                                          app_id=getattr(proprietes, "app_id", None), headers=entetes or None,
-                                                          delivery_mode=2)
-                        canal.basic_publish(nom_exchange_taches(), projet, octets, properties=copie)
-                        canal.basic_ack(methode.delivery_tag)
-                        actions["remis"] += 1
-                    elif supprimer:
-                        canal.basic_ack(methode.delivery_tag)
-                        actions["supprimes"] += 1
-                    else:
+                    lus.append((canal, file, methode, proprietes, octets))
+            vises = [m for m in lus if not ident or _texte(getattr(m[3], "message_id", None)).startswith(ident)]
+            if editer and len(vises) != 1:
+                for canal, _, methode, _, _ in lus:
+                    canal.basic_nack(methode.delivery_tag, requeue=True)
+                raise ErreurAmqp(f"--id « {ident} » désigne {len(vises)} message(s) ; --edit en veut exactement un", "ambiguous_id")
+            for canal, file, methode, proprietes, octets in lus:
+                if (canal, file, methode, proprietes, octets) not in vises:
+                    canal.basic_nack(methode.delivery_tag, requeue=True)
+                    continue
+                exchange, cle = _origine(proprietes, methode, file)
+                ligne = {"queue": file, "project": _projet_rejet(proprietes, methode), "reason": _raison_rejet(proprietes, file),
+                         "message_id": _texte(getattr(proprietes, "message_id", None)) or None,
+                         "content_type": _texte(getattr(proprietes, "content_type", None)) or None,
+                         "body": octets.decode("utf-8", "replace"), "requeue_to": {"exchange": exchange, "routing_key": cle}}
+                lignes.append(ligne)
+                corps = octets
+                if editer:
+                    try:
+                        texte = _editer(octets, est_json(proprietes, octets.decode("utf-8", "replace")))
+                    except ErreurAmqp:
                         canal.basic_nack(methode.delivery_tag, requeue=True)
+                        raise
+                    if texte is None:
+                        canal.basic_nack(methode.delivery_tag, requeue=True)
+                        ligne["edited"] = False
+                        continue
+                    corps, ligne["body"], ligne["edited"] = texte.encode("utf-8"), texte, True
+                if remettre or editer:
+                    entetes = {k: v for k, v in (getattr(proprietes, "headers", None) or {}).items()
+                               if not str(k).startswith(("x-death", "x-todo-", "x-first-death", "x-last-death"))}
+                    copie = conn.pika.BasicProperties(**{c: getattr(proprietes, c, None) for c in
+                                                         ("content_type", "message_id", "correlation_id", "reply_to", "app_id")},
+                                                      headers=entetes or None, delivery_mode=2)
+                    canal.basic_publish(exchange, cle, corps, properties=copie)
+                    canal.basic_ack(methode.delivery_tag)
+                    actions["modifies" if editer else "remis"] += 1
+                elif supprimer:
+                    canal.basic_ack(methode.delivery_tag)
+                    actions["supprimes"] += 1
+                else:
+                    canal.basic_nack(methode.delivery_tag, requeue=True)
     except ErreurAmqp as e:
         return _erreur(str(e), e.code)
-    journal.informer("amqp_rejects", count=len(lignes), requeued=actions["remis"], dropped=actions["supprimes"])
+    journal.informer("amqp_rejects", count=len(lignes), requeued=actions["remis"], dropped=actions["supprimes"],
+                     edited=actions["modifies"])
     if fmt == "json":
-        print(json.dumps({"messages": lignes, "requeued": actions["remis"], "dropped": actions["supprimes"]}, indent=2, ensure_ascii=False))
+        print(json.dumps({"messages": lignes, "requeued": actions["remis"], "dropped": actions["supprimes"],
+                          "edited": actions["modifies"]}, indent=2, ensure_ascii=False))
     elif fmt == "plain":
-        imprimer_plain([[l["queue"], l["project"], l["reason"], l["body"].splitlines()[0][:80] if l["body"] else ""] for l in lignes])
+        imprimer_plain([[l["queue"], l["project"], l["message_id"] or "-", l["reason"],
+                         l["body"].splitlines()[0][:80] if l["body"] else ""] for l in lignes])
     elif not lignes:
-        print(f" ✅ Aucun message dans {nom_rejets()} ni dans {nom_inconnu()}.")
+        print(f" ✅ Aucun message dans {nom_rejets()} ni dans {nom_inconnu()}" + (f" pour --id {ident}." if ident else "."))
+    elif editer:
+        l = lignes[0]
+        if l.get("edited"):
+            print(f" ✏️  Message {l['message_id']} corrigé et republié sur {l['requeue_to']['exchange']} "
+                  f"(clé « {l['requeue_to']['routing_key']} ») ; l'original est retiré.")
+        else:
+            print(" Message inchangé : rien n'a été republié.")
     else:
-        print(tableau(["File", "Projet", "Raison", "Message"],
-                      [[l["queue"], l["project"], l["reason"], (l["body"].splitlines() or [""])[0][:60]] for l in lignes]))
+        print(tableau(["File", "Projet", "message_id", "Raison", "Message"],
+                      [[l["queue"], l["project"], (l["message_id"] or "-")[:13], _court(l["reason"], 60),
+                        _court((l["body"].splitlines() or [""])[0], 50)]
+                       for l in lignes]))
         if remettre:
-            print(f"\n ↻ {actions['remis']} message(s) republié(s) sur {nom_exchange_taches()}.")
+            print(f"\n ↻ {actions['remis']} message(s) republié(s) dans leur file d'origine.")
         elif supprimer:
             print(f"\n 🗑️  {actions['supprimes']} message(s) supprimé(s).")
         else:
-            print(f"\n {couleurs.CLR_DIM}--requeue : les republier (après correction) ; --drop : les supprimer.{couleurs.CLR_RESET}")
+            print(f"\n {couleurs.CLR_DIM}--requeue : les republier ; --drop : les supprimer ; --id MESSAGE_ID : un seul ; "
+                  f"--id … --edit : le corriger dans l'éditeur.{couleurs.CLR_RESET}")
     return True
 
 
@@ -979,16 +1109,344 @@ def apres_projet(ancien=None, nouveau=None):
             if nouveau:
                 if existe(conn, Element("exchange", nom_exchange_taches(), "topic"))[0]:
                     for e in _elements_projet(nouveau):
-                        declarer(conn, e)
+                        try:
+                            declarer(conn, e)
+                        except ErreurAmqp as erreur:
+                            avertir(f"{e.genre} {e.nom} : {erreur} ; `todo amqp setup` la déclarera")
             if ancien:
-                file = Element("file", nom_file(ancien), "quorum")
-                present, info = existe(conn, file)
-                if present and info[0]:
-                    avertir(f"la file {file.nom} contient encore {info[0]} message(s) : elle est gardée (à vider ou supprimer "
-                            "depuis l'interface de gestion)")
-                elif present:
-                    conn.canal().queue_delete(file.nom, if_empty=True)
+                for nom in (nom_file(ancien), nom_file_etapes(ancien)):
+                    file = Element("file", nom, "quorum")
+                    present, info = existe(conn, file)
+                    if present and info[0]:
+                        avertir(f"la file {file.nom} contient encore {info[0]} message(s) : elle est gardée (à vider ou "
+                                "supprimer depuis l'interface de gestion)")
+                    elif present:
+                        conn.canal().queue_delete(file.nom, if_empty=True)
     except ErreurAmqp as e:
         avertir(f"{e} ; `todo amqp setup` mettra les files à jour")
     except Exception as e:                              # jamais d'échec de la commande de projet
         avertir(f"erreur pendant la mise à jour des files ({type(e).__name__} : {e})")
+
+
+# ================================================================================================ étapes confiées à des workers (4.31.0)
+# Une tâche qui porte le tag `[amqp] steps_tag` (« worker ») envoie ses étapes ouvertes dans la file de travail
+# <préfixe>.etapes.<projet> (exchange topic <préfixe>.etapes, clé <projet>.<catégorie>) : en mode `sequential`, une seule à la
+# fois (la suivante part quand la précédente est cochée, par un worker ou à la main) ; en mode `parallel`, toutes d'un coup.
+# Le worker répond sur l'exchange <préfixe>.resultats avec le même correlation_id (<projet>/<tâche>/<étape>) ; `todo amqp
+# consume` lit la file <préfixe>.resultats et coche l'étape (`todo step done`) ou note l'échec (`todo note add`).
+# Les étapes envoyées et pas encore cochées sont notées dans `amqp_etapes.json` : rien n'est envoyé deux fois sans raison.
+REGISTRE_ETAPES = "amqp_etapes.json"
+SORTIE = "amqp_outbox.json"
+MAX_SORTIE = 1000
+STATUTS = ("fait", "echec")
+
+
+def _lire_json(nom, defaut):
+    try:
+        with open(os.path.join(config.dossier(), nom), encoding="utf-8") as f:
+            donnees = json.load(f)
+        return donnees if isinstance(donnees, type(defaut)) else defaut
+    except (OSError, ValueError):
+        return defaut
+
+
+def _ecrire_json(nom, donnees):
+    chemin = os.path.join(config.dossier(), nom)
+    try:
+        if not donnees:
+            if os.path.exists(chemin):
+                os.remove(chemin)
+            return
+        temporaire = chemin + ".tmp"
+        with open(temporaire, "w", encoding="utf-8") as f:
+            json.dump(donnees, f, ensure_ascii=False, indent=1)
+        os.replace(temporaire, chemin)
+    except OSError as e:
+        journal.avertir("amqp_state", detail=f"{nom} : {e}")
+
+
+def etapes_actives():
+    return actif() and bool(reglages.obtenir("amqp", "steps"))
+
+
+def _tag_worker():
+    return reglages.obtenir("amqp", "steps_tag").strip().lstrip("#").lower() or "worker"
+
+
+def _categorie(tache):
+    """Deuxième mot de la clé de routage : le premier tag autre que celui des workers et `inbox`, sinon `general`."""
+    for tag in tache.get("tags") or []:
+        tag = str(tag).lower()
+        if tag not in (_tag_worker(), "inbox") and tag.replace("-", "").replace("_", "").isalnum():
+            return tag
+    return "general"
+
+
+def message_etape(projet, tache, etape, rang, total, envoi):
+    """(clé de routage, corps JSON, propriétés) du message d'une étape."""
+    import time
+    correlation = f"{projet}/{tache['id']}/{etape['id']}"
+    corps = {"projet": projet, "tache": {"id": tache["id"], "titre": tache.get("titre", ""), "tags": tache.get("tags") or []},
+             "etape": {"id": etape["id"], "texte": etape["texte"], "rang": rang, "total": total},
+             "mode": reglages.obtenir("amqp", "steps_mode")}
+    proprietes = {"content_type": JSON_TYPE, "message_id": f"{correlation}/{envoi}", "correlation_id": correlation,
+                  "reply_to": nom_resultats(), "delivery_mode": 2, "app_id": "todo-cli", "timestamp": int(time.time())}
+    return f"{projet}.{_categorie(tache)}", json.dumps(corps, ensure_ascii=False), proprietes
+
+
+def etapes_a_envoyer(tache, en_cours, mode, echecs=()):
+    """Étapes à envoyer maintenant : [(étape, rang)] parmi les étapes ouvertes qui ne sont ni parties ni en échec.
+
+    Une étape en échec n'est jamais renvoyée d'elle-même (sinon un worker qui échoue toujours tournerait en boucle) : en mode
+    séquentiel elle bloque la suite ; `push-steps` ou une étape cochée à la main débloque.
+    """
+    etapes = tache.get("etapes") or []
+    ouvertes = [(e, rang) for rang, e in enumerate(etapes, 1) if not e.get("fait")]
+    if mode == "parallel":
+        return [(e, rang) for e, rang in ouvertes if e["id"] not in en_cours and e["id"] not in echecs]
+    if any(e["id"] in en_cours or e["id"] in echecs for e, _ in ouvertes[:1]) or any(e["id"] in en_cours for e, _ in ouvertes):
+        return []                                       # une étape est chez un worker, ou la première ouverte a échoué
+    return ouvertes[:1]
+
+
+def planifier(projet, taches, forcer=()):
+    """Met à jour le registre pour ces tâches et retourne les messages à publier : [(clé, corps, propriétés)].
+
+    `taches` : {id complet: tâche ou None (supprimée, déplacée)}. `forcer` : ids dont on oublie les envois en cours (push-steps).
+    """
+    registre = _lire_json(REGISTRE_ETAPES, {})
+    mode = reglages.obtenir("amqp", "steps_mode")
+    messages = []
+    for tid, tache in taches.items():
+        entree = registre.get(tid, {"projet": projet, "en_cours": {}})
+        if tid in forcer:
+            entree["en_cours"], entree["echecs"] = {}, []
+        actives = (tache is not None and tache.get("statut") != config.STATUT_TERMINE
+                   and _tag_worker() in [str(t).lower() for t in tache.get("tags") or []])
+        if not actives:
+            registre.pop(tid, None)
+            continue
+        ouvertes = {e["id"] for e in tache.get("etapes") or [] if not e.get("fait")}
+        entree["en_cours"] = {sid: n for sid, n in entree["en_cours"].items() if sid in ouvertes}   # cochées ou retirées
+        entree["echecs"] = [sid for sid in entree.get("echecs", []) if sid in ouvertes]
+        envois = entree.setdefault("envois", {})
+        total = len(tache.get("etapes") or [])
+        for etape, rang in etapes_a_envoyer(tache, entree["en_cours"], mode, entree["echecs"]):
+            envois[etape["id"]] = envois.get(etape["id"], 0) + 1
+            entree["en_cours"][etape["id"]] = envois[etape["id"]]
+            messages.append(message_etape(projet, {**tache, "id": tid}, etape, rang, total, envois[etape["id"]]))
+        entree["projet"] = projet
+        if entree["en_cours"] or envois:
+            registre[tid] = entree
+        else:
+            registre.pop(tid, None)
+    _ecrire_json(REGISTRE_ETAPES, registre)
+    return messages
+
+
+def marquer_echec(tid, sid):
+    """Un worker a échoué : l'étape n'est plus « en cours » mais « en échec » ; seul `push-steps` la renverra."""
+    registre = _lire_json(REGISTRE_ETAPES, {})
+    if tid in registre:
+        registre[tid].get("en_cours", {}).pop(sid, None)
+        if sid not in registre[tid].setdefault("echecs", []):
+            registre[tid]["echecs"].append(sid)
+        _ecrire_json(REGISTRE_ETAPES, registre)
+
+
+def _taches_par_id(projet, ids):
+    """{id complet: tâche ou None} pour ces identifiants (complets ou préfixes), lus sans verrou dans la liste du projet."""
+    from .mqtt_etat import _taches
+    try:
+        toutes = {t["id"]: t for t in _taches(projet)} if config.existe(projet) else {}
+    except Exception:
+        toutes = {}
+    resultat = {}
+    for i in ids:
+        trouves = [k for k in toutes if k.startswith(i)]
+        resultat[trouves[0] if len(trouves) == 1 else i] = toutes.get(trouves[0]) if len(trouves) == 1 else None
+    return resultat
+
+
+def publier(messages, exchange=None, nom="steps"):
+    """Publie des messages (clé, corps, propriétés) avec confirmation ; ce qui ne part pas va dans la file de sortie locale.
+
+    Commence par renvoyer la file de sortie. Retourne (envoyés, en file, erreur ou None). Ne lève jamais.
+    """
+    exchange = exchange or nom_exchange_etapes()
+    sortie = _lire_json(SORTIE, [])
+    a_faire = sortie + [{"exchange": exchange, "cle": cle, "corps": corps, "proprietes": props} for cle, corps, props in messages]
+    if not a_faire:
+        return 0, 0, None
+    envoyes, erreur = 0, None
+    try:
+        with connecter(nom) as conn:
+            canal = conn.canal()
+            canal.confirm_delivery()
+            for m in a_faire:
+                canal.basic_publish(m["exchange"], m["cle"], m["corps"].encode("utf-8"),
+                                    properties=conn.pika.BasicProperties(**m["proprietes"]))
+                envoyes += 1
+    except ErreurAmqp as e:
+        erreur = str(e)
+    except Exception as e:
+        erreur = f"publication interrompue ({type(e).__name__} : {e})"
+    reste = a_faire[envoyes:][-MAX_SORTIE:]
+    _ecrire_json(SORTIE, reste)
+    return envoyes, len(reste), erreur
+
+
+def apres_modification(bilan):
+    """Appelé par `hooks.declencher` après une commande qui a modifié des tâches : envoie les étapes à envoyer. Ne lève jamais."""
+    try:
+        if not etapes_actives() or not (bilan.get("modifie") and bilan.get("commande")):
+            return
+        commande = bilan["commande"]
+        if commande.startswith(("view_", "project_", "amqp_", "mqtt_")):
+            return
+        ids = bilan.get("ids_complets") or bilan.get("ids") or []
+        if not ids:
+            return
+        projet = config.projet()
+        messages = planifier(projet, _taches_par_id(projet, ids))
+        if not messages and not os.path.exists(os.path.join(config.dossier(), SORTIE)):
+            return
+        from . import verrou
+        verrou.liberer()                                 # le réseau ne doit pas retenir le verrou de la base
+        envoyes, en_file, erreur = publier(messages)
+        if erreur:
+            avertir(f"{erreur} ; {en_file} message(s) d'étape en file d'attente (`todo amqp flush` pour réessayer)")
+        elif messages:
+            journal.informer("amqp_steps_sent", project=projet, count=len(messages))
+    except Exception as e:                               # un bug ici ne doit jamais faire échouer la commande
+        avertir(f"erreur interne ({type(e).__name__} : {e})")
+
+
+# ---------------------------------------------------------------------------------------------- résultats des workers
+def _traiter_resultat(conn, canal, methode, proprietes, octets, noter, stats):
+    """Un résultat de worker → étape cochée (et note), ou échec noté ; jamais de tâche créée."""
+    import time
+    if stats["max"] is not None and stats["messages"] >= stats["max"]:
+        canal.basic_nack(methode.delivery_tag, requeue=True)
+        return
+    stats["messages"] += 1
+    correlation = _texte(getattr(proprietes, "correlation_id", None))
+    worker = _texte(getattr(proprietes, "app_id", None)) or "worker"
+    morceaux = correlation.split("/")
+    issue, projet = None, morceaux[0] if morceaux else "?"
+    try:
+        donnees = json.loads(octets.decode("utf-8"))
+        statut = donnees.get("statut") if isinstance(donnees, dict) else None
+        note = str(donnees.get("note") or "").strip()[:400] if isinstance(donnees, dict) else ""
+    except (UnicodeDecodeError, ValueError):
+        statut, note = None, ""
+    if len(morceaux) != 3 or not all(morceaux):
+        issue = Issue("refus", raison="correlation_id manquant ou invalide (attendu : <projet>/<tâche>/<étape>)")
+    elif statut not in STATUTS:
+        issue = Issue("refus", raison=f"statut attendu : {' ou '.join(STATUTS)} (corps JSON {{\"statut\": …, \"note\": …}})")
+    if issue is None:
+        projet, tid, sid = morceaux
+        issue = _appliquer_resultat(projet, tid, sid, statut, note, worker)
+    if issue.sorte == "passager":
+        time.sleep(PAUSE_ECHEC)
+        canal.basic_nack(methode.delivery_tag, requeue=True)
+        noter("retry", f"↻  {projet} : {issue.raison} ; résultat rendu au broker", project=projet, error=issue.raison)
+        return
+    if issue.sorte == "refus":
+        stats["refus"] += 1
+        rejeter(conn, canal, methode, proprietes, octets, projet, issue.raison, file=nom_resultats())
+        noter("rejected", f"⚠️  résultat refusé : {issue.raison} → {nom_rejets()}", project=projet, error=issue.raison)
+        journal.avertir("amqp_result_rejected", project=projet, detail=issue.raison)
+        return
+    canal.basic_ack(methode.delivery_tag)
+    if issue.sorte == "fait":
+        stats["etapes"] += 1
+    noter("step_" + issue.sorte, f"{issue.raison}", project=projet, correlation_id=correlation, worker=worker)
+    journal.informer("amqp_step_result", project=projet, result=issue.sorte)
+
+
+def _appliquer_resultat(projet, tid, sid, statut, note, worker):
+    """Issue : `fait` (étape cochée), `echec` (noté), `ignore` (tâche ou étape disparue, déjà cochée), `refus`, `passager`."""
+    if not config.existe(projet):
+        return Issue("ignore", raison=f"·  {projet} : projet disparu, résultat ignoré")
+    code, tache, erreur = executer_cli(["show", tid, f"--project={projet}"])
+    if code is None or (code != 0 and "verrou" in (erreur or "").lower()):
+        return Issue("passager", raison=_derniere_ligne(erreur) or "délai dépassé")
+    if code != 0 or not tache:
+        return Issue("ignore", raison=f"·  {projet} : tâche {tid[:8]} disparue, résultat ignoré")
+    etapes = tache.get("etapes") or []
+    position = next((i for i, e in enumerate(etapes, 1) if e.get("id") == sid), None)
+    if position is None:
+        return Issue("ignore", raison=f"·  {projet} : étape {sid} de {tid[:8]} disparue, résultat ignoré")
+    texte = etapes[position - 1]["texte"]
+    if statut == "echec":
+        marquer_echec(tid, sid)
+        _issue = _issue_cli(*executer_cli(["note", "add", tid, f"--project={projet}", "--",
+                                           f"Étape « {texte} » : échec ({worker})" + (f" — {note}" if note else "")]))
+        if _issue.sorte == "passager":
+            return _issue
+        journal.avertir("amqp_step_failed", project=projet, task=tid[:8], step=sid)
+        return Issue("echec", raison=f"✖️  {projet} : étape « {texte} » en échec ({worker})" + (f" : {note}" if note else ""))
+    if etapes[position - 1].get("fait"):
+        return Issue("ignore", raison=f"·  {projet} : étape « {texte} » déjà cochée")
+    if note:
+        n = _issue_cli(*executer_cli(["note", "add", tid, f"--project={projet}", "--", f"Étape « {texte} » ({worker}) : {note}"]))
+        if n.sorte == "passager":
+            return n
+    code, resultat, erreur = executer_cli(["step", "done", tid, str(position), f"--project={projet}"])
+    if code is None or (code != 0 and ("db_locked" in ((resultat or {}).get("errors") or []) or "verrou" in (erreur or "").lower())):
+        return Issue("passager", raison=_derniere_ligne(erreur) or "délai dépassé")
+    if code != 0:
+        return Issue("refus", raison=_derniere_ligne(erreur) or f"step done : code {code}")
+    return Issue("fait", raison=f"✔️  {projet} : étape « {texte} » faite ({worker})")
+
+
+# ---------------------------------------------------------------------------------------------- `todo amqp push-steps`, `flush`
+def commande_pousser_etapes(identifiant, fmt="text"):
+    """`amqp push-steps ID` : (r)envoie les étapes ouvertes d'une tâche, en oubliant les envois en cours (worker perdu…)."""
+    if not _prerequis():
+        return False
+    if not reglages.obtenir("amqp", "steps"):
+        return _erreur("les étapes pour workers sont désactivées : todo config set amqp.steps true", "amqp_steps_disabled")
+    projet = config.projet()
+    taches = _taches_par_id(projet, [identifiant])
+    tid, tache = next(iter(taches.items()))
+    if tache is None:
+        return _erreur(f"tâche introuvable (ou préfixe ambigu) dans {projet} : {identifiant}", "task_not_found")
+    if _tag_worker() not in [str(t).lower() for t in tache.get("tags") or []]:
+        return _erreur(f"la tâche n'a pas le tag #{_tag_worker()} : todo task edit {tid[:8]} --add-tag {_tag_worker()}", "not_a_worker_task")
+    messages = planifier(projet, {tid: tache}, forcer={tid})
+    envoyes, en_file, erreur = publier(messages, nom="push-steps")
+    if erreur:
+        return _erreur(f"{erreur} ; {en_file} message(s) en file d'attente (`todo amqp flush`)", "amqp_unreachable")
+    journal.informer("amqp_steps_sent", project=projet, count=len(messages))
+    etapes = [json.loads(corps)["etape"] for _, corps, _ in messages]
+    if fmt == "json":
+        print(json.dumps({"task": tid, "sent": etapes, "routing_key": messages[0][0] if messages else None}, indent=2, ensure_ascii=False))
+    elif fmt == "plain":
+        imprimer_plain([[tid, e["id"], e["texte"]] for e in etapes])
+    elif not etapes:
+        print(" ✅ Aucune étape ouverte à envoyer.")
+    else:
+        for e in etapes:
+            print(f" 📤 Étape {e['rang']}/{e['total']} « {e['texte']} » envoyée sur {nom_exchange_etapes()} (clé « {messages[0][0]} »).")
+    return True
+
+
+def commande_vider_sortie(fmt="text"):
+    """`amqp flush` : renvoie les messages restés dans la file de sortie locale (broker injoignable au moment de l'envoi)."""
+    if not _prerequis():
+        return False
+    avant = len(_lire_json(SORTIE, []))
+    envoyes, reste, erreur = publier([], nom="flush")
+    if fmt == "json":
+        print(json.dumps({"sent": envoyes, "queued": reste, "error": erreur}, indent=2, ensure_ascii=False))
+    elif erreur:
+        pass
+    elif avant == 0:
+        print(" ✅ File de sortie vide : rien à renvoyer.")
+    else:
+        print(f" 📤 {envoyes} message(s) renvoyé(s), {reste} en attente.")
+    if erreur:
+        return _erreur(f"{erreur} ; {reste} message(s) toujours en file d'attente", "amqp_unreachable")
+    return True

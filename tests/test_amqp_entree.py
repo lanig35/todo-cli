@@ -273,7 +273,7 @@ def test_rejects_liste_remet_et_supprime(todo, rabbit):
     assert "--requeue" in todo("amqp", "rejects", env=rabbit.env()).sortie
 
     r = todo("amqp", "rejects", "--requeue", env=rabbit.env())
-    assert r.code == 0 and "2 message(s) republié(s) sur todo.taches" in r.sortie
+    assert r.code == 0 and "2 message(s) republié(s) dans leur file d'origine" in r.sortie
     (remis,) = contenu(rabbit, "todo.taches.default")
     assert remis["proprietes"]["message_id"] == "r1" and "headers" not in remis["proprietes"]   # sans x-todo-* ni x-death
     assert [m["corps"] for m in contenu(rabbit, "todo.inconnu")] == ["Perdu"]   # toujours sans projet : de retour ici
