@@ -13,12 +13,15 @@ from .reglages import REGLAGES, chemin_config, modele_fichier, nom_variable, obt
 
 # Réglages secrets : `config show` n'en montre pas la valeur (`config get` la donne, pour un script)
 SECRETS = {("server", "token"), ("client", "token"), ("hooks", "webhook_token"), ("hooks", "webhook_secret"), ("inbox", "imap_password"), ("ai", "api_key"), ("server", "read_token"), ("mqtt", "password"), ("mqtt", "watch_password"),
-            ("mqtt", "listener_password")}
+            ("mqtt", "listener_password"), ("amqp", "password")}
 
 
 def _affichage(r, valeur):
     if (r.section, r.cle) in SECRETS and valeur:
         return "******** (masqué)"
+    if (r.section, r.cle) == ("amqp", "url") and valeur:
+        from .amqp import masquer_url
+        return masquer_url(valeur)
     if r.type == "bool":
         return "true" if valeur else "false"
     if (r.section, r.cle) == ("list", "limit") and valeur == 0:
@@ -38,7 +41,7 @@ def afficher_config(fmt="text"):
     if fmt == "json":
         print(json.dumps({
             "fichier": chemin, "fichier_origine": origine_chemin_config(), "fichier_existe": existe,
-            "reglages": [{"cle": cle, "valeur": _affichage(r, valeur) if (r.section, r.cle) in SECRETS else valeur, "origine": origine, "variable": nom_variable(r.section, r.cle)}
+            "reglages": [{"cle": cle, "valeur": _affichage(r, valeur) if (r.section, r.cle) in SECRETS | {("amqp", "url")} else valeur, "origine": origine, "variable": nom_variable(r.section, r.cle)}
                          for cle, valeur, origine, r in lignes],
             "rappels_coupes_par_commande": os.path.exists(config.REMIND_OFF),
         }, indent=2, ensure_ascii=False))

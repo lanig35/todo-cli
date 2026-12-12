@@ -33,6 +33,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Vues enregistrées : une commande de lecture et ses filtres mémorisés sous un nom, par projet (`view save`, `view run`)
 - Hooks : une commande de votre choix lancée après chaque modification (`[hooks] on_done`, `on_change`…), ou un webhook HTTP intégré (`webhook_url`)
 - MQTT 5 : l'état de chaque projet (compteurs, prochaine tâche, tâche en cours) en messages retenus, les modifications et les alertes d'échéance en QoS 1 avec durée de vie et file d'attente, sur un broker (Mosquitto…), par un client MQTT écrit à la main, sans dépendance (`[mqtt] host`, `todo mqtt`)
+- RabbitMQ (AMQP 0-9-1), connecteur optionnel avec `pika` : connexion, vérification et déclaration de la topologie d'entrée de tâches, une file quorum par projet (`[amqp] enabled`, `todo amqp`)
 - Interface texte `todo tui` (curses), cliente de l'API : utilisable en SSH
 - Interface web (Flask + Jinja + Bootstrap) servie par `todo serve`, à côté de l'API
 - API REST (Flask, optionnelle) : `todo serve` pour gérer les tâches à distance, avec jeton obligatoire et `ETag` / `If-Match` ; description OpenAPI et page Swagger UI (`/api/v1/docs`)
@@ -98,6 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
+| `amqp` | `check`, `setup`, `status` (connecteur RabbitMQ, optionnel) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -976,6 +978,35 @@ mosquitto_pub -q 1 -t todo/perso/inbox -m 'Acheter du pain demain #courses'   # 
 Installation de Mosquitto, comptes et droits (ACL, exemples vérifiés), TLS, broker dans le cloud, abonnements avec jokers,
 écouteur et détail des paquets octet par octet :
 [`docs/mqtt.md`](docs/mqtt.md).
+
+### RabbitMQ : le connecteur AMQP (optionnel)
+
+Un connecteur vers un broker **RabbitMQ** (AMQP 0-9-1), avec la bibliothèque `pika`. Il est **désactivé** par défaut et
+s'installe à part : sans lui, todo fonctionne comme avant. La 4.29.0 pose les fondations (connexion, topologie) ; l'entrée de
+tâches par une file par projet, les étapes confiées à des workers, les événements et les logs suivront.
+
+```ini
+[amqp]
+enabled = true                  # désactivé par défaut
+url = amqp://todo:mot-de-passe@serveur/todo     # amqps:// pour TLS ; ou host, port, vhost, username, password, tls, ca_file
+# timeout = 3                   # secondes pour joindre le broker
+# prefix = todo                 # todo.taches, todo.taches.<projet>, todo.rejets, todo.inconnu
+```
+
+```sh
+pip install 'todo-cli[amqp]'          # pika
+todo amqp check                       # connexion, version du broker, topologie présente ou non (rien n'est créé)
+todo amqp setup                       # déclarer exchanges, files quorum par projet et liaisons (idempotent ; --dry-run)
+todo amqp status                      # messages en attente et consommateurs, file par file
+```
+
+- **Topologie** : un exchange `topic` `todo.taches` (clé de routage = nom du projet), une file **quorum** par projet
+  `todo.taches.<projet>` (`x-delivery-limit = 5`, refus vers `todo.rejets`), et `todo.inconnu` pour un message adressé à un
+  projet qui n'existe pas (*alternate exchange*).
+- `config show` masque le mot de passe, y compris dans l'URL ; `admin doctor` signale pika absent ou une URL invalide.
+
+Préparation de RabbitMQ (vhost, utilisateur, droits, pare-feu Windows), topologie expliquée et tests avec un vrai broker :
+[`docs/amqp.md`](docs/amqp.md).
 
 ### API REST
 
