@@ -103,10 +103,19 @@ code, kbd { font-family: var(--bs-font-monospace); color: var(--lilas-texte); }
 .navbar-brand { font-weight: 800; letter-spacing: -.02em; }
 .navbar .nav-link { border-radius: 999px; padding-inline: .85rem !important; color: var(--encre-douce); font-weight: 600; }
 .navbar .nav-link:hover { color: var(--encre); background: var(--brume); }
-.navbar .nav-link[aria-current="page"] { color: var(--lilas-texte); background: var(--lilas); }
+.navbar .nav-link[aria-current="page"],
+.navbar .nav-link.dropdown-toggle.active { color: var(--lilas-texte); background: var(--lilas); }
+/* page rattachée à une section (fiche d'une tâche → Tâches) : même couleur, sans pastille */
+.navbar .nav-link[aria-current="true"] { color: var(--lilas-texte); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.dropdown-menu { border: 0; border-radius: .875rem; padding: .375rem; background: var(--feuille);
+  box-shadow: inset 0 0 0 1px var(--trait), 0 .75rem 2rem rgba(29, 37, 80, .10); }
+.dropdown-item { border-radius: .5rem; color: var(--encre); }
+.dropdown-item:hover, .dropdown-item:focus { background: var(--brume); color: var(--encre); }
+.dropdown-item:active, .dropdown-item[aria-current="page"] { background: var(--lilas); color: var(--lilas-texte); }
 
 /* ---------- Boutons ---------- */
 .btn { font-weight: 600; border-radius: var(--bs-border-radius); }
+.btn-group > .btn { white-space: nowrap; }
 .btn-primary {
   --bs-btn-bg: var(--encre); --bs-btn-border-color: var(--encre); --bs-btn-color: var(--feuille);
   --bs-btn-hover-bg: var(--lilas-texte); --bs-btn-hover-border-color: var(--lilas-texte); --bs-btn-hover-color: #fff;
@@ -119,15 +128,37 @@ code, kbd { font-family: var(--bs-font-monospace); color: var(--lilas-texte); }
   --bs-btn-active-bg: var(--brume); --bs-btn-active-color: var(--encre); --bs-btn-active-border-color: var(--trait);
 }
 
+.btn-success {
+  --bs-btn-bg: var(--menthe); --bs-btn-color: var(--menthe-texte); --bs-btn-border-color: transparent;
+  --bs-btn-hover-bg: var(--menthe); --bs-btn-hover-color: var(--menthe-texte); --bs-btn-hover-border-color: var(--menthe-texte);
+  --bs-btn-active-bg: var(--menthe); --bs-btn-active-color: var(--menthe-texte); --bs-btn-active-border-color: var(--menthe-texte);
+}
+.btn-danger {
+  --bs-btn-bg: var(--peche); --bs-btn-color: var(--peche-texte); --bs-btn-border-color: transparent;
+  --bs-btn-hover-bg: var(--peche); --bs-btn-hover-color: var(--peche-texte); --bs-btn-hover-border-color: var(--peche-texte);
+  --bs-btn-active-bg: var(--peche); --bs-btn-active-color: var(--peche-texte); --bs-btn-active-border-color: var(--peche-texte);
+}
+.btn-outline-danger {
+  --bs-btn-color: var(--peche-texte); --bs-btn-bg: var(--feuille); --bs-btn-border-color: var(--trait);
+  --bs-btn-hover-bg: var(--peche); --bs-btn-hover-color: var(--peche-texte); --bs-btn-hover-border-color: var(--peche);
+  --bs-btn-active-bg: var(--peche); --bs-btn-active-color: var(--peche-texte); --bs-btn-active-border-color: var(--peche);
+}
+.btn-link { --bs-btn-color: var(--encre-douce); --bs-btn-hover-color: var(--encre); --bs-btn-active-color: var(--encre); font-weight: 600; }
+.btn-close:focus-visible { outline-offset: 0; }
+.btn:disabled, .btn.disabled { --bs-btn-disabled-color: var(--encre-douce); --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: transparent; --bs-btn-disabled-opacity: 1; }
+td .btn:disabled { background: transparent; color: var(--encre-douce); }
+
 /* Actions de ligne (✓ ▶ ↺ ⏸) : pastilles pastel de 2,25 rem, cible tactile confortable */
-td .btn-sm, .carte .btn-sm {
+td .btn-sm, .carte .btn-sm, .list-group-item .btn-sm {
   min-width: 2.25rem; min-height: 2.25rem; padding: .25rem .5rem !important;
   border: 0; border-radius: .6rem; font-size: 1rem; line-height: 1.75rem;
 }
-td .btn-outline-success, .carte .btn-outline-success { background: var(--menthe); color: var(--menthe-texte); }
+td .btn-outline-success, .carte .btn-outline-success, .list-group-item .btn-outline-success { background: var(--menthe); color: var(--menthe-texte); }
+td .btn-outline-danger, .carte .btn-outline-danger, .list-group-item .btn-outline-danger { background: var(--peche); color: var(--peche-texte); }
 td .btn-outline-primary, .carte .btn-outline-primary { background: var(--lilas);  color: var(--lilas-texte); }
-td .btn-outline-secondary, .carte .btn-outline-secondary { background: var(--brume); color: var(--brume-texte); }
-td .btn-sm:hover, .carte .btn-sm:hover { filter: saturate(1.6) brightness(.96); }
+td .btn-outline-secondary, .carte .btn-outline-secondary, .list-group-item .btn-outline-secondary { background: var(--brume); color: var(--brume-texte); }
+td .btn-sm:hover, .carte .btn-sm:hover, .list-group-item .btn-sm:hover { filter: saturate(1.6) brightness(.96); }
 
 /* ---------- Champs ---------- */
 .form-control, .form-select, .input-group-text { border-color: var(--trait); background-color: var(--feuille); }
@@ -149,8 +180,24 @@ form.input-group:has(input[name="texte"]) .form-control:focus-visible { outline:
 .shadow-sm { box-shadow: none !important; }
 .card.shadow-sm { box-shadow: inset 0 0 0 1px var(--trait) !important; }
 
+.card-header { background: transparent; border-bottom-color: var(--trait); font-weight: 700; padding-block: .75rem; }
+/* carte d'alerte (agenda : « En retard ») : en-tête surligné plutôt qu'une bordure rouge */
+.card.border-danger { border: 0 !important; }
+.card.border-danger > .card-header { background: var(--peche); color: var(--peche-texte) !important; border-bottom: 0;
+  border-radius: var(--bs-border-radius-lg) var(--bs-border-radius-lg) 0 0; }
+.list-group { --bs-list-group-bg: var(--feuille); --bs-list-group-border-color: var(--trait); --bs-list-group-color: var(--encre);
+  --bs-list-group-active-bg: var(--lilas); --bs-list-group-active-color: var(--lilas-texte); --bs-list-group-active-border-color: var(--trait); }
+.list-group-item.active .text-body-secondary, .list-group-item.active .badge { color: var(--lilas-texte) !important; }
+
+/* Barres de progression (élément <progress> natif) */
+progress { appearance: none; -webkit-appearance: none; height: .5rem; border: 0; border-radius: 999px; overflow: hidden;
+  background: var(--brume); color: var(--menthe-texte); accent-color: var(--menthe-texte); }
+progress::-webkit-progress-bar { background: var(--brume); border-radius: 999px; }
+progress::-webkit-progress-value { background: var(--menthe-texte); border-radius: 999px; }
+progress::-moz-progress-bar { background: var(--menthe-texte); border-radius: 999px; }
+
 /* ---------- Tableau des tâches ---------- */
-.table { --bs-table-bg: transparent; --bs-table-hover-bg: var(--papier); --bs-table-color: var(--encre); margin-bottom: 0; }
+.table { --bs-table-active-bg: var(--lilas); --bs-table-active-color: var(--encre); --bs-table-bg: transparent; --bs-table-hover-bg: var(--papier); --bs-table-color: var(--encre); margin-bottom: 0; }
 .table > :not(caption) > * > * { padding: .8rem .75rem; border-bottom-color: var(--trait); }
 .table thead th { color: var(--encre-douce); font-weight: 600; font-size: .875rem; border-bottom-width: 1px; }
 .table tbody tr:last-child > * { border-bottom: 0; }
@@ -190,9 +237,10 @@ a.badge.text-bg-light:hover { background: var(--brume) !important; color: var(--
 .echeance-retard, .echeance-jour { font-weight: 700; padding: .15em .5em; border-radius: .35em .7em .45em .8em / .7em .35em .8em .45em; white-space: nowrap; }
 .echeance-retard { background: var(--peche); color: var(--peche-texte) !important; }
 .echeance-jour   { background: var(--citron); color: var(--citron-texte) !important; }
-/* repli pour les gabarits non modifiés */
-td .text-danger.fw-semibold { color: var(--peche-texte) !important; }
-td .text-warning-emphasis.fw-semibold { color: var(--citron-texte) !important; }
+/* textes de couleur de Bootstrap ramenés aux teintes foncées des surligneurs */
+.text-danger { color: var(--peche-texte) !important; }
+.text-warning-emphasis { color: var(--citron-texte) !important; }
+.text-success { color: var(--menthe-texte) !important; }
 
 /* ---------- Alertes ---------- */
 .alert { border: 0; border-radius: var(--bs-border-radius-lg); }
@@ -211,20 +259,23 @@ td .text-warning-emphasis.fw-semibold { color: var(--citron-texte) !important; }
 .tableau .carte { border-radius: .875rem; box-shadow: inset 0 0 0 1px var(--trait) !important; }
 .tableau .carte:hover { box-shadow: inset 0 0 0 1px var(--encre-douce) !important; }
 
-/* ---------- Petits écrans : chaque tâche devient un bloc lisible ---------- */
+/* ---------- Petits écrans : chaque tâche devient un bloc lisible ----------
+   Seulement les listes de tâches (classe .liste) ; les autres tableaux défilent de côté. */
 @media (max-width: 767.98px) {
-  .table-responsive { overflow: visible; }
-  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .table tbody tr {
-    display: grid; grid-template-columns: auto auto 1fr auto; align-items: center;
-    gap: .5rem .5rem; padding: .9rem .25rem; border-bottom: 1px solid var(--trait);
-  }
-  .table tbody tr:last-child { border-bottom: 0; }
-  .table > :not(caption) > * > td { display: block; padding: 0; border: 0; }
-  .table td:first-child { grid-column: 1 / 4; grid-row: 1; }
-  .table td.text-end { grid-column: 4; grid-row: 1; align-self: start; }
-  .table td:nth-child(4) { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0; }
-  .table td:nth-child(4):empty { display: none; }
+  .table-responsive:has(> .liste) { overflow: visible; }
+  .liste thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .liste tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .9rem .25rem;
+    border-bottom: 1px solid var(--trait); }
+  .liste tbody tr:last-child { border-bottom: 0; }
+  .table.liste > :not(caption) > * > td { display: block; padding: 0; border: 0; }
+  .liste td:first-child { flex: 1 1 0; min-width: 60%; }
+  .liste td.text-end { order: 1; align-self: flex-start; }
+  .liste td:not(:first-child):not(.text-end) { order: 2; }
+  .liste td:not(:first-child):not(.text-end):has(.badge ~ .badge, a.badge) { display: flex; flex-wrap: wrap; gap: .25rem; }
+  .liste td:empty { display: none; }
+  .liste td[data-label]::before { content: attr(data-label) " "; color: var(--encre-douce); font-size: .875rem; }
+  /* ligne de détails : forcer le retour après le titre et les actions */
+  .liste tbody tr::after { content: ""; order: 1; flex-basis: 100%; height: 0; }
 }
 
 /* ---------- Pied de page ---------- */

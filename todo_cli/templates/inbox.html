@@ -21,14 +21,14 @@
 {% else %}
 <div class="card shadow-sm"><div class="card-body p-2 p-md-3">
 <div class="table-responsive">
-<table class="table table-hover align-middle mb-0">
+<table class="table table-hover align-middle mb-0 liste">
   <thead><tr><th>Capture</th><th>Âge</th><th>Priorité</th><th>Échéance</th><th class="text-end">Actions</th></tr></thead>
   <tbody>
   {% for t in taches %}
   <tr>
     <td><a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none">{{ t.titre }}</a>
       {% for tag in t.tags %}{% if tag != marque %}<span class="badge text-bg-light border ms-1">{{ tag }}</span>{% endif %}{% endfor %}</td>
-    <td class="text-nowrap{% if t.age_jours >= 3 %} text-warning-emphasis fw-semibold{% endif %}">{{ t.age_jours }} j</td>
+    <td data-label="Âge" class="text-nowrap{% if t.age_jours >= 3 %} text-warning-emphasis fw-semibold{% endif %}">{{ t.age_jours }} j</td>
     <td>{{ priorite(t.priorite) }}</td>
     <td>{{ echeance(t) }}</td>
     <td class="text-end text-nowrap">

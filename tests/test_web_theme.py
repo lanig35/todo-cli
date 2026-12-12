@@ -1,10 +1,11 @@
 """Thème « Surligneurs » de l'interface web (4.35.0) : page en cours signalée dans le menu (`aria-current`), échéances
 dites en toutes lettres (« en retard », « aujourd'hui ») et pas seulement par la couleur, classes de priorité pour
-l'icône à trois barres, polices Atkinson Hyperlegible servies par jsdelivr (autorisé par la CSP)."""
+l'icône à trois barres, section en cours pour les sous-pages, listes de tâches en blocs sur téléphone (classe `liste`),
+polices Atkinson Hyperlegible servies par jsdelivr (autorisé par la CSP)."""
 import re
 
 from outils import jour
-from test_web import une, web  # noqa: F401  (fixture et utilitaire partagés)
+from test_web import JETON, Navigateur, serveur, une, web  # noqa: F401  (fixture et utilitaires partagés)
 
 
 def lien_courant(page):
@@ -46,3 +47,58 @@ def test_polices_et_feuille_de_style(web):
     assert "cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible-next" in page
     css = web.get("/static/app.css").text
     assert "--peche-texte" in css and ":focus-visible" in css and "prefers-reduced-motion" in css
+
+
+# ---------------------------------------------------------------- revue des autres pages
+def test_section_en_cours_pour_les_sous_pages(web):
+    t = une(web, "Détail")
+    page = web.get(f"/tasks/{t['id']}").text
+    assert 'href="/" aria-current="true"' in page and lien_courant(page) == []
+    assert 'href="/" aria-current="true"' in web.get(f"/tasks/{t['id']}/history").text
+
+
+def test_vue_en_cours_dans_le_menu(web):
+    une(web, "Urgente", prio="high")
+    assert web.todo("view", "save", "urgent", "list", "--prio", "high").code == 0
+    page = web.get("/views/urgent").text
+    assert 'dropdown-toggle active' in page
+    assert re.search(r'href="/views/urgent" aria-current="page"', page)
+
+
+def test_listes_de_taches_marquees_pour_le_telephone(web):
+    une(web, "Une")
+    assert 'class="table table-hover align-middle liste"' in web.get("/").text
+    assert web.todo("inbox", "add", "Idée à trier").code == 0
+    page = web.get("/inbox").text
+    assert 'liste"' in page and 'data-label="Âge"' in page
+
+
+def test_feuille_couvre_les_composants_des_autres_pages(web):
+    css = web.get("/static/app.css").text
+    for regle in (".btn-outline-danger", ".btn-success", ".card.border-danger", "progress::-webkit-progress-value",
+                  ".list-group-item.active", ".dropdown-item", "td[data-label]::before"):
+        assert regle in css, regle
+
+
+# ---------------------------------------------------------------- icône d'onglet
+def test_icone_declaree_dans_les_pages(web):
+    page = web.get("/").text
+    assert 'rel="icon" href="/static/favicon.svg" type="image/svg+xml"' in page
+    assert 'rel="apple-touch-icon" href="/static/apple-touch-icon.png"' in page
+
+
+def test_icones_servies(web):
+    svg = web.get("/static/favicon.svg")
+    assert svg.status_code == 200 and "<svg" in svg.text and "prefers-color-scheme: dark" in svg.text
+    for chemin in ("/static/favicon-32.png", "/static/apple-touch-icon.png", "/favicon.ico"):
+        r = web.get(chemin)
+        assert r.status_code == 200 and r.data[:8] == b"\x89PNG\r\n\x1a\n", chemin
+
+
+def test_icone_sans_connexion(todo, monkeypatch):
+    """L'onglet de la page de connexion a aussi son icône : /favicon.ico ne redirige pas vers /login."""
+    for k, v in todo.env.items():
+        monkeypatch.setenv(k, v)
+    b = Navigateur(serveur.creer_application(token=JETON), todo)
+    assert b.get("/favicon.ico").status_code == 200
+    assert 'href="/static/favicon.svg"' in b.get("/login").text

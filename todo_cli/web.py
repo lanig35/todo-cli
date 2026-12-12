@@ -200,7 +200,7 @@ def enregistrer(app, moteur, token):
     @app.before_request
     def garde():
         chemin = request.path
-        if chemin.startswith(PREFIXE) or chemin.startswith("/static/"):
+        if chemin.startswith(PREFIXE) or chemin.startswith("/static/") or chemin == "/favicon.ico":
             return None
         if request.method == "POST":
             voulu, fourni = session.get("csrf", ""), request.form.get("csrf", "")
@@ -209,6 +209,11 @@ def enregistrer(app, moteur, token):
         if chemin == "/login" or session.get("ok"):
             return None
         return redirect(url_for("connexion", next=request.full_path.rstrip("?")))
+
+    @app.get("/favicon.ico")
+    def favicon():
+        """Icône d'onglet pour les navigateurs qui la demandent à la racine (les pages la déclarent en SVG)."""
+        return app.send_static_file("favicon-32.png")
 
     @app.after_request
     def entetes(reponse):

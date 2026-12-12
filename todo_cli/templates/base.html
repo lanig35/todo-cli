@@ -1,9 +1,16 @@
+{%- set section = {'detail': 'accueil', 'page_historique': 'accueil', 'detail_archive': 'page_archive'}.get(request.endpoint) -%}
+{%- macro courant(ep) -%}
+{%- if request.endpoint == ep %} aria-current="page"{% elif section == ep %} aria-current="true"{% endif -%}
+{%- endmacro -%}
 <!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titre %}Tâches{% endblock %} · todo</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
         integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible-next@5.3.1/400.css">
@@ -26,19 +33,19 @@
     <div class="collapse navbar-collapse" id="menu">
       {% set n = nav() %}
       <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('accueil') }}"{% if request.endpoint == 'accueil' %} aria-current="page"{% endif %}>Tâches</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_boite') }}"{% if request.endpoint == 'page_boite' %} aria-current="page"{% endif %}>Boîte{% if n.a_trier %} <span class="badge text-bg-secondary">{{ n.a_trier }}</span>{% endif %}</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_tableau') }}"{% if request.endpoint == 'page_tableau' %} aria-current="page"{% endif %}>Tableau</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_agenda') }}"{% if request.endpoint == 'page_agenda' %} aria-current="page"{% endif %}>Agenda</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_stats') }}"{% if request.endpoint == 'page_stats' %} aria-current="page"{% endif %}>Statistiques</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_archive') }}"{% if request.endpoint == 'page_archive' %} aria-current="page"{% endif %}>Archive</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_projets') }}"{% if request.endpoint == 'page_projets' %} aria-current="page"{% endif %}>Projets</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_synchro') }}"{% if request.endpoint == 'page_synchro' %} aria-current="page"{% endif %}>Synchro{% if n.synchro and n.synchro.ancienne %} <span class="badge text-bg-warning" title="Synchronisation ancienne">!</span>{% endif %}</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('accueil') }}"{{ courant('accueil') }}>Tâches</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_boite') }}"{{ courant('page_boite') }}>Boîte{% if n.a_trier %} <span class="badge text-bg-secondary">{{ n.a_trier }}</span>{% endif %}</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_tableau') }}"{{ courant('page_tableau') }}>Tableau</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_agenda') }}"{{ courant('page_agenda') }}>Agenda</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_stats') }}"{{ courant('page_stats') }}>Statistiques</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_archive') }}"{{ courant('page_archive') }}>Archive</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_projets') }}"{{ courant('page_projets') }}>Projets</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_synchro') }}"{{ courant('page_synchro') }}>Synchro{% if n.synchro and n.synchro.ancienne %} <span class="badge text-bg-warning" title="Synchronisation ancienne">!</span>{% endif %}</a></li>
         {% if n.vues %}
         <li class="nav-item dropdown">
-          <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Vues</a>
+          <a class="nav-link dropdown-toggle{% if request.endpoint == 'page_vue' %} active{% endif %}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Vues</a>
           <ul class="dropdown-menu">
-            {% for v in n.vues %}<li><a class="dropdown-item" href="{{ url_for('page_vue', nom=v.vue) }}">{{ v.vue }}</a></li>{% endfor %}
+            {% for v in n.vues %}<li><a class="dropdown-item" href="{{ url_for('page_vue', nom=v.vue) }}"{% if request.endpoint == 'page_vue' and request.view_args.nom == v.vue %} aria-current="page"{% endif %}>{{ v.vue }}</a></li>{% endfor %}
           </ul>
         </li>
         {% endif %}
