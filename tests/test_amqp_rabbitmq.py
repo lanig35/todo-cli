@@ -5,6 +5,7 @@ peut déclarer et supprimer les exchanges et files `todo.*` : chaque test les su
 
     TODO_TEST_AMQP_URL=amqp://todo:secret@serveur/todo-test pytest -m rabbitmq
 """
+import json
 import os
 import warnings
 
@@ -135,3 +136,21 @@ def test_worker_py_fait_les_etapes_une_a_une(todo, broker):
     assert "étape « Démonter » faite (essai)" in r.sortie and "étape « Remonter » faite (essai)" in r.sortie
     assert "étape 1/2 : Démonter" in sortie and "étape 2/2 : Remonter" in sortie
     assert all(e["fait"] for e in todo.une("Réparer le vélo")["etapes"])
+
+
+# ---------------------------------------------------------------------------------------------- watch (4.32.0)
+def test_watch_recoit_une_copie(todo, broker):
+    import subprocess
+    import sys
+    import time
+    from outils import SCRIPT
+    assert todo("amqp", "setup", env=env()).code == 0
+    p = subprocess.Popen([sys.executable, "-B", str(SCRIPT), "amqp", "watch", "--count", "1", "--format", "json"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=todo._env(env()), cwd=todo.dossier)
+    time.sleep(1.5)                                     # le temps de déclarer sa file et de la lier
+    assert todo("amqp", "send", "Vu passer", env=env()).code == 0
+    sortie, erreur = p.communicate(timeout=20)
+    assert p.returncode == 0, erreur
+    assert json.loads(sortie)["body"] == "Vu passer"
+    d = {x["queue"]: x for x in todo("amqp", "status", "--format", "json", env=env()).json()}
+    assert d["todo.taches.default"]["messages"] == 1     # consume aura toujours le sien

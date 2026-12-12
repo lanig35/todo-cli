@@ -12,7 +12,8 @@ script, un automate, une autre application) peut créer des tâches dans la boî
 | 4.29.0 | connecteur : `[amqp]`, `todo amqp check`, `setup`, `status`, `admin doctor` |
 | 4.30.0 | entrée de tâches : `todo amqp consume`, `send`, `rejects` ; files suivant les projets créés, renommés, supprimés |
 | 4.31.0 | étapes confiées à des workers (`[amqp] steps`, `push-steps`, `flush`) ; `rejects --id`, `--edit` |
-| 4.32.0 à 4.35.0 (prévu) | `watch`, événements, logs, enrichissement IA réparti |
+| 4.32.0 | `todo amqp watch` : regarder passer les messages d'un exchange |
+| 4.33.0 à 4.35.0 (prévu) | événements, logs, enrichissement IA réparti |
 
 ## 1. Préparer RabbitMQ (serveur Windows, RabbitMQ 3.8)
 
@@ -370,7 +371,60 @@ rabbitmqctl.bat set_permissions -p todo worker "^$" "^todo\.resultats$" "^todo\.
 
 *configure* rien, *write* seulement l'exchange des résultats, *read* seulement les files d'étapes.
 
-## 7. Choix techniques
+## 7. Observer : `todo amqp watch` (4.32.0)
+
+L'équivalent de `todo mqtt watch` : voir en direct ce qui passe par un exchange.
+
+```console
+$ todo amqp watch                       # tout ce qui passe par todo.taches
+ ─── 👀 todo.taches · motif(s) # · serveur-windows:5672 ───
+  File todo.watch.pi4-4812 (temporaire) : une copie de chaque message, les autres consommateurs ne perdent rien. Ctrl+C pour arrêter.
+  17:17:32  todo.taches → maison  Acheter du pain demain
+            message_id=db58d5df-37b8-4b37-8332-94fe1b2753d5 · app_id=todo-cli
+  17:17:40  todo.taches → maison  {"titre": "Vélo", "priorite": "high"}
+            message_id=322ab4fa-1fc9-49cb-a08b-72645fe17ee1 · app_id=envoyer.py
+```
+
+```sh
+todo amqp watch -e etapes -k 'maison.#'     # les étapes envoyées aux workers du projet maison
+todo amqp watch -e etapes -k '*.atelier'    # celles de la catégorie atelier, tous projets
+todo amqp watch -e resultats                # les réponses des workers (correlation_id, app_id)
+todo amqp watch -e rejets                   # les messages mis de côté, avec leur raison
+todo amqp watch --durable archive           # file gardée : rattrape ce qui est passé pendant l'absence
+todo amqp watch --format json | jq .body    # une ligne JSON par message, pour un script
+```
+
+**Une copie, pas une prise.** `watch` déclare **sa propre file** et la lie à l'exchange : chaque message routé est copié dans
+toutes les files liées qui correspondent (*publish/subscribe*). `consume` et les workers reçoivent toujours le leur ;
+`todo amqp status` le montre. C'est toute la différence avec une file de travail, où les consommateurs d'une **même** file se
+partagent les messages.
+
+**Les motifs** (`-k`, répétable, `#` par défaut) suivent les règles des exchanges `topic` : les mots sont séparés par des
+points, `*` remplace exactement un mot, `#` zéro ou plusieurs. `maison.#` prend `maison.general` et `maison.atelier` ;
+`*.atelier` prend `maison.atelier` et `default.atelier`. Sur un exchange `fanout` (`rejets`, `resultats`, `inconnu`), le motif
+est ignoré : tout arrive.
+
+**File temporaire ou durable :**
+
+| | Sans option | `--durable NOM` |
+|---|---|---|
+| Nom | `todo.watch.<machine>-<pid>` | `todo.watch.NOM` |
+| Vie | `exclusive` : supprimée par le broker dès la déconnexion | durable : gardée entre deux lancements |
+| Pendant l'absence | rien n'est reçu | les messages s'accumulent (10 000 au plus : `x-max-length`, les plus anciens partent) |
+
+Pour voir la différence : `todo amqp watch --durable essai --seconds 1`, puis quelques `todo amqp send`, puis
+`todo amqp watch --durable essai` : les messages envoyés entre-temps arrivent d'un coup. Une file durable dont on n'a plus
+besoin se supprime dans l'interface de gestion (onglet *Queues*, *Delete*). Les liaisons s'ajoutent d'un lancement à l'autre :
+relancer avec un autre `-k` élargit ce que reçoit la file.
+
+**Pourquoi la file a un nom choisi par todo.** Une file sans nom reçoit du broker un nom `amq.gen-…` ; le compte `todo`, limité
+à `^todo\..*`, n'aurait pas le droit de la déclarer. `watch` nomme donc la sienne sous le préfixe de todo.
+
+Affichage : heure, exchange, clé de routage, première ligne du message (`--full` : en entier), et les propriétés utiles
+(`message_id`, `correlation_id`, `reply_to`, `app_id`, raison d'un rejet). Chaque message affiché est acquitté (retiré de la file
+de `watch`, jamais des autres). `--count N`, `--seconds S` ; Ctrl+C ou SIGTERM pour arrêter.
+
+## 8. Choix techniques
 
 - **pika**, la bibliothèque AMQP 0-9-1 de l'équipe RabbitMQ, en dépendance **optionnelle** (`pip install 'todo-cli[amqp]'`),
   importée seulement par `todo_cli/amqp.py`, et seulement quand une commande `todo amqp` en a besoin.
@@ -382,9 +436,9 @@ rabbitmqctl.bat set_permissions -p todo worker "^$" "^todo\.resultats$" "^todo\.
 - **Nom de connexion** : chaque connexion se présente comme `todo check (machine)`, `todo setup (machine)`… dans l'onglet
   *Connections* de l'interface de gestion.
 
-## 8. Tests
+## 9. Tests
 
-- `tests/test_amqp.py`, `tests/test_amqp_entree.py` et `tests/test_amqp_etapes.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par
+- `tests/test_amqp.py`, `tests/test_amqp_entree.py`, `tests/test_amqp_etapes.py` et `tests/test_amqp_watch.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par
   `PYTHONPATH`) imagine un broker dans un fichier JSON. Il répond comme RabbitMQ aux déclarations (404, 406, 403), route les
   messages (exchange par défaut, `fanout`, `topic` avec `*` et `#`, *alternate exchange*), gère consommateurs, acquittements,
   refus, *dead-lettering* avec `x-death` et `x-delivery-limit`, et peut couper la connexion ou être injoignable. Aucun réseau.

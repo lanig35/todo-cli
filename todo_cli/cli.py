@@ -1186,6 +1186,19 @@ def _args_amqp_rejets(p):
                    help="Ne viser que le(s) message(s) dont le message_id commence ainsi (voir la liste)")
 
 
+def _args_amqp_regarder(p):
+    _args_format(p)
+    p.add_argument('-e', '--exchange', default='taches', metavar='EXCHANGE',
+                   help="Exchange à observer : taches (défaut), etapes, resultats, rejets, inconnu… (préfixe ajouté) ou nom complet")
+    p.add_argument('-k', '--key', dest='motifs', action='append', metavar='MOTIF',
+                   help="Motif de clé de routage (répétable) : * = un mot, # = zéro ou plusieurs ; défaut #")
+    p.add_argument('--durable', metavar='NOM',
+                   help="File durable <préfixe>.watch.NOM, gardée entre deux lancements (rattrape ce qui est passé entre-temps)")
+    p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N messages")
+    p.add_argument('--seconds', dest='secondes', type=float, metavar='S', help="S'arrêter après S secondes")
+    p.add_argument('--full', dest='complet', action='store_true', help="Afficher le message entier (texte : première ligne sinon)")
+
+
 def _args_amqp_pousser(p):
     p.add_argument('id', type=str, help="UUID de la tâche (préfixe unique accepté), portant le tag des workers")
     _args_format(p)
@@ -1352,6 +1365,8 @@ _GROUPES = [
         ('send', 'amqp_send', _args_amqp_envoyer, "Publier une tâche dans la file du projet (-p), texte ou JSON", {}),
         ('rejects', 'amqp_rejects', _args_amqp_rejets,
          "Messages refusés et sans projet, avec la raison (--requeue, --drop, --id, --edit)", {}),
+        ('watch', 'amqp_watch', _args_amqp_regarder,
+         "Regarder passer les messages d'un exchange (une copie, rien n'est pris aux autres consommateurs)", {}),
         ('push-steps', 'amqp_push_steps', _args_amqp_pousser,
          "(Re)envoyer aux workers les étapes ouvertes d'une tâche #worker ([amqp] steps)", {}),
         ('flush', 'amqp_flush', _args_format, "Renvoyer les messages restés en file d'attente locale (broker injoignable)", {}),
@@ -1499,7 +1514,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
-                        'amqp_rejects', 'amqp_push_steps', 'amqp_flush')
+                        'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch')
 
 
 def _mode_verrou(args):
@@ -1513,7 +1528,8 @@ def _mode_verrou(args):
         return None                    # le verrou n'est pris qu'après la lecture du réseau, le temps d'appliquer (voir synchro.tirer)
     if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush', 'mqtt_listen'):
         return None                    # aucune lecture de la base
-    if c in ('amqp_check', 'amqp_setup', 'amqp_status', 'amqp_send', 'amqp_rejects', 'amqp_push_steps', 'amqp_flush'):
+    if c in ('amqp_check', 'amqp_setup', 'amqp_status', 'amqp_send', 'amqp_rejects', 'amqp_push_steps', 'amqp_flush',
+             'amqp_watch'):
         return None                    # seulement la liste des projets (des dossiers), jamais la base
     if c == 'amqp_consume':
         return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
@@ -2098,6 +2114,13 @@ def main():
             succes = amqp.commande_pousser_etapes(args.id, args.format)
         elif args.commande == 'amqp_flush':
             succes = amqp.commande_vider_sortie(args.format)
+        elif args.commande == 'amqp_watch':
+            if (args.nombre is not None and args.nombre < 1) or (args.secondes is not None and args.secondes <= 0):
+                journal.echec("invalid_value")
+                print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
+                sys.exit(1)
+            succes = amqp.commande_regarder(args.exchange, args.motifs, args.durable, args.nombre, args.secondes, args.format,
+                                            args.complet)
         else:
             succes = amqp.commande_rejets(args.remettre, args.supprimer, args.format, args.ident, args.editer)
     elif args.commande == 'view_save':
