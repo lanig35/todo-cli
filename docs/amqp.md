@@ -3,13 +3,14 @@
 Depuis la 4.29.0, todo-cli sait se connecter à un broker **RabbitMQ** (protocole AMQP 0-9-1). Le connecteur est **optionnel** :
 désactivé par défaut, il demande la bibliothèque `pika`, et sans lui todo fonctionne exactement comme avant.
 
-Cette première étape pose les fondations : la configuration, la connexion, et la **topologie** (exchanges, files et liaisons)
-que les étapes suivantes utiliseront pour faire entrer des tâches par une file par projet. Rien n'est encore publié ni consommé.
+La 4.29.0 a posé les fondations : la configuration, la connexion, et la **topologie** (exchanges, files et liaisons). La
+4.30.0 fait **entrer des tâches** par une file par projet : n'importe quel programme qui sait publier un message AMQP (un
+script, un automate, une autre application) peut créer des tâches dans la boîte de réception, même quand todo ne tourne pas.
 
 | Version | Ce qu'elle ajoute |
 |---|---|
 | 4.29.0 | connecteur : `[amqp]`, `todo amqp check`, `setup`, `status`, `admin doctor` |
-| 4.30.0 (prévu) | entrée de tâches : `todo amqp consume`, `send`, `rejects` |
+| 4.30.0 | entrée de tâches : `todo amqp consume`, `send`, `rejects` ; files suivant les projets créés, renommés, supprimés |
 | 4.31.0 (prévu) | étapes confiées à des workers |
 | 4.32.0 à 4.35.0 (prévu) | `watch`, événements, logs, enrichissement IA réparti |
 
@@ -132,7 +133,7 @@ $ todo amqp status
 ## 4. La topologie expliquée
 
 ```text
- producteur ──(clé « maison »)──► todo.taches (topic) ──► todo.taches.maison (quorum) ──► [4.30 : todo amqp consume]
+ producteur ──(clé « maison »)──► todo.taches (topic) ──► todo.taches.maison (quorum) ──► todo amqp consume ──► tâche
                                        │                         │
                      aucune file liée  │                         │ refusé, ou 5 livraisons sans succès
                                        ▼                         ▼
@@ -153,9 +154,8 @@ $ todo amqp status
 
 Tout est **durable** : exchanges, files et liaisons survivent à un redémarrage du broker.
 
-Pour voir le routage sans attendre la 4.30.0 : dans l'interface de gestion, exchange `todo.taches`, *Publish message* avec la
-clé `maison`, puis `todo amqp status` montre 1 message dans `todo.taches.maison` ; avec la clé `nimporte`, il arrive dans
-`todo.inconnu`.
+Pour voir le routage : dans l'interface de gestion, exchange `todo.taches`, *Publish message* avec la clé `maison`, puis
+`todo amqp status` montre 1 message dans `todo.taches.maison` ; avec la clé `nimporte`, il arrive dans `todo.inconnu`.
 
 ### Un élément « existe déjà avec d'autres réglages »
 
@@ -163,7 +163,122 @@ RabbitMQ refuse de redéclarer un élément avec d'autres propriétés (code 406
 `todo.inconnu` créée à la main, non durable. `setup` signale l'élément et continue avec les autres. Supprimez-le dans
 l'interface de gestion (onglet *Queues* ou *Exchanges*, *Delete*) s'il ne contient rien d'utile, puis relancez `setup`.
 
-## 5. Choix techniques
+## 5. Entrée de tâches (4.30.0)
+
+### Envoyer
+
+```sh
+todo -p maison amqp send "Acheter du pain demain #courses"            # texte : saisie rapide, une ligne = une tâche
+todo -p maison amqp send --json '{"titre": "Réparer le vélo", "priorite": "high", "etapes": ["Roue", "Chambre à air"]}'
+echo "Appeler le plombier" | todo -p maison amqp send                 # depuis l'entrée standard
+AMQP_URL=amqp://producteur:…@serveur/todo examples/amqp/envoyer.py maison "…"   # sans todo : pika seul
+```
+
+`send` publie sur `todo.taches` avec le nom du projet comme clé de routage, un message **persistant** (`delivery_mode = 2`), un
+`message_id`, `app_id = todo-cli` et `user_id` (le broker vérifie qu'il correspond au compte connecté), et attend la
+**confirmation du broker** (*publisher confirms*) : un ✅ veut dire que RabbitMQ a le message, même si le consommateur est
+arrêté. Un JSON mal formé est refusé avant l'envoi.
+
+L'interface de gestion suffit aussi : exchange `todo.taches`, *Publish message*, *Routing key* = le projet, et le texte dans
+*Payload*.
+
+### Les deux formats de message
+
+| `content_type` | Corps | Ce que fait le consommateur |
+|---|---|---|
+| `text/plain` (ou absent) | une ou plusieurs lignes en saisie rapide (`Payer la facture demain !high #maison`) | `todo inbox add -` : une ligne = une tâche, ligne indentée = description, 20 tâches au plus, doublons de la boîte ignorés |
+| `application/json` (ou absent, avec un corps qui commence par `{`) | un objet aux **mêmes champs que `POST /api/v1/tasks`** : `titre` (obligatoire), `description`, `priorite`, `date_echeance`, `date_debut`, `recurrence`, `tags`, `apres`, `etapes`, `saisie_rapide` | `todo add` avec les options correspondantes ; le titre est pris tel quel (sauf `"saisie_rapide": true`) |
+
+Dans les deux cas, la tâche porte le tag `inbox` (elle passe par le tri, comme un courriel ou une capture MQTT), et son
+historique note **`via amqp`** (`todo task history`). Le projet vient de la file, jamais du contenu : un message ne peut pas
+viser un autre projet que celui de sa clé de routage. 10 000 octets au plus.
+
+### Consommer : `todo amqp consume`
+
+```console
+$ todo amqp consume
+2026-12-12 14:36:38  👂 Consommation des files todo.taches.<projet> sur serveur-windows:5672, vhost « todo »
+2026-12-12 14:36:38  ✅ Connecté à serveur-windows:5672 (RabbitMQ 3.8.0) ; 2 file(s) : todo.taches.default, todo.taches.maison
+2026-12-12 14:36:38  📥 maison : « Acheter du pain » (9ebf408f)
+2026-12-12 14:36:38  ⚠️  maison : « titre » est obligatoire → todo.rejets
+2026-12-12 14:36:38  ·  maison : déjà dans la boîte (doublon ignoré)
+^C
+2026-12-12 14:40:02  👋 Arrêt : 3 message(s) traité(s), 1 tâche(s) créée(s), 1 refus.
+```
+
+Le consommateur s'abonne à la file de chaque projet, sur un seul canal, et traite les messages un par un :
+
+1. **Création par la CLI**, dans un sous-processus (`todo inbox add` ou `todo add`, avec `TODO_VIA=amqp`), comme
+   `todo mqtt listen` et l'API REST : le texte reçu n'est qu'une donnée, jamais une commande ; hooks, webhook, MQTT et journal
+   des changements réagissent comme pour une saisie au clavier.
+2. **Acquittement après la création** (`basic_ack`) : si le consommateur s'arrête ou plante avant, le message n'est pas perdu,
+   RabbitMQ le redonne au prochain consommateur.
+3. **Refus définitif** (JSON invalide, champ inconnu, titre vide, date illisible, message vide ou trop long, projet disparu) :
+   une copie part dans `todo.rejets` avec la raison dans l'en-tête `x-todo-reason` (et `x-todo-project`, `x-todo-queue`),
+   confirmée par le broker, puis l'original est acquitté. `todo amqp rejects` affiche la raison.
+4. **Échec passager** (base verrouillée par une autre commande, délai dépassé) : après 2 s, le message est rendu au broker
+   (`basic_nack`, `requeue`). La file **quorum** compte les livraisons : au-delà de `x-delivery-limit` (5), RabbitMQ envoie lui-même
+   le message vers `todo.rejets` (*dead-lettering*), avec l'en-tête `x-death` (`reason = delivery_limit`). Un message qui
+   échoue sans fin ne bloque donc pas la file.
+5. **Une seule fois par message** : la livraison est « au moins une fois » (un arrêt entre la création et l'acquittement fait
+   revenir le message). Le consommateur garde dans `amqp_recus.json` (dossier de stockage) le `message_id` des messages traités,
+   par projet, pendant `[amqp] retention` jours (7) ; un message sans `message_id` est reconnu à l'empreinte de son contenu. Et
+   pour le texte, l'anti-doublon de `inbox add` ignore une ligne identique à une tâche encore dans la boîte.
+
+Et autour :
+
+- **`prefetch`** (`[amqp] prefetch`, 10) : nombre de messages que le broker confie d'avance au consommateur, avant
+  acquittement (`basic.qos`). Avec `--count N`, jamais plus que N : les messages non traités restent dans la file.
+- **Nouveaux projets** : la liste des projets est relue toutes les `[amqp] refresh` secondes (60) ; la file d'un projet créé
+  est déclarée et écoutée, celle d'un projet supprimé abandonnée.
+- **Connexion perdue ou broker injoignable** : le consommateur ne s'arrête pas, il réessaie (1 s, 2 s, 5 s… jusqu'à 5 min) ;
+  les messages en cours non acquittés reviennent dans leur file.
+- **Arrêt** : Ctrl+C ou SIGTERM (arrêt du service) finissent le message en cours, puis ferment la connexion ; code 0.
+  `--count N` et `--seconds S` pour un essai. `--format json` : une ligne JSON par événement (`start`, `connected`, `created`,
+  `duplicate`, `rejected`, `retry`, `disconnected`, `stop`).
+- **Service systemd** : `examples/amqp/todo-amqp-consume.service`, sur la machine qui porte la base todo.
+- **Sans topologie** (`setup` jamais lancé) : le consommateur le dit et réessaie, sans rien créer d'autre que la file des projets.
+
+### Les messages mis de côté : `todo amqp rejects`
+
+```console
+$ todo amqp rejects --format plain
+todo.rejets	maison	« titre » est obligatoire	{"titre": "", "priorite": "high"}
+todo.rejets	maison	échecs répétés (x-delivery-limit atteint) (todo.taches.maison)	Bloquée par le verrou
+todo.inconnu	nulle	aucune file pour cette clé : projet inconnu du broker	Perdu
+```
+
+- Sans option, la liste ne retire rien : les messages sont lus (`basic_get`) puis rendus.
+- `--requeue` les republie sur `todo.taches` avec leur clé d'origine, sans les en-têtes `x-todo-*` ni `x-death` : après avoir
+  créé le projet manquant, ou levé le verrou, ils sont traités normalement. Un message toujours invalide revient en rejet.
+- `--drop` les supprime.
+
+### Les files suivent les projets
+
+Si le connecteur est activé, `todo project create` déclare la file du nouveau projet ; `rename` déclare la nouvelle file et
+supprime l'ancienne si elle est vide (une file ne se renomme pas dans RabbitMQ) ; `delete` supprime la file si elle est vide.
+Une file qui contient encore des messages est gardée, avec un avertissement. Broker injoignable : un avertissement, jamais un
+échec de la commande ; `todo amqp setup` rattrapera.
+
+### Un compte par producteur
+
+Un script ou un automate qui ne fait qu'envoyer des tâches n'a pas besoin du compte `todo`. Un compte qui ne peut **qu'écrire
+sur `todo.taches`**, et seulement pour certains projets grâce aux **permissions de topic** (RabbitMQ 3.7 et plus, pour les
+exchanges de type `topic`) :
+
+```bat
+rabbitmqctl.bat add_user producteur "son-mot-de-passe"
+rabbitmqctl.bat set_permissions -p todo producteur "^$" "^todo\.taches$" "^$"
+rabbitmqctl.bat set_topic_permissions -p todo producteur todo.taches "^(maison|perso)$" "^$"
+```
+
+Les trois premières expressions : *configure* rien, *write* seulement `todo.taches`, *read* rien. La dernière ligne limite les
+clés de routage (les projets) auxquelles il peut écrire : une publication vers `default` est refusée par le broker (403,
+`write access to topic 'default' in exchange 'todo.taches' … refused`). Avec `rabbitmqadmin` :
+`declare permission vhost=todo user=producteur configure='^$' write='^todo\.taches$' read='^$'` puis
+`declare topic_permission vhost=todo user=producteur exchange=todo.taches write='^(maison|perso)$' read='^$'`.
+
+## 6. Choix techniques
 
 - **pika**, la bibliothèque AMQP 0-9-1 de l'équipe RabbitMQ, en dépendance **optionnelle** (`pip install 'todo-cli[amqp]'`),
   importée seulement par `todo_cli/amqp.py`, et seulement quand une commande `todo amqp` en a besoin.
@@ -175,11 +290,12 @@ l'interface de gestion (onglet *Queues* ou *Exchanges*, *Delete*) s'il ne contie
 - **Nom de connexion** : chaque connexion se présente comme `todo check (machine)`, `todo setup (machine)`… dans l'onglet
   *Connections* de l'interface de gestion.
 
-## 6. Tests
+## 7. Tests
 
-- `tests/test_amqp.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par `PYTHONPATH`) imagine un broker dans un
-  fichier JSON. Il répond comme RabbitMQ aux déclarations (404, 406, 403), simule un broker injoignable ou un refus
-  d'identifiants, et note chaque connexion. Aucun réseau.
+- `tests/test_amqp.py` et `tests/test_amqp_entree.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par
+  `PYTHONPATH`) imagine un broker dans un fichier JSON. Il répond comme RabbitMQ aux déclarations (404, 406, 403), route les
+  messages (exchange par défaut, `fanout`, `topic` avec `*` et `#`, *alternate exchange*), gère consommateurs, acquittements,
+  refus, *dead-lettering* avec `x-death` et `x-delivery-limit`, et peut couper la connexion ou être injoignable. Aucun réseau.
 - `tests/test_amqp_rabbitmq.py` : les mêmes commandes contre un **vrai** RabbitMQ, ignorés sans broker de test :
 
   ```sh

@@ -3,6 +3,40 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.30.0] - 2026-12-12
+
+**RabbitMQ : l'entrée de tâches par une file par projet (`todo amqp consume`, `send`, `rejects`).**
+
+### Ajouté
+
+- `todo amqp consume` : consommateur permanent des files `todo.taches.<projet>`. Chaque message devient une tâche de la boîte de
+  réception (tag `inbox`), créée **par la CLI** dans un sous-processus comme pour `mqtt listen` et l'API : `todo inbox add` pour
+  un texte (saisie rapide, une ligne = une tâche, ligne indentée = description, doublons de la boîte ignorés), `todo add` pour
+  un objet JSON aux mêmes champs que `POST /api/v1/tasks` (`titre`, `description`, `priorite`, `date_echeance`, `date_debut`,
+  `recurrence`, `tags`, `apres`, `etapes`). L'historique note `via amqp`.
+  - Acquittement **après** la création ; refus définitif (JSON invalide, champ inconnu, titre vide, date illisible, message vide
+    ou de plus de 10 000 octets, projet disparu) : copie dans `todo.rejets` avec la raison (en-têtes `x-todo-reason`,
+    `x-todo-project`, `x-todo-queue`), confirmée par le broker, puis acquittement de l'original.
+  - Échec passager (base verrouillée, délai dépassé) : message rendu au broker après 2 s ; la file quorum le met en rejet
+    elle-même après `x-delivery-limit` (5) livraisons (`x-death`, `reason = delivery_limit`).
+  - Un même message n'est traité qu'une fois : registre `amqp_recus.json` des `message_id` (empreinte du contenu sans
+    `message_id`), gardés `[amqp] retention` jours (7).
+  - `[amqp] prefetch` (10) ; avec `--count N`, jamais plus de N messages confiés, et plus aucun après le dernier.
+  - Projets créés ou supprimés pris en compte toutes les `[amqp] refresh` secondes (60), sans redémarrer.
+  - Reconnexion automatique (1 s, 2 s, 5 s… jusqu'à 5 min) ; arrêt propre sur Ctrl+C et SIGTERM ; `--count`, `--seconds` ;
+    formats text (horodaté) et json (une ligne par événement).
+- `todo amqp send` : publie une tâche (texte, ou `--json`) sur `todo.taches` avec la clé du projet (`-p`), persistante, avec un
+  `message_id`, `app_id` et `user_id`, et attend la confirmation du broker (*publisher confirms*). Entrée standard sans texte.
+- `todo amqp rejects` : messages de `todo.rejets` et `todo.inconnu`, avec le projet et la raison (`x-todo-reason`, ou `x-death`
+  traduit), sans les retirer ; `--requeue` les republie avec leur clé d'origine, `--drop` les supprime.
+- `project create`, `rename`, `delete` : déclarent la file du nouveau projet et suppriment celle de l'ancien si elle est vide
+  (gardée sinon, avec un avertissement) ; jamais d'échec de la commande si le broker est injoignable.
+- `examples/amqp/` : `envoyer.py` (producteur avec pika seul), `todo-amqp-consume.service` (service utilisateur systemd).
+- `docs/amqp.md` : entrée de tâches (formats, acquittement, refus, limite de livraisons, idempotence, rejets), compte de
+  producteur limité à certains projets par les permissions de topic. README.
+- Tests : le faux pika route les messages (`fanout`, `topic`, *alternate exchange*), gère consommateurs, acquittements, refus,
+  *dead-lettering* et coupures ; parcours de bout en bout contre un vrai RabbitMQ (`-m rabbitmq`).
+
 ## [4.29.0] - 2026-12-12
 
 **RabbitMQ : le connecteur AMQP, optionnel (`todo amqp check`, `setup`, `status`).**
@@ -1429,6 +1463,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.30.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.30.0
 [4.29.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.29.0
 [4.28.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.28.0
 [4.27.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.27.0

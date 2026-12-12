@@ -71,3 +71,44 @@ def test_conflit_signale(todo, broker):
     broker.queue_declare("todo.inconnu", durable=False)                    # même nom, autres réglages
     r = todo("amqp", "setup", env=env())
     assert r.code == 1 and "file todo.inconnu : existe déjà avec d'autres réglages" in r.sortie
+
+
+# ---------------------------------------------------------------------------------------------- entrée de tâches (4.30.0)
+def test_send_consume_de_bout_en_bout(todo, broker):
+    assert todo("amqp", "setup", env=env()).code == 0
+    assert todo("amqp", "send", "Acheter du pain demain #courses", env=env()).code == 0
+    assert todo("amqp", "send", "--json", '{"titre": "Vélo", "etapes": ["Roue"]}', env=env()).code == 0
+    assert todo("amqp", "send", "--json", '{"titre": ""}', env=env()).code == 0
+    r = todo("amqp", "consume", "--count", "3", env=env())
+    assert r.code == 0, r.texte
+    assert "2 tâche(s) créée(s), 1 refus" in r.sortie
+    assert "inbox" in todo.une("Acheter du pain")["tags"] and todo.une("Vélo")["etapes"][0]["texte"] == "Roue"
+    d = {x["queue"]: x for x in todo("amqp", "status", "--format", "json", env=env()).json()}
+    assert d["todo.taches.default"]["messages"] == 0
+    (m,) = todo("amqp", "rejects", "--format", "json", env=env()).json()["messages"]
+    assert m["reason"] == "« titre » est obligatoire" and m["project"] == "default"
+    assert "1 message(s) supprimé(s)" in todo("amqp", "rejects", "--drop", env=env()).sortie
+
+
+def test_consume_rend_les_messages_non_traites(todo, broker):
+    assert todo("amqp", "setup", env=env()).code == 0
+    for texte in ("Un", "Deux", "Trois"):
+        broker.basic_publish("todo.taches", "default", texte.encode())
+    assert todo("amqp", "consume", "--count", "1", env=env()).code == 0
+    assert [t["titre"] for t in todo.taches().values()] == ["Un"]
+    d = {x["queue"]: x for x in todo("amqp", "status", "--format", "json", env=env()).json()}
+    assert d["todo.taches.default"]["messages"] == 2
+
+
+def test_exemple_envoyer_py(todo, broker):
+    """examples/amqp/envoyer.py : un producteur avec pika seul, sans todo."""
+    import subprocess
+    import sys
+    from outils import RACINE
+    assert todo("amqp", "setup", env=env()).code == 0
+    p = subprocess.run([sys.executable, str(RACINE / "examples" / "amqp" / "envoyer.py"), "default", "--json",
+                        '{"titre": "Depuis le script", "priorite": "high"}'], capture_output=True, text=True,
+                       env={**os.environ, "AMQP_URL": URL}, timeout=30)
+    assert p.returncode == 0 and "Envoyé à default" in p.stdout, p.stderr
+    assert todo("amqp", "consume", "--count", "1", env=env()).code == 0
+    assert todo.une("Depuis le script")["priorite"] == "high"

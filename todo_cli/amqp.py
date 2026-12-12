@@ -474,3 +474,521 @@ def constats_diagnostic():
     except ErreurAmqp as e:
         resultats.append((e.code, str(e)))
     return resultats
+
+
+# ================================================================================================ entrée de tâches (4.30.0)
+# `todo amqp consume` lit la file de chaque projet et crée les tâches **par la CLI**, dans un sous-processus, comme
+# `todo mqtt listen` : `todo inbox add -` pour un message texte (saisie rapide, une ligne = une tâche), `todo add` pour un
+# message JSON (mêmes champs que POST /api/v1/tasks). Le texte reçu n'est qu'une donnée ; l'historique note `via amqp`.
+# Le message n'est acquitté qu'après la création : un consommateur arrêté avant rend le message au broker.
+MAX_OCTETS = 10_000
+MAX_TACHES = 20
+ATTENTES = (1, 2, 5, 10, 30, 60, 120, 300)          # délais avant de se reconnecter (secondes), puis 300 s
+PAUSE_ECHEC = 2                                      # secondes avant de rendre un message en échec passager (pas de boucle folle)
+JSON_TYPE = "application/json"
+REGISTRE = "amqp_recus.json"
+MAX_REGISTRE = 10_000                                # message_id gardés au plus par projet
+
+
+class Issue(NamedTuple):
+    """Ce qu'est devenu un message : `cree` (tâches), `doublon` (déjà traité), `refus` (définitif) ou `passager` (à réessayer)."""
+    sorte: str
+    taches: list = []
+    raison: str = ""
+
+
+def _programme_cli():
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return f"import sys; sys.path.insert(0, {racine!r}); sys.argv[0] = 'todo'; from todo_cli.cli import executer; executer()"
+
+
+def executer_cli(argv, entree=None, delai=60):
+    """Lance `todo argv` (sortie JSON) avec TODO_VIA=amqp : (code, résultat JSON ou None, stderr) ; code None si le délai expire."""
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k not in ("TODO_FORMAT", "TODO_PROJECT", "TODO_IN_HOOK")}
+    env.update(NO_COLOR="1", TODO_VIA="amqp")
+    try:
+        fin = argv.index("--") if "--" in argv else len(argv)   # les options avant `--` : après, ce sont des données
+        argv = [*argv[:fin], "--format=json", "--color=never", *argv[fin:]]
+        r = subprocess.run([sys.executable, "-c", _programme_cli(), *argv], input=entree or "",
+                           capture_output=True, text=True, timeout=delai, env=env)
+    except subprocess.TimeoutExpired:
+        return None, None, f"la commande a dépassé {delai} s"
+    try:
+        resultat = json.loads(r.stdout)
+    except ValueError:
+        resultat = None
+    return r.returncode, resultat if isinstance(resultat, dict) else None, r.stderr
+
+
+def _derniere_ligne(texte):
+    lignes = [l.strip() for l in (texte or "").strip().splitlines() if l.strip()]
+    return lignes[-1].replace("❌ Erreur :", "").strip() if lignes else ""
+
+
+def _issue_cli(code, resultat, erreur):
+    """Issue d'un appel à la CLI : tâches créées, doublon (rien créé sans erreur), refus, ou passager (verrou, délai)."""
+    if code is None:
+        return Issue("passager", raison=erreur)
+    if code == 0 and resultat is not None:
+        taches = [{"id": t["id"], "titre": t.get("titre", "")} for t in resultat.get("tasks", [])]
+        return Issue("cree", taches) if taches else Issue("doublon", raison="déjà dans la boîte (doublon ignoré)")
+    raisons = (resultat or {}).get("errors") or []
+    message = _derniere_ligne(erreur) or (raisons[0] if raisons else f"code {code}")
+    if "db_locked" in raisons or "verrou" in (erreur or "").lower():
+        return Issue("passager", raison=message)
+    return Issue("refus", raison=message)
+
+
+def est_json(proprietes, corps):
+    """Le message est-il du JSON ? Son content_type le dit ; sans content_type, un corps qui commence par `{`."""
+    type_ = (getattr(proprietes, "content_type", None) or "").split(";")[0].strip().lower()
+    return type_ == JSON_TYPE or (not type_ and corps.lstrip().startswith("{"))
+
+
+def creer_taches(projet, corps, json_):
+    """Crée les tâches d'un message (texte déjà décodé) dans la boîte de `projet` ; retourne une Issue."""
+    if not corps.strip():
+        return Issue("refus", raison="message vide")
+    if not json_:
+        argv = ["inbox", "add", "-", f"--project={projet}", "--max", str(MAX_TACHES)]
+        return _issue_cli(*executer_cli(argv, entree=corps))
+    from .serveur import ErreurApi, options_ajout     # mêmes champs, mêmes contrôles que POST /api/v1/tasks
+    try:
+        donnees = json.loads(corps)
+    except ValueError as e:
+        return Issue("refus", raison=f"JSON invalide ({e})")
+    if not isinstance(donnees, dict):
+        return Issue("refus", raison="le JSON doit être un objet : {\"titre\": …}")
+    tags = donnees.get("tags") or []
+    if isinstance(tags, str):
+        tags = [t for t in tags.split(",") if t.strip()]
+    donnees = {**donnees, "tags": tags + ([] if "inbox" in tags else ["inbox"])} if isinstance(tags, list) else donnees
+    try:
+        titre, options = options_ajout(donnees)
+    except ErreurApi as e:
+        return Issue("refus", raison=e.message)
+    return _issue_cli(*executer_cli(["add", f"--project={projet}", *options, "--", titre]))
+
+
+# ---------------------------------------------------------------------------------------------- registre des messages traités
+def _chemin_registre():
+    return os.path.join(config.dossier(), REGISTRE)
+
+
+def _lire_registre():
+    try:
+        with open(_chemin_registre(), encoding="utf-8") as f:
+            donnees = json.load(f)
+        return donnees if isinstance(donnees, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def identifiant_message(projet, proprietes, octets):
+    """message_id du producteur, sinon empreinte du contenu (un renvoi du même message garde la même)."""
+    import hashlib
+    mid = getattr(proprietes, "message_id", None)
+    if mid:
+        return str(mid)[:200]
+    return "sha256:" + hashlib.sha256(projet.encode() + b"\0" + octets).hexdigest()[:32]
+
+
+def deja_traite(projet, mid):
+    return mid in _lire_registre().get(projet, {})
+
+
+def noter_traite(projet, mid):
+    """Ajoute le message au registre (purgé : `[amqp] retention` jours, MAX_REGISTRE par projet). N'échoue jamais."""
+    from datetime import datetime, timedelta
+    try:
+        registre = _lire_registre()
+        maintenant = datetime.now()
+        limite = (maintenant - timedelta(days=reglages.obtenir("amqp", "retention"))).isoformat(timespec="seconds")
+        recus = {k: v for k, v in registre.get(projet, {}).items() if isinstance(v, str) and v >= limite}
+        recus[mid] = maintenant.isoformat(timespec="seconds")
+        registre[projet] = dict(sorted(recus.items(), key=lambda kv: kv[1])[-MAX_REGISTRE:])
+        chemin = _chemin_registre()
+        temporaire = chemin + ".tmp"
+        with open(temporaire, "w", encoding="utf-8") as f:
+            json.dump(registre, f, ensure_ascii=False)
+        os.replace(temporaire, chemin)
+    except OSError as e:
+        journal.avertir("amqp_registry", detail=str(e))
+
+
+# ---------------------------------------------------------------------------------------------- noms
+def nom_exchange_taches():
+    return f"{prefixe()}.taches"
+
+
+def nom_file(projet):
+    return f"{prefixe()}.taches.{projet}"
+
+
+def nom_rejets():
+    return f"{prefixe()}.rejets"
+
+
+def nom_inconnu():
+    return f"{prefixe()}.inconnu"
+
+
+def _elements_projet(projet):
+    return [e for e in topologie([projet]) if e.nom == nom_file(projet)]
+
+
+# ---------------------------------------------------------------------------------------------- `todo amqp consume`
+class _Arret(BaseException):
+    """SIGTERM reçu (arrêt du service) : on sort proprement, comme avec Ctrl+C (BaseException : jamais pris pour une panne)."""
+
+
+class _Journal:
+    """Lignes du consommateur : texte horodaté (journalctl les garde), ou une ligne JSON par événement (`--format json`)."""
+
+    def __init__(self, fmt):
+        self.fmt = "json" if fmt == "json" else "text"
+
+    def __call__(self, evenement, texte, **champs):
+        from datetime import datetime
+        if self.fmt == "json":
+            ligne = json.dumps({"time": datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"), "event": evenement, **champs},
+                               ensure_ascii=False)
+        else:
+            ligne = f"{couleurs.CLR_DIM}{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{couleurs.CLR_RESET}  {texte}"
+        sys.stdout.write(ligne + "\n")              # une seule écriture : un SIGTERM ne coupe pas une ligne en deux
+        sys.stdout.flush()
+
+
+def _entetes_rejet(projet, file, cle, raison):
+    return {"x-todo-reason": raison[:500], "x-todo-project": projet, "x-todo-queue": file, "x-todo-routing-key": cle or projet}
+
+
+def rejeter(conn, canal, methode, proprietes, octets, projet, raison):
+    """Refus définitif : une copie part vers <préfixe>.rejets avec la raison (en-têtes x-todo-*), confirmée par le broker,
+    puis l'original est acquitté. Sans confirmation, le message est rendu tel quel (basic_reject → dead-letter)."""
+    pika = conn.pika
+    entetes = dict(getattr(proprietes, "headers", None) or {})
+    entetes.update(_entetes_rejet(projet, nom_file(projet), methode.routing_key, raison))
+    copie = pika.BasicProperties(content_type=getattr(proprietes, "content_type", None), message_id=getattr(proprietes, "message_id", None),
+                                 app_id=getattr(proprietes, "app_id", None), timestamp=getattr(proprietes, "timestamp", None),
+                                 headers=entetes, delivery_mode=2)
+    try:
+        canal.basic_publish(nom_rejets(), methode.routing_key or projet, octets, properties=copie)
+    except (pika.exceptions.NackError, pika.exceptions.UnroutableError):
+        canal.basic_reject(methode.delivery_tag, requeue=False)   # copie refusée : dead-letter classique, sans la raison
+        return
+    canal.basic_ack(methode.delivery_tag)
+
+
+def commande_consommer(nombre=None, secondes=None, fmt="text"):
+    """`amqp consume` : consommateur permanent des files d'entrée (voir plus haut). Ctrl+C ou SIGTERM : arrêt propre, code 0 ;
+    `--count` et `--seconds` pour un essai. Le broker injoignable n'arrête pas le consommateur : il réessaie."""
+    import signal
+    import time
+    if not _prerequis():
+        return False
+    try:
+        pika_()
+        cible()
+    except ErreurAmqp as e:
+        return _erreur(str(e), e.code)
+    noter = _Journal(fmt)
+    stats = {"messages": 0, "taches": 0, "refus": 0, "max": nombre}
+
+    def arreter(*_):
+        raise _Arret()
+    precedent = signal.signal(signal.SIGTERM, arreter)
+    fin = None if secondes is None else time.monotonic() + secondes
+    essai, conn = 0, None
+    noter("start", f"👂 Consommation des files {nom_file('<projet>')} sur {cible().adresse()}, vhost « {cible().vhost} »",
+          broker=cible().adresse(), vhost=cible().vhost)
+    try:
+        while (nombre is None or stats["messages"] < nombre) and (fin is None or time.monotonic() < fin):
+            try:
+                conn = connecter("consume")
+                _boucle(conn, noter, stats, nombre, fin)
+                conn.fermer()
+                conn = None
+                break
+            except Exception as e:
+                if not isinstance(e, ErreurAmqp) and not (conn is not None and isinstance(e, conn.pika.exceptions.AMQPError)):
+                    raise                                   # une vraie erreur du programme : pas une panne de réseau
+                if conn is not None:
+                    conn.fermer()
+                    conn = None
+                attente = ATTENTES[min(essai, len(ATTENTES) - 1)]
+                essai += 1
+                raison = str(e) if isinstance(e, ErreurAmqp) else f"connexion perdue ({type(e).__name__})"
+                noter("disconnected", f"❌ {raison} ; nouvelle tentative dans {attente} s", error=raison, retry_in=attente)
+                journal.avertir("amqp_consume_disconnected", detail=raison)
+                if fin is not None:
+                    attente = min(attente, max(0, fin - time.monotonic()))
+                time.sleep(attente)
+    except (KeyboardInterrupt, _Arret):
+        if conn is not None:
+            conn.fermer()
+        if fmt != "json":
+            print()
+    finally:
+        signal.signal(signal.SIGTERM, precedent)
+    noter("stop", f"👋 Arrêt : {stats['messages']} message(s) traité(s), {stats['taches']} tâche(s) créée(s), "
+                  f"{stats['refus']} refus.", messages=stats["messages"], created=stats["taches"], rejected=stats["refus"])
+    journal.informer("amqp_consume_stop", messages=stats["messages"], created=stats["taches"], rejected=stats["refus"])
+    return True
+
+
+def _boucle(conn, noter, stats, nombre, fin):
+    """Une connexion : abonnements aux files des projets, puis traitement des messages jusqu'à la fin demandée."""
+    import time
+    canal = conn.canal()
+    canal.confirm_delivery()                            # les copies vers les rejets sont confirmées par le broker
+    prefetch = reglages.obtenir("amqp", "prefetch")
+    if nombre is not None:
+        prefetch = max(1, min(prefetch, nombre - stats["messages"]))    # --count : ne pas se faire confier plus que nécessaire
+    canal.basic_qos(prefetch_count=prefetch)
+    abonnes = {}                                        # projet → consumer_tag
+
+    def traiter(ch, methode, proprietes, octets):
+        projet = next((p for p, tag in abonnes.items() if tag == methode.consumer_tag), methode.routing_key)
+        if nombre is not None and stats["messages"] + 1 >= nombre:
+            for tag in list(abonnes.values()):          # dernier message de --count : plus aucune livraison ensuite
+                ch.basic_cancel(tag)
+            abonnes.clear()
+        _traiter(conn, ch, methode, proprietes, octets, projet, noter, stats)
+
+    def synchroniser():
+        projets = set(config.projets())
+        for projet in sorted(projets - set(abonnes)):
+            for e in _elements_projet(projet):
+                declarer(conn, e)
+            abonnes[projet] = canal.basic_consume(nom_file(projet), traiter, consumer_tag=f"todo-{projet}")
+        for projet in sorted(set(abonnes) - projets):
+            canal.basic_cancel(abonnes.pop(projet))
+            noter("unsubscribed", f"·  projet {projet} supprimé : file {nom_file(projet)} abandonnée", project=projet)
+        return projets
+
+    present, _ = existe(conn, Element("exchange", nom_exchange_taches(), "topic"))
+    if not present:
+        raise ErreurAmqp(f"exchange {nom_exchange_taches()} absent : lancez `todo amqp setup`", "amqp_not_setup")
+    projets = synchroniser()
+    noter("connected", f"✅ Connecté à {conn.cible.adresse()} ({conn.produit} {conn.version}) ; {len(projets)} file(s) : "
+                       + ", ".join(nom_file(p) for p in sorted(projets)), broker=conn.cible.adresse(), queues=[nom_file(p) for p in sorted(projets)])
+    journal.informer("amqp_consume_connected", broker=conn.cible.adresse(), queues=len(projets))
+    prochaine = time.monotonic() + reglages.obtenir("amqp", "refresh")
+    while nombre is None or stats["messages"] < nombre:
+        if fin is not None and time.monotonic() >= fin:
+            break
+        attente = 1.0 if fin is None else max(0.0, min(1.0, fin - time.monotonic()))
+        conn.brute.process_data_events(time_limit=attente)
+        if time.monotonic() >= prochaine:
+            synchroniser()
+            prochaine = time.monotonic() + reglages.obtenir("amqp", "refresh")
+
+
+def _traiter(conn, canal, methode, proprietes, octets, projet, noter, stats):
+    """Un message reçu → tâches créées, doublon, refus (vers les rejets avec la raison) ou échec passager (rendu au broker)."""
+    import time
+    if stats["max"] is not None and stats["messages"] >= stats["max"]:
+        canal.basic_nack(methode.delivery_tag, requeue=True)    # déjà livré mais au-delà de --count : rendu tel quel
+        return
+    stats["messages"] += 1
+    mid = identifiant_message(projet, proprietes, octets)
+    livraison = " — nouvelle livraison" if getattr(methode, "redelivered", False) else ""
+    if deja_traite(projet, mid):
+        canal.basic_ack(methode.delivery_tag)
+        noter("duplicate", f"·  {projet} : message {mid[:20]} déjà traité (ignoré){livraison}", project=projet, message_id=mid)
+        return
+    issue = None
+    if len(octets) > MAX_OCTETS:
+        issue = Issue("refus", raison=f"message trop long ({len(octets)} octets ; {MAX_OCTETS} au plus)")
+    else:
+        try:
+            texte = octets.decode("utf-8")
+        except UnicodeDecodeError:
+            issue = Issue("refus", raison="message illisible (UTF-8 attendu)")
+        else:
+            if not config.existe(projet):
+                issue = Issue("refus", raison=f"projet inconnu : « {projet} »")
+            else:
+                issue = creer_taches(projet, texte, est_json(proprietes, texte))
+    if issue.sorte in ("cree", "doublon"):
+        canal.basic_ack(methode.delivery_tag)
+        noter_traite(projet, mid)
+        if issue.sorte == "cree":
+            stats["taches"] += len(issue.taches)
+            noms = ", ".join(f"« {t['titre']} » ({t['id'][:8]})" for t in issue.taches)
+            noter("created", f"📥 {projet} : {noms}{livraison}", project=projet, message_id=mid, tasks=issue.taches)
+            journal.informer("amqp_task_created", project=projet, count=len(issue.taches))
+        else:
+            noter("duplicate", f"·  {projet} : {issue.raison}", project=projet, message_id=mid)
+    elif issue.sorte == "refus":
+        stats["refus"] += 1
+        rejeter(conn, canal, methode, proprietes, octets, projet, issue.raison)
+        noter("rejected", f"⚠️  {projet} : {issue.raison} → {nom_rejets()}", project=projet, message_id=mid, error=issue.raison)
+        journal.avertir("amqp_message_rejected", project=projet, detail=issue.raison)
+    else:
+        time.sleep(PAUSE_ECHEC)
+        canal.basic_nack(methode.delivery_tag, requeue=True)    # la file quorum compte : au-delà de x-delivery-limit, rejets
+        noter("retry", f"↻  {projet} : {issue.raison} ; message rendu au broker", project=projet, message_id=mid, error=issue.raison)
+        journal.avertir("amqp_message_retry", project=projet, detail=issue.raison)
+
+
+# ---------------------------------------------------------------------------------------------- `todo amqp send`
+def commande_envoyer(projet, textes, json_=False, fmt="text"):
+    """`amqp send` : publie un message sur <préfixe>.taches avec la clé <projet> (texte en saisie rapide, ou JSON avec --json),
+    persistant, avec un message_id, et attend la confirmation du broker (publisher confirms)."""
+    import time
+    import uuid
+    if not _prerequis():
+        return False
+    texte = "\n".join(textes) if textes and textes != ["-"] else sys.stdin.read()
+    if not texte.strip():
+        return _erreur("rien à envoyer (texte vide)", "no_input")
+    if json_:
+        try:
+            if not isinstance(json.loads(texte), dict):
+                raise ValueError("un objet est attendu")
+        except ValueError as e:
+            return _erreur(f"JSON invalide : {e}", "invalid_json")
+    if len(texte.encode()) > MAX_OCTETS:
+        return _erreur(f"message trop long ({len(texte.encode())} octets ; {MAX_OCTETS} au plus)", "message_too_long")
+    mid = str(uuid.uuid4())
+    try:
+        with connecter("send") as conn:
+            canal = conn.canal()
+            canal.confirm_delivery()
+            proprietes = conn.pika.BasicProperties(content_type=JSON_TYPE if json_ else "text/plain; charset=utf-8",
+                                                   message_id=mid, app_id="todo-cli", timestamp=int(time.time()), delivery_mode=2,
+                                                   user_id=conn.cible.utilisateur or None)
+            try:
+                canal.basic_publish(nom_exchange_taches(), projet, texte.encode(), properties=proprietes)
+            except conn.pika.exceptions.ChannelClosedByBroker as e:
+                raise ErreurAmqp(f"publication refusée : {_message(e)}", "amqp_refused") from None
+            except conn.pika.exceptions.AMQPChannelError as e:
+                raise ErreurAmqp(f"publication non confirmée par le broker ({type(e).__name__})", "amqp_nack") from None
+    except ErreurAmqp as e:
+        return _erreur(str(e), e.code)
+    journal.informer("amqp_send", project=projet, message_id=mid)
+    if fmt == "json":
+        print(json.dumps({"ok": True, "exchange": nom_exchange_taches(), "routing_key": projet, "message_id": mid,
+                          "content_type": JSON_TYPE if json_ else "text/plain"}, indent=2, ensure_ascii=False))
+    elif fmt == "plain":
+        imprimer_plain([[nom_exchange_taches(), projet, mid]])
+    else:
+        print(f" 📤 Envoyé sur {nom_exchange_taches()} (clé « {projet} »), confirmé par le broker. message_id {mid}")
+    return True
+
+
+# ---------------------------------------------------------------------------------------------- `todo amqp rejects`
+def _raison_rejet(proprietes, file):
+    entetes = getattr(proprietes, "headers", None) or {}
+    if entetes.get("x-todo-reason"):
+        return _texte(entetes["x-todo-reason"])
+    morts = entetes.get("x-death") or []
+    if morts:
+        m = morts[0]
+        raison = _texte(m.get("reason"))
+        return {"delivery_limit": "échecs répétés (x-delivery-limit atteint)", "rejected": "refusé par le consommateur",
+                "expired": "expiré (TTL)", "maxlen": "file pleine"}.get(raison, raison) + f" ({_texte(m.get('queue'))})"
+    if file == nom_inconnu():
+        return "aucune file pour cette clé : projet inconnu du broker"
+    return ""
+
+
+def _projet_rejet(proprietes, methode):
+    entetes = getattr(proprietes, "headers", None) or {}
+    if entetes.get("x-todo-project"):
+        return _texte(entetes["x-todo-project"])
+    morts = entetes.get("x-death") or []
+    if morts and morts[0].get("routing-keys"):
+        return _texte(morts[0]["routing-keys"][0])
+    return methode.routing_key
+
+
+def commande_rejets(remettre=False, supprimer=False, fmt="text"):
+    """`amqp rejects` : liste les messages de <préfixe>.rejets et <préfixe>.inconnu (sans les retirer) ; `--requeue` les republie
+    sur <préfixe>.taches avec leur clé d'origine ; `--drop` les supprime."""
+    if not _prerequis():
+        return False
+    lignes, actions = [], {"remis": 0, "supprimes": 0}
+    try:
+        with connecter("rejects") as conn:
+            for file in (nom_rejets(), nom_inconnu()):
+                if not existe(conn, Element("file", file, "classic"))[0]:
+                    continue
+                canal = conn.canal(neuf=True)
+                if remettre:
+                    canal.confirm_delivery()
+                recus = []
+                while True:
+                    methode, proprietes, octets = canal.basic_get(file, auto_ack=False)
+                    if methode is None:
+                        break
+                    recus.append((methode, proprietes, octets))
+                for methode, proprietes, octets in recus:
+                    projet = _projet_rejet(proprietes, methode)
+                    lignes.append({"queue": file, "project": projet, "reason": _raison_rejet(proprietes, file),
+                                   "message_id": _texte(getattr(proprietes, "message_id", None)) or None,
+                                   "content_type": _texte(getattr(proprietes, "content_type", None)) or None,
+                                   "body": octets.decode("utf-8", "replace")})
+                    if remettre:
+                        entetes = {k: v for k, v in (getattr(proprietes, "headers", None) or {}).items()
+                                   if not str(k).startswith(("x-death", "x-todo-", "x-first-death", "x-last-death"))}
+                        copie = conn.pika.BasicProperties(content_type=getattr(proprietes, "content_type", None),
+                                                          message_id=getattr(proprietes, "message_id", None),
+                                                          app_id=getattr(proprietes, "app_id", None), headers=entetes or None,
+                                                          delivery_mode=2)
+                        canal.basic_publish(nom_exchange_taches(), projet, octets, properties=copie)
+                        canal.basic_ack(methode.delivery_tag)
+                        actions["remis"] += 1
+                    elif supprimer:
+                        canal.basic_ack(methode.delivery_tag)
+                        actions["supprimes"] += 1
+                    else:
+                        canal.basic_nack(methode.delivery_tag, requeue=True)
+    except ErreurAmqp as e:
+        return _erreur(str(e), e.code)
+    journal.informer("amqp_rejects", count=len(lignes), requeued=actions["remis"], dropped=actions["supprimes"])
+    if fmt == "json":
+        print(json.dumps({"messages": lignes, "requeued": actions["remis"], "dropped": actions["supprimes"]}, indent=2, ensure_ascii=False))
+    elif fmt == "plain":
+        imprimer_plain([[l["queue"], l["project"], l["reason"], l["body"].splitlines()[0][:80] if l["body"] else ""] for l in lignes])
+    elif not lignes:
+        print(f" ✅ Aucun message dans {nom_rejets()} ni dans {nom_inconnu()}.")
+    else:
+        print(tableau(["File", "Projet", "Raison", "Message"],
+                      [[l["queue"], l["project"], l["reason"], (l["body"].splitlines() or [""])[0][:60]] for l in lignes]))
+        if remettre:
+            print(f"\n ↻ {actions['remis']} message(s) republié(s) sur {nom_exchange_taches()}.")
+        elif supprimer:
+            print(f"\n 🗑️  {actions['supprimes']} message(s) supprimé(s).")
+        else:
+            print(f"\n {couleurs.CLR_DIM}--requeue : les republier (après correction) ; --drop : les supprimer.{couleurs.CLR_RESET}")
+    return True
+
+
+# ---------------------------------------------------------------------------------------------- projets créés, renommés, supprimés
+def apres_projet(ancien=None, nouveau=None):
+    """`project create`, `rename`, `delete` : déclare la file du nouveau projet ; supprime celle de l'ancien si elle est vide
+    (sinon : avertissement, ses messages restent). Rien si le connecteur est désactivé ; jamais d'échec de la commande."""
+    if not actif():
+        return
+    try:
+        with connecter("project") as conn:
+            if nouveau:
+                if existe(conn, Element("exchange", nom_exchange_taches(), "topic"))[0]:
+                    for e in _elements_projet(nouveau):
+                        declarer(conn, e)
+            if ancien:
+                file = Element("file", nom_file(ancien), "quorum")
+                present, info = existe(conn, file)
+                if present and info[0]:
+                    avertir(f"la file {file.nom} contient encore {info[0]} message(s) : elle est gardée (à vider ou supprimer "
+                            "depuis l'interface de gestion)")
+                elif present:
+                    conn.canal().queue_delete(file.nom, if_empty=True)
+    except ErreurAmqp as e:
+        avertir(f"{e} ; `todo amqp setup` mettra les files à jour")
+    except Exception as e:                              # jamais d'échec de la commande de projet
+        avertir(f"erreur pendant la mise à jour des files ({type(e).__name__} : {e})")
