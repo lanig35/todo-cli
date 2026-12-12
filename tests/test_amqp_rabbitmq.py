@@ -14,7 +14,7 @@ import pytest
 URL = os.environ.get("TODO_TEST_AMQP_URL", "")
 pytestmark = [pytest.mark.rabbitmq, pytest.mark.skipif(not URL, reason="TODO_TEST_AMQP_URL non défini (aucun RabbitMQ de test)")]
 
-EXCHANGES = ("todo.taches", "todo.inconnu", "todo.rejets", "todo.etapes", "todo.resultats")
+EXCHANGES = ("todo.taches", "todo.inconnu", "todo.rejets", "todo.etapes", "todo.resultats", "todo.ia", "todo.ia.resultats")
 
 
 @pytest.fixture
@@ -25,7 +25,8 @@ def broker():
         warnings.simplefilter("ignore", DeprecationWarning)
         connexion = pika.BlockingConnection(pika.URLParameters(URL))
     canal = connexion.channel()
-    files = ["todo.inconnu", "todo.rejets", "todo.taches.default", "todo.taches.maison", "todo.etapes.default", "todo.resultats"]
+    files = ["todo.inconnu", "todo.rejets", "todo.taches.default", "todo.taches.maison", "todo.etapes.default", "todo.resultats", "todo.ia",
+             "todo.ia.resultats"]
 
     def nettoyer():
         c = connexion.channel()
@@ -177,3 +178,24 @@ def test_evenements_et_duree_de_vie(todo, broker):
     finally:
         broker.queue_delete("todo.abonne")
         broker.exchange_delete("todo.events")
+
+
+# ---------------------------------------------------------------------------------------------- IA par des workers (4.34.0)
+def test_enrichissement_par_un_worker(todo, broker):
+    from test_boite_courriel import courriel
+    from test_exemple_ia import FausseAPI
+    api = FausseAPI()
+    api.prevoir((200, {"titre": "Payer la facture", "priorite": "high"}))
+    ia = env(TODO_AI_ENABLED="1", TODO_AI_VIA="amqp")
+    try:
+        assert todo("amqp", "setup", env=ia).code == 0
+        assert todo("inbox", "mail", entree=courriel(objet="Facture", corps="82 € à régler", mid="<f@x>"), env=ia).code == 0
+        assert "confié(s) aux workers IA" in todo("inbox", "enrich", env=ia).sortie
+        w = todo("amqp", "ai-worker", "--count", "1", env={**ia, "TODO_AI_URL": api.url, "ANTHROPIC_API_KEY": "cle",
+                                                           "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})
+        assert w.code == 0, w.texte
+        r = todo("amqp", "consume", "--count", "1", env=ia)
+        assert "enrichie" in r.sortie, r.texte
+        assert todo.une("Payer la facture")["priorite"] == "high"
+    finally:
+        api.serveur.shutdown()

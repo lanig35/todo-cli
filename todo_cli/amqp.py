@@ -31,7 +31,7 @@ import urllib.parse
 import warnings
 from typing import NamedTuple
 
-from . import __version__, config, couleurs, journal, reglages
+from . import __version__, config, couleurs, journal, reglages, revision
 from .formats import imprimer_plain, tableau
 
 PORT, PORT_TLS = 5672, 5671
@@ -249,6 +249,15 @@ def topologie(projets=None):
         Element("liaison", inconnu, inconnu),
         Element("exchange", taches, "topic", {"alternate-exchange": inconnu}, role="entrée de tâches (clé = projet)"),
     ]
+    if reglages.obtenir("ai", "via") == "amqp":
+        elements += [
+            Element("exchange", f"{p}.ia", "fanout", {}, role="demandes d'enrichissement IA, pour les workers"),
+            Element("file", f"{p}.ia", "quorum", _ARGS_QUORUM(rejets), role="demandes IA, partagées par les workers"),
+            Element("liaison", f"{p}.ia", f"{p}.ia"),
+            Element("exchange", f"{p}.ia.resultats", "fanout", {}, role="propositions des workers IA"),
+            Element("file", f"{p}.ia.resultats", "quorum", _ARGS_QUORUM(rejets), role="propositions IA, lues par consume"),
+            Element("liaison", f"{p}.ia.resultats", f"{p}.ia.resultats"),
+        ]
     if reglages.obtenir("amqp", "events"):
         elements.append(Element("exchange", f"{p}.events", "topic", {},
                                 role="événements : chaque modification (clé = <projet>.<commande>)"))
@@ -726,7 +735,7 @@ def commande_consommer(nombre=None, secondes=None, fmt="text"):
     except ErreurAmqp as e:
         return _erreur(str(e), e.code)
     noter = _Journal(fmt)
-    stats = {"messages": 0, "taches": 0, "refus": 0, "etapes": 0, "max": nombre}
+    stats = {"messages": 0, "taches": 0, "refus": 0, "etapes": 0, "ia": 0, "max": nombre}
 
     def arreter(*_):
         raise _Arret()
@@ -764,7 +773,8 @@ def commande_consommer(nombre=None, secondes=None, fmt="text"):
             print()
     finally:
         signal.signal(signal.SIGTERM, precedent)
-    etapes = f", {stats['etapes']} étape(s) cochée(s)" if stats["etapes"] else ""
+    etapes = (f", {stats['etapes']} étape(s) cochée(s)" if stats["etapes"] else "") + \
+        (f", {stats['ia']} tâche(s) enrichie(s)" if stats["ia"] else "")
     noter("stop", f"👋 Arrêt : {stats['messages']} message(s) traité(s), {stats['taches']} tâche(s) créée(s){etapes}, "
                   f"{stats['refus']} refus.", messages=stats["messages"], created=stats["taches"], rejected=stats["refus"],
           steps_done=stats["etapes"])
@@ -787,7 +797,7 @@ def _boucle(conn, noter, stats, nombre, fin):
     def traiter(ch, methode, proprietes, octets):
         projet = next((p for p, tag in abonnes.items() if tag == methode.consumer_tag), methode.routing_key)
         if nombre is not None and stats["messages"] + 1 >= nombre:
-            for tag in list(abonnes.values()) + ([ch_resultats["tag"]] if ch_resultats else []):
+            for tag in list(abonnes.values()) + [t for t in (ch_resultats.get("tag"), ch_resultats.get("ia")) if t]:
                 ch.basic_cancel(tag)                    # dernier message de --count : plus aucune livraison ensuite
             abonnes.clear()
         _traiter(conn, ch, methode, proprietes, octets, projet, noter, stats)
@@ -804,7 +814,9 @@ def _boucle(conn, noter, stats, nombre, fin):
         return projets
 
     etapes = reglages.obtenir("amqp", "steps")
-    for nom in [nom_exchange_taches()] + ([nom_exchange_etapes(), nom_resultats()] if etapes else []):
+    ia_ = reglages.obtenir("ai", "via") == "amqp"
+    for nom in ([nom_exchange_taches()] + ([nom_exchange_etapes(), nom_resultats()] if etapes else [])
+                + ([nom_ia(), nom_ia_resultats()] if ia_ else [])):
         if not existe(conn, Element("exchange", nom, "topic"))[0]:
             raise ErreurAmqp(f"exchange {nom} absent : lancez `todo amqp setup`", "amqp_not_setup")
     projets = synchroniser()
@@ -815,12 +827,24 @@ def _boucle(conn, noter, stats, nombre, fin):
 
         def resultat(ch, methode, proprietes, octets):
             if nombre is not None and stats["messages"] + 1 >= nombre:
-                for tag in list(abonnes.values()) + [ch_resultats["tag"]]:
+                for tag in list(abonnes.values()) + [t for t in (ch_resultats.get("tag"), ch_resultats.get("ia")) if t]:
                     ch.basic_cancel(tag)
                 abonnes.clear()
             _traiter_resultat(conn, ch, methode, proprietes, octets, noter, stats)
-        ch_resultats = {"tag": canal.basic_consume(nom_resultats(), resultat, consumer_tag="todo-resultats")}
+        ch_resultats["tag"] = canal.basic_consume(nom_resultats(), resultat, consumer_tag="todo-resultats")
         files.append(nom_resultats())
+    if reglages.obtenir("ai", "via") == "amqp":
+        if not existe(conn, Element("file", nom_ia_resultats(), "quorum"))[0]:
+            raise ErreurAmqp(f"file {nom_ia_resultats()} absente : lancez `todo amqp setup`", "amqp_not_setup")
+
+        def resultat_ia(ch, methode, proprietes, octets):
+            if nombre is not None and stats["messages"] + 1 >= nombre:
+                for tag in list(abonnes.values()) + [t for t in (ch_resultats.get("tag"), ch_resultats.get("ia")) if t]:
+                    ch.basic_cancel(tag)
+                abonnes.clear()
+            _traiter_resultat_ia(conn, ch, methode, proprietes, octets, noter, stats)
+        ch_resultats["ia"] = canal.basic_consume(nom_ia_resultats(), resultat_ia, consumer_tag="todo-ia-resultats")
+        files.append(nom_ia_resultats())
     noter("connected", f"✅ Connecté à {conn.cible.adresse()} ({conn.produit} {conn.version}) ; {len(files)} file(s) : "
                        + ", ".join(files), broker=conn.cible.adresse(), queues=files)
     journal.informer("amqp_consume_connected", broker=conn.cible.adresse(), queues=len(projets))
@@ -1467,13 +1491,13 @@ def commande_vider_sortie(fmt="text"):
 # (exclusive, supprimée à la déconnexion) par défaut ; `--durable NOM` : file gardée entre deux lancements, qui accumule ce
 # qui passe pendant l'absence. La file est nommée par todo (<préfixe>.watch.…) et non par le broker (amq.gen-…) : les droits
 # `^<préfixe>\..*` du compte suffisent.
-EXCHANGES_CONNUS = ("taches", "etapes", "resultats", "rejets", "inconnu", "events", "logs")
+EXCHANGES_CONNUS = ("taches", "etapes", "resultats", "rejets", "inconnu", "events", "ia", "ia.resultats")
 MAX_WATCH = 10_000                      # messages gardés au plus dans une file --durable (les plus anciens partent)
 
 
 def _nom_exchange(court):
     """`taches` → <préfixe>.taches ; un nom qui contient un point est pris tel quel."""
-    return court if "." in court else f"{prefixe()}.{court}"
+    return f"{prefixe()}.{court}" if court in EXCHANGES_CONNUS or "." not in court else court
 
 
 def _valider_nom_watch(nom):
@@ -1545,7 +1569,8 @@ def commande_regarder(exchange="taches", motifs=None, durable=None, nombre=None,
             canal = conn.canal()
             if not existe(conn, Element("exchange", nom_ex, "topic"))[0]:
                 conseil = {"events": " : todo config set amqp.events true, puis todo amqp setup",
-                           "logs": " (copie du journal : version suivante)"}.get(exchange, " ; `todo amqp setup` ?")
+                           "ia": " : todo config set ai.via amqp, puis todo amqp setup",
+                           "ia.resultats": " : todo config set ai.via amqp, puis todo amqp setup"}.get(exchange, " ; `todo amqp setup` ?")
                 raise ErreurAmqp(f"exchange {nom_ex} absent{conseil}", "amqp_unknown_exchange")
             canal = conn.canal()
             if durable:
@@ -1687,4 +1712,192 @@ def commande_publier(tous=False, simulation=False, fmt="text"):
     else:
         for _, cle, corps, _ in messages:
             print(f" 📤 {nom_exchange_evenements()} → {cle} ({json.loads(corps)['count']} tâche(s))")
+    return True
+
+
+# ================================================================================================ enrichissement IA réparti (4.34.0)
+# `[ai] via = amqp` (ou `inbox enrich --via amqp`) : au lieu d'appeler l'IA, `inbox enrich` dépose une demande par courriel dans
+# la file <préfixe>.ia (exchange fanout du même nom). Des workers (`todo amqp ai-worker`, ou examples/amqp/ia_worker.py) se les
+# partagent, appellent l'API avec LEUR clé et renvoient la réponse sur <préfixe>.ia.resultats ; `todo amqp consume` la valide
+# et l'applique par la CLI (`todo inbox enrich --apply -`), comme un enrichissement direct : une version, annulable.
+# La demande contient tout ce qu'il faut pour appeler l'API (modèle, consignes, message) : un worker n'a besoin ni de la base,
+# ni de la configuration de todo. Elle expire après `[ai] amqp_ttl` secondes si aucun worker ne l'a prise.
+REGISTRE_IA = "amqp_ia.json"
+
+
+def nom_ia():
+    return f"{prefixe()}.ia"
+
+
+def nom_ia_resultats():
+    return f"{prefixe()}.ia.resultats"
+
+
+def confier_ia(taches, forcer=False):
+    """Publie une demande par tâche (lue sous verrou par `ia.enrichir`) ; ([confiées], [ignorées]). ErreurConfig si impossible."""
+    import time
+    import uuid
+    from . import ia
+    if not actif():
+        raise ia.ErreurConfig("[ai] via = amqp, mais le connecteur RabbitMQ est désactivé : todo config set amqp.enabled true")
+    projet = config.projet()
+    registre = _lire_json(REGISTRE_IA, {})
+    maintenant = time.time()
+    duree = reglages.obtenir("ai", "amqp_ttl")
+    registre = {k: v for k, v in registre.items() if isinstance(v, dict) and v.get("jusqua", 0) > maintenant}
+    confiees, ignorees, messages = [], [], []
+    for t in taches:
+        if t["id"] in registre and not forcer:
+            ignorees.append({"id": t["id"], "titre": t["titre"], "raison": "déjà confiée à un worker (en attente de son résultat)"})
+            continue
+        rev = revision.lire(t)[0]
+        correlation = f"{projet}/{t['id']}/{rev}"
+        corps = {"projet": projet, "tache": {"id": t["id"], "titre": t["titre"], "rev": rev}, "modele": reglages.obtenir("ai", "model"),
+                 "systeme": ia.SYSTEME, "message": ia.message_pour(t), "max_tokens": 1024}
+        proprietes = {"content_type": JSON_TYPE, "message_id": uuid.uuid4().hex, "correlation_id": correlation,
+                      "reply_to": nom_ia_resultats(), "app_id": "todo-cli", "timestamp": int(maintenant), "delivery_mode": 2,
+                      "expiration": str(duree * 1000)}
+        messages.append((nom_ia(), "", json.dumps(corps, ensure_ascii=False), proprietes))
+        registre[t["id"]] = {"projet": projet, "rev": rev, "jusqua": maintenant + duree}
+        confiees.append({"id": t["id"], "titre": t["titre"]})
+    if messages:
+        envoyes, en_file, erreur = publier(messages, nom="enrich")
+        if erreur:
+            avertir(f"{erreur} ; {en_file} demande(s) en file d'attente (`todo amqp flush`)")
+    _ecrire_json(REGISTRE_IA, registre)
+    journal.informer("amqp_ai_sent", project=projet, count=len(confiees))
+    return confiees, ignorees
+
+
+def _oublier_ia(tid):
+    registre = _lire_json(REGISTRE_IA, {})
+    if registre.pop(tid, None) is not None:
+        _ecrire_json(REGISTRE_IA, registre)
+
+
+def _traiter_resultat_ia(conn, canal, methode, proprietes, octets, noter, stats):
+    """Une proposition d'un worker IA → appliquée par `todo inbox enrich --apply -` dans le projet de la demande."""
+    import time
+    if stats["max"] is not None and stats["messages"] >= stats["max"]:
+        canal.basic_nack(methode.delivery_tag, requeue=True)
+        return
+    stats["messages"] += 1
+    correlation = _texte(getattr(proprietes, "correlation_id", None))
+    worker = _texte(getattr(proprietes, "app_id", None)) or "worker"
+    morceaux = correlation.split("/")
+    projet = morceaux[0] if morceaux else "?"
+    raison = None
+    try:
+        donnees = json.loads(octets.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        donnees = None
+    if len(morceaux) != 3 or not all(morceaux):
+        raison = "correlation_id manquant ou invalide (attendu : <projet>/<tâche>/<révision>)"
+    elif not isinstance(donnees, dict) or donnees.get("statut") not in STATUTS:
+        raison = "statut attendu : fait ou echec (corps JSON {\"statut\", \"proposition\" ou \"raison\"})"
+    elif not config.existe(projet):
+        canal.basic_ack(methode.delivery_tag)
+        noter("ai_ignored", f"·  {projet} : projet disparu, proposition IA ignorée", project=projet)
+        return
+    if raison:
+        stats["refus"] += 1
+        rejeter(conn, canal, methode, proprietes, octets, projet, raison, file=nom_ia_resultats())
+        noter("rejected", f"⚠️  proposition IA refusée : {raison} → {nom_rejets()}", project=projet, error=raison)
+        return
+    _, tid, rev = morceaux
+    try:
+        rev = int(rev)
+    except ValueError:
+        rev = None
+    recu = {"id": tid, "rev": rev}
+    if donnees["statut"] == "fait":
+        recu["proposition"] = donnees.get("proposition")
+    else:
+        recu["raison"] = f"{donnees.get('raison') or 'échec'} ({worker})"
+    code, bilan, erreur = executer_cli(["inbox", "enrich", f"--project={projet}", "--apply", "-"], entree=json.dumps([recu]))
+    if code is None or (code != 0 and "verrou" in (erreur or "").lower()):
+        time.sleep(PAUSE_ECHEC)
+        canal.basic_nack(methode.delivery_tag, requeue=True)
+        noter("retry", f"↻  {projet} : {_derniere_ligne(erreur) or 'délai dépassé'} ; proposition IA rendue au broker", project=projet)
+        return
+    canal.basic_ack(methode.delivery_tag)
+    _oublier_ia(tid)
+    bilan = bilan or {}
+    if bilan.get("enrichies"):
+        x = bilan["enrichies"][0]
+        stats["ia"] += 1
+        noter("ai_applied", f"🤖 {projet} : « {x['titre']} » enrichie ({worker} · {', '.join(x['champs'])})", project=projet,
+              task=x["id"], worker=worker)
+    elif bilan.get("echecs"):
+        x = bilan["echecs"][0]
+        noter("ai_failed", f"✖️  {projet} : « {x['titre']} » non enrichie ({x['raison']}) → #ia-echec", project=projet, task=x["id"])
+    else:
+        x = (bilan.get("ignorees") or [{"raison": _derniere_ligne(erreur) or "rien appliqué", "id": tid}])[0]
+        noter("ai_ignored", f"·  {projet} : proposition IA pour {tid[:8]} ignorée ({x['raison']})", project=projet)
+
+
+# ---------------------------------------------------------------------------------------------- `todo amqp ai-worker`
+def commande_worker_ia(nombre=None, nom=None, fmt="text"):
+    """`amqp ai-worker` : prend les demandes de <préfixe>.ia une à une, appelle l'API avec la clé de CETTE machine, renvoie
+    la réponse sur <préfixe>.ia.resultats. N'a besoin ni de la base todo ni de `[ai] enabled` : seulement de la clé."""
+    import signal
+    from . import ia
+    if not _prerequis():
+        return False
+    try:
+        requests, cle = ia._requests(), ia.cle_api()
+    except ia.ErreurConfig as e:
+        return _erreur(str(e), "ai_unavailable")
+    nom = nom or f"ia@{socket.gethostname().split('.')[0]}"
+    noter = _Journal(fmt)
+    faites = {"n": 0}
+    try:
+        with connecter("ai-worker") as conn:
+            if not existe(conn, Element("file", nom_ia(), "quorum"))[0]:
+                raise ErreurAmqp(f"file {nom_ia()} absente : [ai] via = amqp, puis `todo amqp setup`", "amqp_not_setup")
+            canal = conn.canal()
+            canal.confirm_delivery()
+            canal.basic_qos(prefetch_count=1)            # une demande à la fois : un worker lent ne retient rien
+
+            def recevoir(ch, methode, proprietes, octets):
+                try:
+                    demande = json.loads(octets.decode("utf-8"))
+                    titre = demande["tache"]["titre"]
+                    texte = ia.appeler(requests, cle, demande["message"], demande.get("modele"), demande.get("systeme"),
+                                       int(demande.get("max_tokens") or 1024))
+                    reponse = {"statut": "fait", "proposition": ia.extraire_json(texte)}
+                    noter("ai_done", f"🤖 « {titre} » : proposition prête", task=demande["tache"]["id"])
+                except ia.ErreurIA as e:
+                    reponse = {"statut": "echec", "raison": str(e)}
+                    noter("ai_failed", f"✖️  « {demande['tache']['titre']} » : {e}", error=str(e))
+                except (ValueError, KeyError, TypeError) as e:
+                    reponse = {"statut": "echec", "raison": f"demande illisible ({type(e).__name__})"}
+                    noter("ai_failed", f"✖️  demande illisible ({type(e).__name__})")
+                ch.basic_publish(_texte(getattr(proprietes, "reply_to", None)) or nom_ia_resultats(), "",
+                                 json.dumps(reponse, ensure_ascii=False).encode("utf-8"),
+                                 properties=conn.pika.BasicProperties(content_type=JSON_TYPE, delivery_mode=2, app_id=nom,
+                                                                      correlation_id=getattr(proprietes, "correlation_id", None)))
+                ch.basic_ack(methode.delivery_tag)       # après la réponse : un worker arrêté avant rend la demande à la file
+                faites["n"] += 1
+                if nombre is not None and faites["n"] >= nombre:
+                    ch.basic_cancel(etiquette)
+
+            etiquette = canal.basic_consume(nom_ia(), recevoir)
+            noter("start", f"👂 {nom} attend les demandes de {nom_ia()} ({conn.cible.adresse()}) ; Ctrl+C pour arrêter",
+                  queue=nom_ia(), worker=nom)
+
+            def arreter(*_):
+                raise _Arret()
+            precedent = signal.signal(signal.SIGTERM, arreter)
+            try:
+                while nombre is None or faites["n"] < nombre:
+                    conn.brute.process_data_events(time_limit=1)
+            except (KeyboardInterrupt, _Arret):
+                pass
+            finally:
+                signal.signal(signal.SIGTERM, precedent)
+    except ErreurAmqp as e:
+        return _erreur(str(e), e.code)
+    noter("stop", f"👋 Arrêt : {faites['n']} demande(s) traitée(s).", handled=faites["n"])
+    journal.informer("amqp_ai_worker_stop", handled=faites["n"])
     return True

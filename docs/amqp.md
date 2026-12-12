@@ -14,7 +14,7 @@ script, un automate, une autre application) peut créer des tâches dans la boî
 | 4.31.0 | étapes confiées à des workers (`[amqp] steps`, `push-steps`, `flush`) ; `rejects --id`, `--edit` |
 | 4.32.0 | `todo amqp watch` : regarder passer les messages d'un exchange |
 | 4.33.0 | événements (`[amqp] events`, `events_ttl`, `events_payload`), `todo amqp publish` |
-| 4.34.0 et 4.35.0 (prévu) | logs, enrichissement IA réparti |
+| 4.34.0 | enrichissement IA réparti entre des workers (`[ai] via = amqp`, `todo amqp ai-worker`) — fin de l'intégration |
 
 ## 1. Préparer RabbitMQ (serveur Windows, RabbitMQ 3.8)
 
@@ -470,7 +470,63 @@ l'argument `x-message-ttl`.
 
 Les deux peuvent être actifs en même temps.
 
-## 9. Choix techniques
+## 9. Enrichissement IA réparti (4.34.0)
+
+`todo inbox enrich` appelle l'IA lui-même, une tâche après l'autre : dix courriels, dix appels lents, et la clé d'API sur la
+machine qui porte la base. Avec **`[ai] via = amqp`**, il **dépose une demande par courriel** dans la file `todo.ia` et rend
+la main ; des **workers** se partagent les demandes, appellent l'API avec **leur** clé, et renvoient la réponse ;
+`todo amqp consume` l'applique.
+
+```ini
+[ai]
+enabled = true                  # inchangé : le texte des courriels quitte la machine (vers un worker, puis l'API)
+via = amqp                      # direct (défaut) : comme avant ; amqp : par des workers. Puis `todo amqp setup`
+# amqp_ttl = 3600               # une demande qu'aucun worker n'a prise est abandonnée au bout de ce délai (s)
+```
+
+```text
+todo inbox enrich ──► todo.ia (fanout + file quorum) ──► todo amqp ai-worker (clé d'API ici) ──► API Anthropic
+                                                              │ proposition (correlation_id, reply_to)
+todo amqp consume ◄── todo.ia.resultats ◄─────────────────────┘
+   │ todo inbox enrich --apply -   (validation par todo, une modification annulable)
+   ▼
+tâche enrichie (titre, étapes, tags, échéance, priorité, note) — ou #ia-echec avec la raison
+```
+
+- **La demande** contient tout ce qu'il faut pour appeler l'API : `modele`, `systeme` (les consignes de todo), `message` (le
+  courriel entre balises), `max_tokens`, et `tache` (`id`, `titre`, `rev`). Un worker n'a besoin **ni de la base ni de la
+  configuration** de todo. `correlation_id` = `<projet>/<tâche>/<révision>`, `reply_to` = `todo.ia.resultats`, et une
+  durée de vie de `[ai] amqp_ttl` secondes (propriété `expiration`).
+- **Une seule demande par tâche** à la fois : `amqp_ia.json` note les tâches confiées ; un nouveau `inbox enrich` les saute
+  (« déjà confiée à un worker ») jusqu'au résultat ou à l'expiration. Un identifiant donné explicitement, ou `--force`,
+  renvoie quand même.
+- **La réponse** : `{"statut": "fait", "proposition": {…}}` ou `{"statut": "echec", "raison": "…"}`. `consume` l'applique par
+  la CLI (`todo inbox enrich --apply -`, dans un sous-processus, comme le reste) : **la proposition est validée par todo**
+  (longueurs, dates, tags réservés…) exactement comme en direct, en **une** modification annulable (`task revert`, `undo`).
+  Une tâche modifiée entre-temps (autre révision) est laissée telle quelle ; un échec donne `#ia-echec` et une note.
+- **Ce que RabbitMQ apporte** : deux workers divisent le temps par deux ; la clé d'API ne vit que chez les workers ; le
+  nombre de workers (et `prefetch_count = 1`) borne les appels simultanés à l'API ; un worker qui s'arrête en plein appel rend
+  la demande, un autre la reprend ; `x-delivery-limit` met de côté une demande qui fait tomber les workers.
+- `todo inbox enrich --via amqp` (ou `--via direct`) choisit pour une fois, sans changer le réglage.
+
+### Les workers
+
+```sh
+# Une machine avec la clé d'API, pika et requests (pip install 'todo-cli[amqp,ai]') :
+export ANTHROPIC_API_KEY='sk-ant-…'
+todo amqp ai-worker --name gpu-1          # Ctrl+C pour arrêter ; --count N pour un essai
+
+# Ou sans todo du tout, avec pika et requests seulement :
+AMQP_URL='amqp://worker:…@serveur/todo' ANTHROPIC_API_KEY='sk-ant-…' examples/amqp/ia_worker.py --nom gpu-2
+```
+
+`todo amqp ai-worker` utilise la section `[amqp]` (broker) et la clé de **sa** machine (`ANTHROPIC_API_KEY`,
+`[ai] api_key_file`) ; il n'a pas besoin de `[ai] enabled`. `examples/amqp/ia_worker.py` montre le même contrat en 90 lignes :
+n'importe quel programme qui le respecte peut servir de worker.
+
+Droits d'un compte de worker IA : *read* sur `^todo\.ia$`, *write* sur `^todo\.ia\.resultats$`, *configure* rien.
+
+## 10. Choix techniques
 
 - **pika**, la bibliothèque AMQP 0-9-1 de l'équipe RabbitMQ, en dépendance **optionnelle** (`pip install 'todo-cli[amqp]'`),
   importée seulement par `todo_cli/amqp.py`, et seulement quand une commande `todo amqp` en a besoin.
@@ -482,10 +538,10 @@ Les deux peuvent être actifs en même temps.
 - **Nom de connexion** : chaque connexion se présente comme `todo check (machine)`, `todo setup (machine)`… dans l'onglet
   *Connections* de l'interface de gestion.
 
-## 10. Tests
+## 11. Tests
 
-- `tests/test_amqp.py`, `tests/test_amqp_entree.py`, `tests/test_amqp_etapes.py`, `tests/test_amqp_watch.py` et
-  `tests/test_amqp_evenements.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par
+- `tests/test_amqp.py`, `tests/test_amqp_entree.py`, `tests/test_amqp_etapes.py`, `tests/test_amqp_watch.py`,
+  `tests/test_amqp_evenements.py` et `tests/test_amqp_ia.py` (avec la fausse API Anthropic de `test_exemple_ia.py`) : un faux pika (`tests/faux_pika/`, placé devant le vrai par
   `PYTHONPATH`) imagine un broker dans un fichier JSON. Il répond comme RabbitMQ aux déclarations (404, 406, 403), route les
   messages (exchange par défaut, `fanout`, `topic` avec `*` et `#`, *alternate exchange*), gère consommateurs, acquittements,
   refus, *dead-lettering* avec `x-death` et `x-delivery-limit`, l'expiration des messages (`expiration`), et peut couper la

@@ -163,6 +163,13 @@ REGLAGES = (
             "Délai maximal d'un appel à l'API, en secondes (une seule nouvelle tentative en cas d'échec passager).", minimum=1, maximum=300),
     Reglage("ai", "enrich_on_fetch", "bool", False,
             "`inbox fetch` enrichit les tâches créées comme avec --enrich (il faut aussi enabled = true)."),
+    Reglage("ai", "via", "choix", "direct",
+            "direct : `inbox enrich` appelle l'IA lui-même ; amqp : il confie les demandes à des workers RabbitMQ "
+            "(`todo amqp ai-worker`, qui ont la clé d'API), et `todo amqp consume` applique leurs propositions.",
+            choix=("direct", "amqp")),
+    Reglage("ai", "amqp_ttl", "int", 3600,
+            "via amqp : secondes au bout desquelles une demande non prise par un worker est abandonnée (propriété expiration) "
+            "et peut être confiée de nouveau.", minimum=60),
     Reglage("ai", "url", "texte", "https://api.anthropic.com/v1/messages",
             "Point d'accès de l'API Messages (à changer seulement pour un proxy ou un service compatible)."),
     Reglage("attachments", "max_size", "int", 10,

@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
-| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch`, `publish` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
+| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch`, `publish`, `ai-worker` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -986,7 +986,8 @@ s'installe à part : sans lui, todo fonctionne comme avant. Depuis la 4.30.0, de
 un script, un automate ou une autre application publie un message (texte en saisie rapide, ou JSON aux champs de l'API), et
 `todo amqp consume` le range dans la boîte de réception. Depuis la 4.31.0, les étapes des tâches `#worker` partent dans une
 **file de travail** que se partagent des workers, et le résultat de chacun coche l'étape. Depuis la 4.33.0, chaque modification
-peut être publiée comme un **événement** (`[amqp] events`, durée de vie `events_ttl`). La copie des logs suivra.
+peut être publiée comme un **événement** (`[amqp] events`, durée de vie `events_ttl`). Depuis la 4.34.0, l'enrichissement des
+courriels par l'IA peut être **réparti entre des workers** (`[ai] via = amqp`), qui seuls détiennent la clé d'API.
 
 ```ini
 [amqp]
@@ -1009,6 +1010,7 @@ todo amqp push-steps ID               # [amqp] steps : (re)envoyer aux workers l
 todo amqp watch -e etapes -k 'maison.#'   # regarder passer les messages (une copie : personne n'en perd) ; --durable NOM
 todo amqp watch -e events -k '*.done'     # [amqp] events : les tâches terminées, tous projets
 todo amqp publish --all-projects          # un événement resync par projet, pour un abonné qui arrive
+todo amqp ai-worker --name gpu-1          # [ai] via = amqp : un worker IA (clé d'API ici) ; consume applique ses propositions
 ```
 
 - **Topologie** : un exchange `topic` `todo.taches` (clé de routage = nom du projet), une file **quorum** par projet
@@ -1026,6 +1028,10 @@ todo amqp publish --all-projects          # un événement resync par projet, po
 - **Événements** (`[amqp] events = true`) : chaque modification part sur `todo.events`, clé `<projet>.<commande>`, avec le
   corps du webhook ; durée de vie dans la file d'un abonné `[amqp] events_ttl` (43 200 s, 0 = sans limite) ; `events_payload
   = ids` pour ne publier ni titres ni contenu.
+- **IA par des workers** (`[ai] via = amqp`, ou `inbox enrich --via amqp`) : `inbox enrich` dépose une demande par courriel
+  dans `todo.ia` (modèle, consignes et courriel : le worker n'a besoin ni de la base ni de la configuration) ;
+  `todo amqp ai-worker` ou `examples/amqp/ia_worker.py` appellent l'API avec leur clé ; `consume` valide et applique la
+  proposition (`inbox enrich --apply`), en une modification annulable. Demande abandonnée après `[ai] amqp_ttl` secondes.
 - `project create`, `rename` et `delete` mettent à jour les files ; une file qui contient encore des messages est gardée.
 - `config show` masque le mot de passe, y compris dans l'URL ; `admin doctor` signale pika absent ou une URL invalide.
 
