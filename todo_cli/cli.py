@@ -1180,6 +1180,15 @@ def _args_amqp_rejets(p):
     g.add_argument('--requeue', dest='remettre', action='store_true',
                    help="Republier les messages sur l'exchange des tâches, avec leur clé d'origine (après correction)")
     g.add_argument('--drop', dest='supprimer', action='store_true', help="Supprimer les messages")
+    g.add_argument('--edit', dest='editer', action='store_true',
+                   help="Avec --id : ouvrir le message dans l'éditeur ($EDITOR), republier la version corrigée, retirer l'original")
+    p.add_argument('--id', dest='ident', metavar='MESSAGE_ID',
+                   help="Ne viser que le(s) message(s) dont le message_id commence ainsi (voir la liste)")
+
+
+def _args_amqp_pousser(p):
+    p.add_argument('id', type=str, help="UUID de la tâche (préfixe unique accepté), portant le tag des workers")
+    _args_format(p)
 
 
 def _args_mqtt_file(p):
@@ -1341,7 +1350,11 @@ _GROUPES = [
         ('consume', 'amqp_consume', _args_amqp_consommer,
          "Consommer les files des projets en permanence : chaque message devient une tâche de la boîte (service systemd)", {}),
         ('send', 'amqp_send', _args_amqp_envoyer, "Publier une tâche dans la file du projet (-p), texte ou JSON", {}),
-        ('rejects', 'amqp_rejects', _args_amqp_rejets, "Messages refusés et sans projet, avec la raison (--requeue, --drop)", {}),
+        ('rejects', 'amqp_rejects', _args_amqp_rejets,
+         "Messages refusés et sans projet, avec la raison (--requeue, --drop, --id, --edit)", {}),
+        ('push-steps', 'amqp_push_steps', _args_amqp_pousser,
+         "(Re)envoyer aux workers les étapes ouvertes d'une tâche #worker ([amqp] steps)", {}),
+        ('flush', 'amqp_flush', _args_format, "Renvoyer les messages restés en file d'attente locale (broker injoignable)", {}),
     ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
@@ -1486,7 +1499,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
-                        'amqp_rejects')
+                        'amqp_rejects', 'amqp_push_steps', 'amqp_flush')
 
 
 def _mode_verrou(args):
@@ -1500,7 +1513,7 @@ def _mode_verrou(args):
         return None                    # le verrou n'est pris qu'après la lecture du réseau, le temps d'appliquer (voir synchro.tirer)
     if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush', 'mqtt_listen'):
         return None                    # aucune lecture de la base
-    if c in ('amqp_check', 'amqp_setup', 'amqp_status', 'amqp_send', 'amqp_rejects'):
+    if c in ('amqp_check', 'amqp_setup', 'amqp_status', 'amqp_send', 'amqp_rejects', 'amqp_push_steps', 'amqp_flush'):
         return None                    # seulement la liste des projets (des dossiers), jamais la base
     if c == 'amqp_consume':
         return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
@@ -2081,8 +2094,12 @@ def main():
             succes = amqp.commande_consommer(args.nombre, args.secondes, args.format)
         elif args.commande == 'amqp_send':
             succes = amqp.commande_envoyer(config.projet(), args.textes, args.json_, args.format)
+        elif args.commande == 'amqp_push_steps':
+            succes = amqp.commande_pousser_etapes(args.id, args.format)
+        elif args.commande == 'amqp_flush':
+            succes = amqp.commande_vider_sortie(args.format)
         else:
-            succes = amqp.commande_rejets(args.remettre, args.supprimer, args.format)
+            succes = amqp.commande_rejets(args.remettre, args.supprimer, args.format, args.ident, args.editer)
     elif args.commande == 'view_save':
         succes = vues.commande_enregistrer(args.nom, args.mots, args.replace, lambda mots: _canon_de(parser, mots), args.format)
     elif args.commande == 'view_list':

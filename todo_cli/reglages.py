@@ -333,6 +333,14 @@ REGLAGES = (
     Reglage("amqp", "refresh", "int", 60,
             "`todo amqp consume` : secondes entre deux relectures de la liste des projets (file d'un projet créé, abandon d'un "
             "projet supprimé).", minimum=5),
+    Reglage("amqp", "steps", "bool", False,
+            "Étapes confiées à des workers : les étapes des tâches portant le tag amqp.steps_tag partent dans la file "
+            "<préfixe>.etapes.<projet> ; le résultat d'un worker (file <préfixe>.resultats) coche l'étape."),
+    Reglage("amqp", "steps_tag", "texte", "worker",
+            "Tag qui désigne les tâches dont les étapes partent aux workers (sans #)."),
+    Reglage("amqp", "steps_mode", "choix", "sequential",
+            "sequential : une étape à la fois, la suivante quand la précédente est cochée ; parallel : toutes les étapes "
+            "ouvertes d'un coup.", choix=("sequential", "parallel")),
     Reglage("amqp", "retention", "int", 7,
             "Jours pendant lesquels `todo amqp consume` se souvient d'un message traité (message_id), pour ignorer un renvoi.",
             minimum=1),

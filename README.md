@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
-| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects` (connecteur RabbitMQ, optionnel : entrée de tâches par file) |
+| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -984,7 +984,8 @@ Installation de Mosquitto, comptes et droits (ACL, exemples vérifiés), TLS, br
 Un connecteur vers un broker **RabbitMQ** (AMQP 0-9-1), avec la bibliothèque `pika`. Il est **désactivé** par défaut et
 s'installe à part : sans lui, todo fonctionne comme avant. Depuis la 4.30.0, des tâches **entrent par une file par projet** :
 un script, un automate ou une autre application publie un message (texte en saisie rapide, ou JSON aux champs de l'API), et
-`todo amqp consume` le range dans la boîte de réception. Les étapes confiées à des workers, les événements et les logs suivront.
+`todo amqp consume` le range dans la boîte de réception. Depuis la 4.31.0, les étapes des tâches `#worker` partent dans une
+**file de travail** que se partagent des workers, et le résultat de chacun coche l'étape. Les événements et les logs suivront.
 
 ```ini
 [amqp]
@@ -1002,6 +1003,8 @@ todo amqp status                      # messages en attente et consommateurs, fi
 todo -p maison amqp send "Acheter du pain demain #courses"     # publier une tâche (--json : objet aux champs de l'API)
 todo amqp consume                     # consommateur permanent : chaque message devient une tâche de la boîte (service systemd)
 todo amqp rejects                     # messages refusés (avec la raison) ou sans projet ; --requeue, --drop
+todo amqp rejects --id 3f2a --edit    # corriger un message refusé dans l'éditeur, puis le republier
+todo amqp push-steps ID               # [amqp] steps : (re)envoyer aux workers les étapes ouvertes d'une tâche #worker
 ```
 
 - **Topologie** : un exchange `topic` `todo.taches` (clé de routage = nom du projet), une file **quorum** par projet
@@ -1012,6 +1015,10 @@ todo amqp rejects                     # messages refusés (avec la raison) ou sa
   → message rendu, mis en rejet par RabbitMQ après 5 livraisons ; un même `message_id` n'est traité qu'une fois ;
   reconnexion automatique ; nouveaux projets écoutés sans redémarrer (`[amqp] refresh`). Service systemd et producteur avec
   pika seul : `examples/amqp/`.
+- **Étapes pour des workers** (`[amqp] steps = true`) : les étapes d'une tâche `#worker` partent sur `todo.etapes` (une à la
+  fois en mode `sequential`, toutes en `parallel`) avec `reply_to` et `correlation_id` ; le worker répond `fait` ou `echec`
+  sur `todo.resultats`, `consume` coche l'étape (ou note l'échec, sans renvoi automatique). Broker injoignable : file locale,
+  `todo amqp flush`. Worker d'exemple avec pika seul : `examples/amqp/worker.py`.
 - `project create`, `rename` et `delete` mettent à jour les files ; une file qui contient encore des messages est gardée.
 - `config show` masque le mot de passe, y compris dans l'URL ; `admin doctor` signale pika absent ou une URL invalide.
 

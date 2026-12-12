@@ -13,7 +13,7 @@ import pytest
 URL = os.environ.get("TODO_TEST_AMQP_URL", "")
 pytestmark = [pytest.mark.rabbitmq, pytest.mark.skipif(not URL, reason="TODO_TEST_AMQP_URL non défini (aucun RabbitMQ de test)")]
 
-EXCHANGES = ("todo.taches", "todo.inconnu", "todo.rejets")
+EXCHANGES = ("todo.taches", "todo.inconnu", "todo.rejets", "todo.etapes", "todo.resultats")
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def broker():
         warnings.simplefilter("ignore", DeprecationWarning)
         connexion = pika.BlockingConnection(pika.URLParameters(URL))
     canal = connexion.channel()
-    files = ["todo.inconnu", "todo.rejets", "todo.taches.default", "todo.taches.maison"]
+    files = ["todo.inconnu", "todo.rejets", "todo.taches.default", "todo.taches.maison", "todo.etapes.default", "todo.resultats"]
 
     def nettoyer():
         c = connexion.channel()
@@ -112,3 +112,26 @@ def test_exemple_envoyer_py(todo, broker):
     assert p.returncode == 0 and "Envoyé à default" in p.stdout, p.stderr
     assert todo("amqp", "consume", "--count", "1", env=env()).code == 0
     assert todo.une("Depuis le script")["priorite"] == "high"
+
+
+# ---------------------------------------------------------------------------------------------- étapes et workers (4.31.0)
+def test_worker_py_fait_les_etapes_une_a_une(todo, broker):
+    """examples/amqp/worker.py prend les étapes une à une ; consume coche, et la suivante part (mode séquentiel)."""
+    import subprocess
+    import sys
+    from outils import RACINE
+    etapes = env(TODO_AMQP_STEPS="1")
+    assert todo("amqp", "setup", env=etapes).code == 0
+    assert todo("add", "Réparer le vélo #worker", "--step", "Démonter", "--step", "Remonter", env=etapes).code == 0
+    worker = subprocess.Popen([sys.executable, str(RACINE / "examples" / "amqp" / "worker.py"), "default", "--duree", "0",
+                               "--count", "2", "--nom", "essai"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                              env={**os.environ, "AMQP_URL": URL})
+    try:
+        r = todo("amqp", "consume", "--count", "2", env=etapes)
+        sortie, _ = worker.communicate(timeout=30)
+    finally:
+        worker.kill()
+    assert r.code == 0, r.texte
+    assert "étape « Démonter » faite (essai)" in r.sortie and "étape « Remonter » faite (essai)" in r.sortie
+    assert "étape 1/2 : Démonter" in sortie and "étape 2/2 : Remonter" in sortie
+    assert all(e["fait"] for e in todo.une("Réparer le vélo")["etapes"])

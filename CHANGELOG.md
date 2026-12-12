@@ -3,6 +3,41 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.31.0] - 2026-12-12
+
+**RabbitMQ : les étapes confiées à des workers ; corriger un message refusé (`rejects --id`, `--edit`).**
+
+### Ajouté
+
+- **Étapes pour des workers** (`[amqp] steps`, désactivé par défaut) : les étapes ouvertes d'une tâche portant le tag
+  `[amqp] steps_tag` (`worker`) partent sur l'exchange topic `todo.etapes` (clé `<projet>.<catégorie>`, catégorie = premier autre
+  tag ou `general`) vers la file quorum `todo.etapes.<projet>`. Envoi après la commande (création, tag ajouté, étape ajoutée ou
+  cochée), verrou de la base relâché.
+  - `[amqp] steps_mode` : `sequential` (défaut, une étape à la fois ; la suivante part quand la précédente est cochée, par un
+    worker ou à la main) ou `parallel` (toutes d'un coup).
+  - Message JSON (`projet`, `tache`, `etape` avec `rang` et `total`, `mode`), `correlation_id` = `<projet>/<tâche>/<étape>`,
+    `reply_to` = `todo.resultats`, `message_id` numéroté par envoi, persistant et confirmé. Registre `amqp_etapes.json` des
+    étapes parties : rien n'est renvoyé sans raison.
+  - Broker injoignable : file de sortie `amqp_outbox.json`, reprise au prochain envoi ou par **`todo amqp flush`**.
+- `todo amqp consume` écoute aussi `todo.resultats` (exchange fanout et file quorum) quand les étapes sont activées : `fait` →
+  note éventuelle puis `todo step done` par la CLI (`via amqp`) ; `echec` → note avec la raison, étape laissée ouverte et **pas
+  renvoyée d'elle-même** (bloque la suite en mode séquentiel) ; tâche ou étape disparue, déjà cochée → ignoré ; résultat mal
+  formé → `todo.rejets` avec la raison. Bilan d'arrêt avec le nombre d'étapes cochées.
+- **`todo amqp push-steps ID`** : (re)envoie les étapes ouvertes d'une tâche `#worker`, en oubliant les envois en cours et les
+  échecs.
+- **`todo amqp rejects --id MESSAGE_ID`** (début du message_id) : ne vise que ce message, seul ou avec `--requeue` / `--drop` ;
+  **`--edit`** l'ouvre dans l'éditeur (`$VISUAL`, `$EDITOR`, `vi`), republie la version corrigée (même `message_id`) et retire
+  l'original (inchangé : rien ; JSON invalide : refusé, le message reste). Colonne `message_id` dans la liste.
+- `examples/amqp/worker.py` : worker avec pika seul (`prefetch_count = 1`, acquittement après le résultat, `--commande` avec
+  l'étape dans l'environnement, `--nom`, `--count`). `docs/amqp.md` : section « Étapes confiées à des workers », compte de worker.
+
+### Modifié
+
+- `todo amqp rejects --requeue` republie chaque message **dans sa file d'origine** (tâches, étapes ou résultats, d'après
+  `x-todo-queue` ou `x-death`), en gardant `correlation_id` et `reply_to`.
+- `todo amqp setup` déclare, si `[amqp] steps` est vrai, l'exchange `todo.etapes`, l'exchange et la file `todo.resultats`, et une
+  file d'étapes par projet ; `project create`, `rename` et `delete` en tiennent compte.
+
 ## [4.30.0] - 2026-12-12
 
 **RabbitMQ : l'entrée de tâches par une file par projet (`todo amqp consume`, `send`, `rejects`).**
@@ -1463,6 +1498,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.31.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.31.0
 [4.30.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.30.0
 [4.29.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.29.0
 [4.28.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.28.0

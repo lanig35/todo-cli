@@ -11,7 +11,7 @@ script, un automate, une autre application) peut créer des tâches dans la boî
 |---|---|
 | 4.29.0 | connecteur : `[amqp]`, `todo amqp check`, `setup`, `status`, `admin doctor` |
 | 4.30.0 | entrée de tâches : `todo amqp consume`, `send`, `rejects` ; files suivant les projets créés, renommés, supprimés |
-| 4.31.0 (prévu) | étapes confiées à des workers |
+| 4.31.0 | étapes confiées à des workers (`[amqp] steps`, `push-steps`, `flush`) ; `rejects --id`, `--edit` |
 | 4.32.0 à 4.35.0 (prévu) | `watch`, événements, logs, enrichissement IA réparti |
 
 ## 1. Préparer RabbitMQ (serveur Windows, RabbitMQ 3.8)
@@ -249,9 +249,20 @@ todo.inconnu	nulle	aucune file pour cette clé : projet inconnu du broker	Perdu
 ```
 
 - Sans option, la liste ne retire rien : les messages sont lus (`basic_get`) puis rendus.
-- `--requeue` les republie sur `todo.taches` avec leur clé d'origine, sans les en-têtes `x-todo-*` ni `x-death` : après avoir
-  créé le projet manquant, ou levé le verrou, ils sont traités normalement. Un message toujours invalide revient en rejet.
+- `--requeue` les republie **dans leur file d'origine** (tâches, étapes ou résultats, d'après `x-todo-queue` ou `x-death`),
+  avec leur clé d'origine, sans les en-têtes `x-todo-*` ni `x-death` : après avoir créé le projet manquant, ou levé le verrou,
+  ils sont traités normalement. Un message toujours invalide revient en rejet.
 - `--drop` les supprime.
+- `--id MESSAGE_ID` (le début suffit, voir la colonne `message_id`) ne vise que ce message : `--id 3f2a --drop` en retire un
+  seul, `--id 3f2a --requeue` n'en republie qu'un.
+- **`--id MESSAGE_ID --edit`** corrige un message : il s'ouvre dans l'éditeur (`$VISUAL`, `$EDITOR`, sinon `vi`) ; à la
+  sortie, la version corrigée est republiée dans sa file d'origine (même `message_id`) et l'original est retiré. Inchangé ou
+  vidé : rien n'est republié. Un JSON encore invalide est refusé avant l'envoi, le message reste en rejet.
+
+```console
+$ todo amqp rejects --id aaa5 --edit          # « date_echeance": "jamais" » → « demain », puis :wq
+ ✏️  Message aaa5e990-3ce2-4506-aa2c-3a63831ac8a9 corrigé et republié sur todo.taches (clé « default ») ; l'original est retiré.
+```
 
 ### Les files suivent les projets
 
@@ -278,7 +289,88 @@ clés de routage (les projets) auxquelles il peut écrire : une publication vers
 `declare permission vhost=todo user=producteur configure='^$' write='^todo\.taches$' read='^$'` puis
 `declare topic_permission vhost=todo user=producteur exchange=todo.taches write='^(maison|perso)$' read='^$'`.
 
-## 6. Choix techniques
+## 6. Étapes confiées à des workers (4.31.0)
+
+Une tâche peut déléguer ses étapes à des programmes (des **workers**) : chaque étape part dans une **file de travail**, un
+worker la prend, fait le travail, renvoie un résultat, et `todo amqp consume` coche l'étape.
+
+```ini
+[amqp]
+steps = true                    # désactivé par défaut ; puis `todo amqp setup` pour déclarer les nouvelles files
+# steps_tag = worker            # tag qui désigne les tâches concernées
+# steps_mode = sequential       # ou parallel
+```
+
+```text
+todo add "Réparer le vélo #worker #atelier" --step "Démonter" --step "Remonter"
+   │ (hook, après la commande)
+   ▼
+todo.etapes (topic) ──(clé default.atelier)──► todo.etapes.default (quorum) ──► worker(s) ──┐
+                                                                                            │ résultat (reply_to,
+todo amqp consume ◄── todo.resultats (quorum) ◄── todo.resultats (fanout) ◄─────────────────┘  correlation_id)
+   │ todo step done … (sous-processus)
+   ▼
+étape cochée ──► (mode séquentiel) l'étape suivante part
+```
+
+### Quelles tâches, quelles étapes
+
+- Les tâches qui portent le tag **`#worker`** (`[amqp] steps_tag`) : à la création, quand on ajoute le tag (`task edit
+  --add-tag worker`) ou une étape, ses étapes **ouvertes** partent. Sans le tag, rien ne part.
+- **`sequential`** (défaut) : une seule étape à la fois. La suivante part quand la précédente est **cochée**, par un worker ou à
+  la main (`todo step done`) : c'est le hook de la commande qui coche qui l'envoie.
+- **`parallel`** : toutes les étapes ouvertes partent d'un coup ; plusieurs workers avancent en même temps.
+- Les étapes envoyées et pas encore cochées sont notées dans `amqp_etapes.json` (dossier de stockage) : une modification de la
+  tâche ne renvoie rien qui soit déjà chez un worker. Tâche terminée, supprimée ou sans le tag : oubliée.
+
+### Le message d'une étape
+
+- Exchange `todo.etapes` (`topic`), clé **`<projet>.<catégorie>`** : la catégorie est le premier autre tag de la tâche
+  (`atelier`), sinon `general`. La file `todo.etapes.<projet>` est liée à `<projet>.#` ; un worker spécialisé peut lier sa
+  propre file à `*.atelier`.
+- Corps JSON : `{"projet", "tache": {"id", "titre", "tags"}, "etape": {"id": "s1", "texte", "rang": 1, "total": 2}, "mode"}`.
+- **`correlation_id`** = `<projet>/<tâche>/<étape>` et **`reply_to`** = `todo.resultats` : le schéma RPC de RabbitMQ.
+  `message_id` = `<correlation_id>/<n>`, où `n` compte les envois de cette étape (un worker reconnaît un renvoi).
+- Persistant, avec confirmation du broker. Broker injoignable : les messages attendent dans **`amqp_outbox.json`** ; ils
+  repartent à la prochaine étape envoyée, ou avec **`todo amqp flush`**.
+
+### Le résultat d'un worker
+
+Le worker publie sur l'exchange `todo.resultats` (celui de `reply_to`) un JSON `{"statut": "fait" | "echec", "note": "…"}`,
+avec **le même `correlation_id`** et son nom dans `app_id`, puis acquitte l'étape. `todo amqp consume` (qui écoute aussi la file
+`todo.resultats` quand les étapes sont activées) :
+
+- **`fait`** : ajoute la note éventuelle (« Étape « Démonter » (atelier-1) : … »), puis coche l'étape par la CLI
+  (`todo step done`, historique `via amqp`) ; en mode séquentiel, la suivante part aussitôt.
+- **`echec`** : laisse l'étape ouverte et ajoute une note « Étape « … » : échec (atelier-1) — raison ». L'étape n'est **pas
+  renvoyée d'elle-même** (un worker qui échoue toujours tournerait en boucle) ; en mode séquentiel, elle bloque la suite.
+  **`todo amqp push-steps ID`** la renvoie quand la cause est réglée (ou cochez-la à la main).
+- Étape déjà cochée, tâche ou étape disparue : acquitté, ignoré.
+- `correlation_id` absent ou mal formé, statut inconnu : copie dans `todo.rejets` avec la raison (`todo amqp rejects`).
+
+### `examples/amqp/worker.py`
+
+```sh
+export AMQP_URL='amqp://worker:…@serveur/todo'
+./worker.py default                              # « travail » simulé : 3 s par étape, puis fait
+./worker.py default maison --commande ./faire-etape.sh --nom atelier-1
+```
+
+Avec pika seul. `prefetch_count = 1` (un worker ne prend une étape qu'après avoir fini la précédente : un worker lent ne retient
+rien), acquittement **après** le résultat (un worker arrêté en plein travail rend l'étape, un autre la reprend). Lancez-en deux
+sur la même file pour voir la répartition. `--commande` reçoit l'étape par l'environnement (`TODO_STEP_TEXT`, `TODO_TASK_TITLE`…)
+et le message JSON sur l'entrée standard ; code 0 = fait, la dernière ligne de sortie devient la note.
+
+### Un compte par worker
+
+```bat
+rabbitmqctl.bat add_user worker "son-mot-de-passe"
+rabbitmqctl.bat set_permissions -p todo worker "^$" "^todo\.resultats$" "^todo\.etapes\..*"
+```
+
+*configure* rien, *write* seulement l'exchange des résultats, *read* seulement les files d'étapes.
+
+## 7. Choix techniques
 
 - **pika**, la bibliothèque AMQP 0-9-1 de l'équipe RabbitMQ, en dépendance **optionnelle** (`pip install 'todo-cli[amqp]'`),
   importée seulement par `todo_cli/amqp.py`, et seulement quand une commande `todo amqp` en a besoin.
@@ -290,9 +382,9 @@ clés de routage (les projets) auxquelles il peut écrire : une publication vers
 - **Nom de connexion** : chaque connexion se présente comme `todo check (machine)`, `todo setup (machine)`… dans l'onglet
   *Connections* de l'interface de gestion.
 
-## 7. Tests
+## 8. Tests
 
-- `tests/test_amqp.py` et `tests/test_amqp_entree.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par
+- `tests/test_amqp.py`, `tests/test_amqp_entree.py` et `tests/test_amqp_etapes.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par
   `PYTHONPATH`) imagine un broker dans un fichier JSON. Il répond comme RabbitMQ aux déclarations (404, 406, 403), route les
   messages (exchange par défaut, `fanout`, `topic` avec `*` et `#`, *alternate exchange*), gère consommateurs, acquittements,
   refus, *dead-lettering* avec `x-death` et `x-delivery-limit`, et peut couper la connexion ou être injoignable. Aucun réseau.
