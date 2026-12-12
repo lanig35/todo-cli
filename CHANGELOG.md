@@ -3,6 +3,34 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.29.0] - 2026-12-12
+
+**RabbitMQ : le connecteur AMQP, optionnel (`todo amqp check`, `setup`, `status`).**
+
+### Ajouté
+
+- Connecteur **RabbitMQ** (AMQP 0-9-1) avec la bibliothèque `pika`, en dépendance optionnelle (`pip install 'todo-cli[amqp]'`),
+  importée seulement par `todo_cli/amqp.py` et seulement quand une commande en a besoin. **Désactivé** par défaut
+  (`[amqp] enabled`) : sans lui, rien ne change.
+- Réglages `[amqp]` : `enabled`, `url` (`amqp://…` ou `amqps://…`, prioritaire), `host`, `port`, `vhost` (`todo`), `username`,
+  `password`, `tls`, `ca_file`, `timeout` (3 s, un seul essai), `prefix` (`todo`) ; variables `TODO_AMQP_*`. `config show`
+  masque le mot de passe, y compris dans l'URL (`amqp://todo:****@…`).
+- `todo amqp check` : connexion, produit et version du broker (antérieure à 3.8 : signalée), présence de chaque exchange et file
+  par déclaration passive (rien n'est créé). Erreurs expliquées : identifiants refusés (avec le cas du compte `guest`, limité au
+  serveur), vhost refusé, connexion refusée, nom d'hôte inconnu, port qui ne parle pas TLS.
+- `todo amqp setup` (`--dry-run`, sans pika ni broker) : déclare, de façon idempotente, l'exchange `topic` `todo.taches` (clé de
+  routage = projet, *alternate exchange* `todo.inconnu`), une file **quorum** durable par projet `todo.taches.<projet>`
+  (`x-delivery-limit = 5`, *dead-letter exchange* `todo.rejets`) et les files de service `todo.rejets` et `todo.inconnu`. Résultat
+  élément par élément : `créé`, `existant`, `lié`, ou `refusé` avec la raison (réglages différents, droits insuffisants) ; un
+  refus n'arrête pas les autres déclarations.
+- `todo amqp status` : messages en attente et consommateurs, file par file (absente : signalée).
+- `admin doctor` : pika absent, URL invalide, `ca_file` introuvable, si le connecteur est activé.
+- `docs/amqp.md` : préparation de RabbitMQ 3.8 sous Windows (vhost, utilisateur, droits limités à `^todo\..*`, interface de
+  gestion, pare-feu, *feature flag* des files quorum, cookie Erlang), configuration, topologie expliquée. README : section
+  « RabbitMQ ».
+- Tests : faux pika (`tests/faux_pika/`, devant le vrai par `PYTHONPATH`) qui imagine un broker dans un fichier JSON et répond
+  comme RabbitMQ (404, 406, 403) ; tests contre un vrai RabbitMQ (`-m rabbitmq`, `TODO_TEST_AMQP_URL`), ignorés sinon.
+
 ## [4.28.0] - 2026-12-11
 
 **MQTT : la boîte de capture par MQTT (`todo mqtt listen`), testament et sessions persistantes.**
@@ -1401,6 +1429,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.29.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.29.0
 [4.28.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.28.0
 [4.27.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.27.0
 [4.26.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.26.0

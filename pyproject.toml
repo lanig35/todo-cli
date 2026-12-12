@@ -36,7 +36,9 @@ deploy = ["flask", "gunicorn"]
 tui = ["requests"]
 # ai : enrichissement des courriels par une IA (todo inbox enrich, examples/ia/todo_ia.py)
 ai = ["requests"]
-dev = ["pytest", "pytest-xdist", "faker", "argcomplete", "flask", "requests", "jsonschema", "openapi-spec-validator"]
+# amqp : connecteur RabbitMQ (todo amqp …), activé par [amqp] enabled
+amqp = ["pika>=1.2"]
+dev = ["pytest", "pytest-xdist", "faker", "argcomplete", "flask", "requests", "jsonschema", "openapi-spec-validator", "pika"]
 
 [project.scripts]
 todo = "todo_cli.cli:executer"
@@ -54,4 +56,5 @@ todo_cli = ["templates/*.html", "static/*", "openapi.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
-markers = ["smoke: sous-ensemble rapide de non-régression (pytest -m smoke)"]
+markers = ["smoke: sous-ensemble rapide de non-régression (pytest -m smoke)",
+           "rabbitmq: demande un vrai RabbitMQ (TODO_TEST_AMQP_URL) ; ignorés sinon"]

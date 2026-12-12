@@ -1153,6 +1153,12 @@ def _args_mqtt_ecouter(p):
     p.add_argument('--seconds', dest='secondes', type=float, metavar='S', help="S'arrêter après S secondes (essai)")
 
 
+def _args_amqp_installer(p):
+    _args_format(p)
+    p.add_argument('--dry-run', action='store_true',
+                   help="Afficher les exchanges, files et liaisons qui seraient déclarés, sans rien envoyer (ni pika ni broker)")
+
+
 def _args_mqtt_file(p):
     _args_format(p)
     p.add_argument('--drop', dest='abandonner', action='store_true', help="Abandonner les messages en attente (sans les envoyer)")
@@ -1305,6 +1311,11 @@ _GROUPES = [
         ('listen', 'mqtt_listen', _args_mqtt_ecouter,
          "Écouter <préfixe>/+/inbox en permanence : chaque message devient une tâche de la boîte (service systemd)", {}),
     ]),
+    ('amqp', "RabbitMQ (AMQP 0-9-1) : connecteur optionnel, [amqp] enabled (pip install 'todo-cli[amqp]')", [
+        ('check', 'amqp_check', _args_format, "Vérifier la connexion au broker, sa version et la présence de la topologie", {}),
+        ('setup', 'amqp_setup', _args_amqp_installer, "Déclarer exchanges, files et liaisons (idempotent ; --dry-run : les montrer)", {}),
+        ('status', 'amqp_status', _args_format, "Messages en attente et consommateurs, file par file", {}),
+    ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
         ('tui', 'tui', _args_tui, "Interface texte (curses), cliente de l'API : todo tui [--url URL] [-p PROJET]", {}),
@@ -1440,7 +1451,7 @@ def _completer_ligne():
 _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'import', 'seed', 'project_rename', 'project_delete', 'attachment_gc', 'doctor',
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
-                        'mqtt_listen')
+                        'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status')
 
 
 def _mode_verrou(args):
@@ -1454,6 +1465,8 @@ def _mode_verrou(args):
         return None                    # le verrou n'est pris qu'après la lecture du réseau, le temps d'appliquer (voir synchro.tirer)
     if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush', 'mqtt_listen'):
         return None                    # aucune lecture de la base
+    if c in ('amqp_check', 'amqp_setup', 'amqp_status'):
+        return None                    # seulement la liste des projets (des dossiers), jamais la base
     if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
     if c == 'changes':
@@ -2011,6 +2024,14 @@ def main():
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
             sys.exit(1)
         succes = mqtt_etat.commande_ecouter(args.nombre, args.secondes, args.format)
+    elif args.commande in ('amqp_check', 'amqp_setup', 'amqp_status'):
+        from . import amqp
+        if args.commande == 'amqp_check':
+            succes = amqp.commande_verifier(args.format)
+        elif args.commande == 'amqp_setup':
+            succes = amqp.commande_installer(args.dry_run, args.format)
+        else:
+            succes = amqp.commande_etat(args.format)
     elif args.commande == 'view_save':
         succes = vues.commande_enregistrer(args.nom, args.mots, args.replace, lambda mots: _canon_de(parser, mots), args.format)
     elif args.commande == 'view_list':
