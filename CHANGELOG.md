@@ -3,6 +3,27 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.35.0] - 2026-12-12
+
+**Interface web : thème « Surligneurs », plus doux et plus accessible.**
+
+### Modifié
+
+- **Nouveau thème** (`todo_cli/static/app.css`) : encre bleue sur un fond gris-bleu clair, priorités et états en
+  couleurs pastel. Il redéfinit les variables de Bootstrap 5.3 ; aucune page n'est réécrite. Thème sombre complet, qui
+  suit toujours le réglage du système.
+  - Texte toujours foncé sur les pastels (et clair sur fond sombre) : tous les couples passent le niveau AA des WCAG
+    (5,8:1 au plus bas). Le badge « basse » (blanc sur cyan) ne l'atteignait pas.
+  - Police **Atkinson Hyperlegible Next** (Mono pour la syntaxe de capture), conçue pour les lecteurs malvoyants, servie
+    par jsDelivr comme Bootstrap (la CSP l'autorisait déjà) ; texte courant à 17 px.
+  - Contour de focus clavier de 3 px sur tous les éléments ; boutons d'action de ligne de 36 px ; animations coupées si
+    le système demande moins de mouvement.
+  - Sur téléphone, chaque tâche de la liste devient un bloc (titre et actions, puis priorité, échéance et tags) au lieu
+    d'un tableau qui défile de côté.
+- **La couleur n'est plus le seul indice** : la priorité porte une icône de trois barres (classes `prio prio-<niveau>`),
+  une échéance dépassée affiche « en retard » en toutes lettres et celle du jour « aujourd'hui ».
+- Le menu signale la page en cours (`aria-current="page"`, pastille lilas).
+
 ## [4.34.0] - 2026-12-12
 
 **RabbitMQ : l'enrichissement IA réparti entre des workers. Fin de l'intégration RabbitMQ (la copie du journal est abandonnée).**
@@ -1574,6 +1595,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.35.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.35.0
 [4.34.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.34.0
 [4.33.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.33.0
 [4.32.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.32.0

@@ -8,13 +8,17 @@
 {% endmacro %}
 
 {% macro priorite(p) %}
-<span class="badge text-bg-{{ {'high': 'danger', 'medium': 'secondary', 'low': 'info'}.get(p, 'secondary') }}">{{ {'high': 'haute', 'medium': 'moyenne', 'low': 'basse'}.get(p, p) }}</span>
+<span class="badge prio prio-{{ p }} text-bg-{{ {'high': 'danger', 'medium': 'secondary', 'low': 'info'}.get(p, 'secondary') }}">{{ {'high': 'haute', 'medium': 'moyenne', 'low': 'basse'}.get(p, p) }}</span>
 {% endmacro %}
 
 {% macro echeance(t) %}
 {%- if t.date_echeance -%}
-  <span class="{% if t.statut == 'A FAIRE' and t.date_echeance < aujourdhui %}text-danger fw-semibold{% elif t.statut == 'A FAIRE' and t.date_echeance == aujourdhui %}text-warning-emphasis fw-semibold{% endif %}">{{ t.date_echeance }}</span>
-{%- else -%}<span class="text-body-secondary">—</span>{%- endif -%}
+  {%- if t.statut == 'A FAIRE' and t.date_echeance < aujourdhui -%}
+  <span class="echeance-retard text-danger">{{ t.date_echeance }} <span class="fw-normal">en retard</span></span>
+  {%- elif t.statut == 'A FAIRE' and t.date_echeance == aujourdhui -%}
+  <span class="echeance-jour text-warning-emphasis">aujourd'hui</span>
+  {%- else -%}<span>{{ t.date_echeance }}</span>{%- endif -%}
+{%- else -%}<span class="text-body-secondary" aria-label="Pas d'échéance">—</span>{%- endif -%}
 {% endmacro %}
 
 {% macro tableau(taches, suivant, actions=True) %}
