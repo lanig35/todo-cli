@@ -1038,6 +1038,10 @@ def _args_inbox_enrichir(p):
     p.add_argument('--force', action='store_true', help="Enrichit aussi une tâche déjà enrichie (tag ia)")
     p.add_argument('--dry-run', action='store_true', help="Appelle l'IA et montre ses propositions, sans rien modifier")
     p.add_argument('--format', choices=FORMATS, default=None, help="json : le bilan (ou les propositions) en JSON sur stdout")
+    p.add_argument('--via', choices=('direct', 'amqp'), default=None,
+                   help="direct : appeler l'IA d'ici ; amqp : confier les demandes à des workers RabbitMQ (défaut : [ai] via)")
+    p.add_argument('--apply', dest='appliquer', metavar='FICHIER', default=None,
+                   help="Appliquer des résultats de workers IA reçus en JSON (- : entrée standard) ; lancé par `todo amqp consume`")
 
 def _args_inbox_trier(p):
     p.add_argument('--max', dest='maximum', type=int, default=None, metavar='N', help="Nombre maximal de tâches à examiner (défaut : toutes)")
@@ -1203,6 +1207,12 @@ def _args_amqp_publier(p):
     _args_format(p)
     p.add_argument('--all-projects', dest='tous', action='store_true', help="Un événement resync pour chaque projet")
     p.add_argument('--dry-run', action='store_true', help="Montrer l'événement sans rien envoyer (ni pika ni broker)")
+
+
+def _args_amqp_worker_ia(p):
+    _args_format(p)
+    p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N demandes (essai)")
+    p.add_argument('--name', dest='nom', metavar='NOM', help="Nom du worker, repris dans les notes (défaut : ia@<machine>)")
 
 
 def _args_amqp_pousser(p):
@@ -1375,6 +1385,8 @@ _GROUPES = [
          "Regarder passer les messages d'un exchange (une copie, rien n'est pris aux autres consommateurs)", {}),
         ('publish', 'amqp_publish', _args_amqp_publier,
          "[amqp] events : publier un événement resync (toutes les tâches du projet) pour les abonnés", {}),
+        ('ai-worker', 'amqp_ai_worker', _args_amqp_worker_ia,
+         "Worker IA : traiter les demandes d'enrichissement de la file <préfixe>.ia ([ai] via = amqp), avec la clé d'ici", {}),
         ('push-steps', 'amqp_push_steps', _args_amqp_pousser,
          "(Re)envoyer aux workers les étapes ouvertes d'une tâche #worker ([amqp] steps)", {}),
         ('flush', 'amqp_flush', _args_format, "Renvoyer les messages restés en file d'attente locale (broker injoignable)", {}),
@@ -1523,7 +1535,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
                         'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch',
-                        'amqp_publish')
+                        'amqp_publish', 'amqp_ai_worker')
 
 
 def _mode_verrou(args):
@@ -1538,7 +1550,7 @@ def _mode_verrou(args):
     if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush', 'mqtt_listen'):
         return None                    # aucune lecture de la base
     if c in ('amqp_check', 'amqp_setup', 'amqp_status', 'amqp_send', 'amqp_rejects', 'amqp_push_steps', 'amqp_flush',
-             'amqp_watch', 'amqp_publish'):
+             'amqp_watch', 'amqp_publish', 'amqp_ai_worker'):
         return None                    # seulement la liste des projets (des dossiers), jamais la base
     if c == 'amqp_consume':
         return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
@@ -1820,7 +1832,7 @@ def main():
         succes = boite.commande_relever(args.literal, args.dry_run, args.maximum, args.format, args.enrichir)
     elif args.commande == 'inbox_enrich':
         from . import ia
-        succes = ia.commande_enrichir(args.ids, args.dry_run, args.force, args.maximum, args.format)
+        succes = ia.commande_enrichir(args.ids, args.dry_run, args.force, args.maximum, args.format, args.via, args.appliquer)
     elif args.commande == 'inbox_triage':
         succes = triage.commande_trier(args.maximum, getattr(args, 'fichier_config', None))
     elif args.commande == 'inbox_list':
@@ -2123,6 +2135,8 @@ def main():
             succes = amqp.commande_pousser_etapes(args.id, args.format)
         elif args.commande == 'amqp_flush':
             succes = amqp.commande_vider_sortie(args.format)
+        elif args.commande == 'amqp_ai_worker':
+            succes = amqp.commande_worker_ia(args.nombre, args.nom, args.format)
         elif args.commande == 'amqp_publish':
             succes = amqp.commande_publier(args.tous, args.dry_run, args.format)
         elif args.commande == 'amqp_watch':

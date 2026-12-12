@@ -3,6 +3,40 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.34.0] - 2026-12-12
+
+**RabbitMQ : l'enrichissement IA réparti entre des workers. Fin de l'intégration RabbitMQ (la copie du journal est abandonnée).**
+
+### Ajouté
+
+- **`[ai] via`** (`direct` par défaut, ou `amqp`) et **`inbox enrich --via`** : avec `amqp` **et le connecteur RabbitMQ
+  activé**, `inbox enrich` n'appelle plus l'IA ; connecteur désactivé, `[ai] via = amqp` est ignoré et l'IA est appelée
+  d'ici comme en 4.33.0 (les deux voies restent disponibles ; `--via direct` force l'appel d'ici, `--via amqp` refuse sans
+  connecteur). Par les workers, il dépose une demande par courriel dans la file quorum `todo.ia` (exchange fanout du même nom, déclarés par
+  `setup`) et rend la main. Ni `requests` ni clé d'API ne sont alors nécessaires sur la machine de la base.
+  - La demande porte `modele`, `systeme`, `message` (le courriel entre balises), `max_tokens` et `tache` (`id`, `titre`,
+    `rev`) : un worker n'a besoin ni de la base ni de la configuration de todo. `correlation_id` =
+    `<projet>/<tâche>/<révision>`, `reply_to` = `todo.ia.resultats`.
+  - **`[ai] amqp_ttl`** (3 600 s) : durée de vie d'une demande (propriété `expiration`) ; registre `amqp_ia.json` pour ne
+    confier qu'une demande par tâche à la fois (un identifiant explicite ou `--force` renvoie quand même).
+- **`todo amqp ai-worker`** (`--name`, `--count`) : prend les demandes une à une (`prefetch_count = 1`), appelle l'API avec la
+  clé de sa machine, renvoie `{"statut": "fait", "proposition"}` ou `{"statut": "echec", "raison"}` sur `todo.ia.resultats`,
+  puis acquitte. N'a pas besoin de `[ai] enabled`.
+- `todo amqp consume` écoute `todo.ia.resultats` quand `[ai] via = amqp` et applique chaque proposition par la CLI :
+  **`todo inbox enrich --apply FICHIER`** (- : entrée standard) valide la proposition comme en direct et l'écrit en une
+  modification annulable ; tâche modifiée entre-temps : ignorée ; échec : `#ia-echec` et une note qui nomme le worker.
+- `examples/amqp/ia_worker.py` : le même worker avec pika et requests seulement, qui documente le contrat.
+- `docs/amqp.md` : section « Enrichissement IA réparti ». `todo amqp watch -e ia` et `-e ia.resultats`.
+
+### Modifié
+
+- `ia.appeler` accepte le modèle et les consignes d'une demande reçue ; l'écriture des résultats d'enrichissement est
+  factorisée (`ia.ecrire`), commune à l'enrichissement direct et à `--apply`.
+
+### Abandonné
+
+- La copie du journal vers RabbitMQ (`[log] amqp`, `todo amqp logs`), prévue au document de conception, n'est pas réalisée.
+
 ## [4.33.0] - 2026-12-12
 
 **RabbitMQ : les événements, optionnels, avec une durée de vie réglable.**
@@ -1540,6 +1574,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.34.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.34.0
 [4.33.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.33.0
 [4.32.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.32.0
 [4.31.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.31.0
