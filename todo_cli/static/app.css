@@ -1,4 +1,231 @@
+/* =====================================================================
+   todo-cli — thème « Surligneurs »
+   Encre bleue sur papier froid, priorités et états en couleurs de
+   surligneur pastel. Le texte reste toujours foncé sur pastel (contraste
+   ≥ 4,5:1, WCAG AA) ; la couleur n'est jamais le seul indice.
+   Se charge après Bootstrap 5.3 : on ne fait que redéfinir ses variables
+   et quelques composants.
+   ===================================================================== */
+
+/* ---------- Jetons ---------- */
+:root, [data-bs-theme="light"] {
+  --papier: #f2f4f9;        /* fond de page */
+  --feuille: #ffffff;       /* surfaces */
+  --trait: #dfe3ee;         /* bordures */
+  --encre: #1d2550;         /* texte principal, actions principales */
+  --encre-douce: #535c82;   /* texte secondaire (6,2:1 sur papier) */
+
+  /* surligneurs : fond pastel + texte de la même teinte, foncé */
+  --peche: #ffdccf;   --peche-texte: #8f2f12;    /* haute, en retard   */
+  --citron: #fff0b3;  --citron-texte: #634b00;   /* aujourd'hui        */
+  --menthe: #cdefdd;  --menthe-texte: #1d6342;   /* terminer, succès   */
+  --lilas: #e3deff;   --lilas-texte: #4733a6;    /* en cours, sélection */
+  --ciel: #d4e9f8;    --ciel-texte: #1f5578;     /* basse, information */
+  --brume: #e7eaf2;   --brume-texte: #3f4668;    /* moyenne, neutre    */
+
+  --anneau: #4733a6;        /* contour de focus clavier */
+
+  --bs-body-font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --bs-font-monospace: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --bs-body-font-size: 1.0625rem;      /* 17 px : un cran au-dessus du défaut */
+  --bs-body-line-height: 1.55;
+  --bs-body-color: var(--encre);
+  --bs-body-bg: var(--feuille);
+  --bs-secondary-color: var(--encre-douce);
+  --bs-tertiary-bg: var(--papier);
+  --bs-border-color: var(--trait);
+  --bs-link-color: var(--encre);
+  --bs-link-color-rgb: 29, 37, 80;
+  --bs-link-hover-color: var(--lilas-texte);
+  --bs-link-hover-color-rgb: 71, 51, 166;
+  --bs-primary: var(--encre);
+  --bs-primary-rgb: 29, 37, 80;
+  --bs-border-radius: .625rem;
+  --bs-border-radius-sm: .5rem;
+  --bs-border-radius-lg: 1rem;
+  --bs-focus-ring-color: transparent;  /* remplacé par :focus-visible plus bas */
+}
+
+[data-bs-theme="dark"] {
+  --papier: #13162b;
+  --feuille: #1c2140;
+  --trait: #30365a;
+  --encre: #e8eaf7;
+  --encre-douce: #aab0d0;
+
+  --peche: rgba(255, 168, 140, .18);  --peche-texte: #ffbfa8;
+  --citron: rgba(255, 226, 120, .16); --citron-texte: #ffe28a;
+  --menthe: rgba(120, 220, 170, .16); --menthe-texte: #9fe6c2;
+  --lilas: rgba(170, 155, 255, .22);  --lilas-texte: #cdc4ff;
+  --ciel: rgba(130, 190, 240, .18);   --ciel-texte: #aad6f7;
+  --brume: rgba(200, 205, 235, .12);  --brume-texte: #ccd1ea;
+
+  --anneau: #cdc4ff;
+
+  --bs-body-color: var(--encre);
+  --bs-body-bg: var(--feuille);
+  --bs-secondary-color: var(--encre-douce);
+  --bs-tertiary-bg: var(--papier);
+  --bs-border-color: var(--trait);
+  --bs-link-color: var(--encre);
+  --bs-link-color-rgb: 232, 234, 247;
+  --bs-link-hover-color: var(--lilas-texte);
+  --bs-link-hover-color-rgb: 205, 196, 255;
+  --bs-primary: #cdc4ff;
+  --bs-primary-rgb: 205, 196, 255;
+}
+
+/* ---------- Base ---------- */
+body { font-feature-settings: "ss01"; -webkit-font-smoothing: antialiased; }
+body.bg-body-tertiary { background: var(--papier) !important; }
+h1, .h3 { font-weight: 800; letter-spacing: -.015em; }
+h2, .h5, .h6 { font-weight: 700; }
+code, kbd { font-family: var(--bs-font-monospace); color: var(--lilas-texte); }
+.text-body-secondary { color: var(--encre-douce) !important; }
 .note { white-space: pre-wrap; }
-/* Tableau (kanban) : colonnes sur fond légèrement teinté, cartes compactes */
-.tableau .colonne { background: var(--bs-tertiary-bg); }
-.tableau .carte .btn { padding: .1rem .45rem; }
+
+/* Focus clavier : un anneau net, visible sur fond clair, pastel ou sombre */
+:focus-visible,
+.btn:focus-visible, .form-control:focus-visible, .form-select:focus-visible,
+.form-check-input:focus-visible, .nav-link:focus-visible {
+  outline: 3px solid var(--anneau) !important;
+  outline-offset: 2px;
+  box-shadow: none !important;
+}
+.form-control:focus, .form-select:focus { border-color: var(--anneau); box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* ---------- Barre de navigation ---------- */
+.navbar { background: var(--papier) !important; border-bottom: 0 !important; padding-block: .75rem; }
+.navbar-brand { font-weight: 800; letter-spacing: -.02em; }
+.navbar .nav-link { border-radius: 999px; padding-inline: .85rem !important; color: var(--encre-douce); font-weight: 600; }
+.navbar .nav-link:hover { color: var(--encre); background: var(--brume); }
+.navbar .nav-link[aria-current="page"] { color: var(--lilas-texte); background: var(--lilas); }
+
+/* ---------- Boutons ---------- */
+.btn { font-weight: 600; border-radius: var(--bs-border-radius); }
+.btn-primary {
+  --bs-btn-bg: var(--encre); --bs-btn-border-color: var(--encre); --bs-btn-color: var(--feuille);
+  --bs-btn-hover-bg: var(--lilas-texte); --bs-btn-hover-border-color: var(--lilas-texte); --bs-btn-hover-color: #fff;
+  --bs-btn-active-bg: var(--lilas-texte); --bs-btn-active-border-color: var(--lilas-texte);
+}
+[data-bs-theme="dark"] .btn-primary { --bs-btn-color: #1c2140; --bs-btn-hover-color: #1c2140; --bs-btn-hover-bg: #fff; }
+.btn-outline-primary, .btn-outline-secondary {
+  --bs-btn-color: var(--encre); --bs-btn-border-color: var(--trait); --bs-btn-bg: var(--feuille);
+  --bs-btn-hover-bg: var(--brume); --bs-btn-hover-border-color: var(--trait); --bs-btn-hover-color: var(--encre);
+  --bs-btn-active-bg: var(--brume); --bs-btn-active-color: var(--encre); --bs-btn-active-border-color: var(--trait);
+}
+
+/* Actions de ligne (✓ ▶ ↺ ⏸) : pastilles pastel de 2,25 rem, cible tactile confortable */
+td .btn-sm, .carte .btn-sm {
+  min-width: 2.25rem; min-height: 2.25rem; padding: .25rem .5rem !important;
+  border: 0; border-radius: .6rem; font-size: 1rem; line-height: 1.75rem;
+}
+td .btn-outline-success, .carte .btn-outline-success { background: var(--menthe); color: var(--menthe-texte); }
+td .btn-outline-primary, .carte .btn-outline-primary { background: var(--lilas);  color: var(--lilas-texte); }
+td .btn-outline-secondary, .carte .btn-outline-secondary { background: var(--brume); color: var(--brume-texte); }
+td .btn-sm:hover, .carte .btn-sm:hover { filter: saturate(1.6) brightness(.96); }
+
+/* ---------- Champs ---------- */
+.form-control, .form-select, .input-group-text { border-color: var(--trait); background-color: var(--feuille); }
+.form-control::placeholder { color: var(--encre-douce); opacity: .85; }
+
+/* Capture rapide : une ligne de cahier, large et calme */
+form.input-group:has(input[name="texte"]) {
+  background: var(--feuille); border-radius: var(--bs-border-radius-lg); padding: .375rem;
+  box-shadow: inset 0 0 0 1px var(--trait);
+}
+form.input-group:has(input[name="texte"]) > * { border: 0 !important; background: transparent; }
+form.input-group:has(input[name="texte"]) .form-control { font-size: 1.125rem; padding-block: .65rem; }
+form.input-group:has(input[name="texte"]) .btn { background: var(--lilas); color: var(--lilas-texte); border-radius: .75rem !important; padding-inline: 1.1rem; }
+form.input-group:has(input[name="texte"]):focus-within { box-shadow: inset 0 0 0 2px var(--anneau); }
+form.input-group:has(input[name="texte"]) .form-control:focus-visible { outline: none !important; }
+
+/* ---------- Surfaces ---------- */
+.card { border: 0; border-radius: var(--bs-border-radius-lg); background: var(--feuille); }
+.shadow-sm { box-shadow: none !important; }
+.card.shadow-sm { box-shadow: inset 0 0 0 1px var(--trait) !important; }
+
+/* ---------- Tableau des tâches ---------- */
+.table { --bs-table-bg: transparent; --bs-table-hover-bg: var(--papier); --bs-table-color: var(--encre); margin-bottom: 0; }
+.table > :not(caption) > * > * { padding: .8rem .75rem; border-bottom-color: var(--trait); }
+.table thead th { color: var(--encre-douce); font-weight: 600; font-size: .875rem; border-bottom-width: 1px; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table td a.text-decoration-none:not(.badge) { font-weight: 600; }
+.table td a.text-decoration-none:not(.badge):hover { text-decoration: underline !important; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.table tr.text-body-secondary a { color: var(--encre-douce); }
+
+/* ---------- Surligneurs : badges, priorités, tags ---------- */
+/* forme légèrement irrégulière, comme un trait de feutre */
+.badge {
+  font-weight: 700; font-size: .8125rem; letter-spacing: 0;
+  padding: .3em .65em; border: 0 !important;
+  border-radius: .35em .7em .45em .8em / .7em .35em .8em .45em;
+}
+.text-bg-danger    { background: var(--peche)  !important; color: var(--peche-texte)  !important; }
+.text-bg-warning   { background: var(--citron) !important; color: var(--citron-texte) !important; }
+.text-bg-success   { background: var(--menthe) !important; color: var(--menthe-texte) !important; }
+.text-bg-primary   { background: var(--lilas)  !important; color: var(--lilas-texte)  !important; }
+.text-bg-info      { background: var(--ciel)   !important; color: var(--ciel-texte)   !important; }
+.text-bg-secondary { background: var(--brume)  !important; color: var(--brume-texte)  !important; }
+.text-bg-light     { background: transparent   !important; color: var(--encre-douce)  !important; box-shadow: inset 0 0 0 1px var(--trait); }
+a.badge.text-bg-light:hover { background: var(--brume) !important; color: var(--encre) !important; }
+
+/* Priorité : trois barres de hauteur croissante, en plus de la couleur et du mot */
+.prio::before {
+  content: ""; display: inline-block; width: .8em; height: .75em; margin-right: .4em; vertical-align: -.02em;
+  --on: currentColor; --off: color-mix(in srgb, currentColor 28%, transparent);
+  background:
+    linear-gradient(var(--b1, var(--on)) 0 0) 0 100% / 26% 40% no-repeat,
+    linear-gradient(var(--b2, var(--off)) 0 0) 50% 100% / 26% 70% no-repeat,
+    linear-gradient(var(--b3, var(--off)) 0 0) 100% 100% / 26% 100% no-repeat;
+}
+.prio-medium::before { --b2: var(--on); }
+.prio-high::before   { --b2: var(--on); --b3: var(--on); }
+
+/* Échéances */
+.echeance-retard, .echeance-jour { font-weight: 700; padding: .15em .5em; border-radius: .35em .7em .45em .8em / .7em .35em .8em .45em; white-space: nowrap; }
+.echeance-retard { background: var(--peche); color: var(--peche-texte) !important; }
+.echeance-jour   { background: var(--citron); color: var(--citron-texte) !important; }
+/* repli pour les gabarits non modifiés */
+td .text-danger.fw-semibold { color: var(--peche-texte) !important; }
+td .text-warning-emphasis.fw-semibold { color: var(--citron-texte) !important; }
+
+/* ---------- Alertes ---------- */
+.alert { border: 0; border-radius: var(--bs-border-radius-lg); }
+.alert-info    { background: var(--ciel);   color: var(--ciel-texte); }
+.alert-success { background: var(--menthe); color: var(--menthe-texte); }
+.alert-warning { background: var(--citron); color: var(--citron-texte); }
+.alert-danger  { background: var(--peche);  color: var(--peche-texte); }
+.alert-link { color: inherit; }
+
+/* ---------- Tableau kanban ---------- */
+.tableau .colonne { background: transparent; border-radius: var(--bs-border-radius-lg); }
+.tableau .colonne > h2 { font-size: 1rem; padding-block: .25rem .5rem; }
+[data-colonne="todo"]  .colonne { box-shadow: inset 0 4px 0 var(--brume); }
+[data-colonne="doing"] .colonne { box-shadow: inset 0 4px 0 var(--lilas); }
+[data-colonne="done"]  .colonne { box-shadow: inset 0 4px 0 var(--menthe); }
+.tableau .carte { border-radius: .875rem; box-shadow: inset 0 0 0 1px var(--trait) !important; }
+.tableau .carte:hover { box-shadow: inset 0 0 0 1px var(--encre-douce) !important; }
+
+/* ---------- Petits écrans : chaque tâche devient un bloc lisible ---------- */
+@media (max-width: 767.98px) {
+  .table-responsive { overflow: visible; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tbody tr {
+    display: grid; grid-template-columns: auto auto 1fr auto; align-items: center;
+    gap: .5rem .5rem; padding: .9rem .25rem; border-bottom: 1px solid var(--trait);
+  }
+  .table tbody tr:last-child { border-bottom: 0; }
+  .table > :not(caption) > * > td { display: block; padding: 0; border: 0; }
+  .table td:first-child { grid-column: 1 / 4; grid-row: 1; }
+  .table td.text-end { grid-column: 4; grid-row: 1; align-self: start; }
+  .table td:nth-child(4) { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0; }
+  .table td:nth-child(4):empty { display: none; }
+}
+
+/* ---------- Pied de page ---------- */
+footer { font-size: .8125rem; }
