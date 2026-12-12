@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
-| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
+| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -1005,6 +1005,7 @@ todo amqp consume                     # consommateur permanent : chaque message 
 todo amqp rejects                     # messages refusés (avec la raison) ou sans projet ; --requeue, --drop
 todo amqp rejects --id 3f2a --edit    # corriger un message refusé dans l'éditeur, puis le republier
 todo amqp push-steps ID               # [amqp] steps : (re)envoyer aux workers les étapes ouvertes d'une tâche #worker
+todo amqp watch -e etapes -k 'maison.#'   # regarder passer les messages (une copie : personne n'en perd) ; --durable NOM
 ```
 
 - **Topologie** : un exchange `topic` `todo.taches` (clé de routage = nom du projet), une file **quorum** par projet

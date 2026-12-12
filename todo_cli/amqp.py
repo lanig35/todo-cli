@@ -1450,3 +1450,146 @@ def commande_vider_sortie(fmt="text"):
     if erreur:
         return _erreur(f"{erreur} ; {reste} message(s) toujours en file d'attente", "amqp_unreachable")
     return True
+
+
+# ================================================================================================ `todo amqp watch` (4.32.0)
+# Regarder passer les messages : `watch` déclare SA propre file, la lie à l'exchange choisi avec les motifs donnés, et reçoit
+# une COPIE de chaque message routé (publish/subscribe) : consume et les workers reçoivent toujours le leur. File temporaire
+# (exclusive, supprimée à la déconnexion) par défaut ; `--durable NOM` : file gardée entre deux lancements, qui accumule ce
+# qui passe pendant l'absence. La file est nommée par todo (<préfixe>.watch.…) et non par le broker (amq.gen-…) : les droits
+# `^<préfixe>\..*` du compte suffisent.
+EXCHANGES_CONNUS = ("taches", "etapes", "resultats", "rejets", "inconnu", "events", "logs")
+MAX_WATCH = 10_000                      # messages gardés au plus dans une file --durable (les plus anciens partent)
+
+
+def _nom_exchange(court):
+    """`taches` → <préfixe>.taches ; un nom qui contient un point est pris tel quel."""
+    return court if "." in court else f"{prefixe()}.{court}"
+
+
+def _valider_nom_watch(nom):
+    if not nom or len(nom) > 64 or not all(c.isascii() and (c.islower() or c.isdigit() or c in "-_") for c in nom):
+        raise ErreurAmqp(f"--durable « {nom} » : minuscules, chiffres, - et _ (64 caractères au plus)", "invalid_name")
+    return nom
+
+
+def _corps_lisible(octets, proprietes):
+    texte = octets.decode("utf-8", "replace")
+    if est_json(proprietes, texte):
+        try:
+            return json.loads(texte)
+        except ValueError:
+            pass
+    return texte
+
+
+_PROPRIETES_WATCH = ("message_id", "correlation_id", "reply_to", "app_id", "user_id", "content_type", "delivery_mode", "timestamp")
+
+
+def _afficher_reception(exchange, methode, proprietes, octets, fmt, complet):
+    from datetime import datetime
+    heure = datetime.now().strftime("%H:%M:%S")
+    props = {c: _texte(getattr(proprietes, c)) if isinstance(getattr(proprietes, c, None), (bytes, str)) else getattr(proprietes, c, None)
+             for c in _PROPRIETES_WATCH if getattr(proprietes, c, None) is not None}
+    entetes = {str(k): v for k, v in (getattr(proprietes, "headers", None) or {}).items()}
+    corps = _corps_lisible(octets, proprietes)
+    if fmt == "json":
+        print(json.dumps({"time": datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"), "exchange": methode.exchange or exchange,
+                          "routing_key": methode.routing_key, "redelivered": bool(methode.redelivered), "properties": props,
+                          "headers": entetes, "body": corps}, ensure_ascii=False, default=_texte), flush=True)
+        return
+    texte = corps if isinstance(corps, str) else json.dumps(corps, ensure_ascii=False)
+    if fmt == "plain":
+        print("\t".join((heure, methode.exchange or exchange, methode.routing_key or "", props.get("message_id") or "",
+                         texte.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n"))), flush=True)
+        return
+    if not complet:
+        premiere = (texte.splitlines() or [""])[0]
+        texte = premiere[:160] + ("…" if len(premiere) > 160 or len(texte.splitlines()) > 1 else "")
+    details = [f"{c}={props[c]}" for c in ("message_id", "correlation_id", "reply_to", "app_id") if c in props]
+    raison = _texte(entetes.get("x-todo-reason")) or (_texte((entetes.get("x-death") or [{}])[0].get("reason")) if entetes.get("x-death") else "")
+    if raison:
+        details.append(f"raison={raison}")
+    cle = methode.routing_key or "—"
+    print(f"  {couleurs.CLR_DIM}{heure}{couleurs.CLR_RESET}  {methode.exchange or exchange} → {couleurs.CLR_CYAN}{cle}{couleurs.CLR_RESET}"
+          f"  {couleurs.CLR_BOLD}{texte}{couleurs.CLR_RESET}"
+          + (f"\n            {couleurs.CLR_DIM}{' · '.join(details)}{couleurs.CLR_RESET}" if details else ""), flush=True)
+
+
+def commande_regarder(exchange="taches", motifs=None, durable=None, nombre=None, secondes=None, fmt="text", complet=False):
+    """`amqp watch` : affiche une copie des messages qui passent par un exchange, jusqu'à Ctrl+C (ou --count, --seconds)."""
+    import signal
+    import time
+    if not _prerequis():
+        return False
+    fmt = "text" if fmt == "table" else fmt
+    nom_ex = _nom_exchange(exchange)
+    recus = 0
+    try:
+        if durable is not None:
+            _valider_nom_watch(durable)
+        with connecter("watch") as conn:
+            canal = conn.canal()
+            if not existe(conn, Element("exchange", nom_ex, "topic"))[0]:
+                conseil = " (publication et logs : versions suivantes)" if exchange in ("events", "logs") else " ; `todo amqp setup` ?"
+                raise ErreurAmqp(f"exchange {nom_ex} absent{conseil}", "amqp_unknown_exchange")
+            canal = conn.canal()
+            if durable:
+                file = f"{prefixe()}.watch.{durable}"
+                _appeler(conn, lambda c: c.queue_declare(file, durable=True, arguments={"x-max-length": MAX_WATCH}))
+            else:
+                file = f"{prefixe()}.watch.{socket.gethostname().split('.')[0].lower()}-{os.getpid()}"
+                file = "".join(ch if ch.isalnum() or ch in ".-_" else "-" for ch in file)
+                _appeler(conn, lambda c: c.queue_declare(file, exclusive=True, auto_delete=True))
+            motifs = motifs or ["#"]
+            for motif in motifs:
+                _appeler(conn, lambda c: c.queue_bind(file, nom_ex, routing_key=motif))
+            canal = conn.canal()
+            attente = existe(conn, Element("file", file, "classic"))[1][0] if durable else 0
+            _info(f"\n {couleurs.CLR_CYAN}─── 👀 {nom_ex} · motif(s) {', '.join(motifs)} · {conn.cible.adresse()} ───{couleurs.CLR_RESET}"
+                  f"\n  {couleurs.CLR_DIM}File {file} ({'durable, ' + str(attente) + ' message(s) en attente' if durable else 'temporaire'})"
+                  f" : une copie de chaque message, les autres consommateurs ne perdent rien. Ctrl+C pour arrêter.{couleurs.CLR_RESET}", fmt)
+            journal.informer("amqp_watch_start", exchange=nom_ex, queue=file, durable=bool(durable))
+            canal = conn.canal()
+            fin = None if secondes is None else time.monotonic() + secondes
+
+            def recevoir(ch, methode, proprietes, octets):
+                nonlocal recus
+                if nombre is not None and recus >= nombre:
+                    ch.basic_nack(methode.delivery_tag, requeue=True)
+                    return
+                _afficher_reception(nom_ex, methode, proprietes, octets, fmt, complet)
+                ch.basic_ack(methode.delivery_tag)          # affiché : retiré de la file de watch (jamais des autres)
+                recus += 1
+                if nombre is not None and recus >= nombre:
+                    ch.basic_cancel(etiquette)
+
+            canal.basic_qos(prefetch_count=1 if nombre is not None else 50)
+            etiquette = canal.basic_consume(file, recevoir)
+
+            def arreter(*_):
+                raise _Arret()
+            precedent = signal.signal(signal.SIGTERM, arreter)
+            try:
+                while (nombre is None or recus < nombre) and (fin is None or time.monotonic() < fin):
+                    reste = 1.0 if fin is None else max(0.0, min(1.0, fin - time.monotonic()))
+                    conn.brute.process_data_events(time_limit=reste)
+            except (KeyboardInterrupt, _Arret):
+                if fmt == "text":
+                    print()
+            finally:
+                signal.signal(signal.SIGTERM, precedent)
+    except ErreurAmqp as e:
+        return _erreur(str(e), e.code)
+    except Exception as e:
+        if type(e).__module__.startswith("pika"):
+            return _erreur(f"connexion perdue ({type(e).__name__})", "amqp_disconnected")
+        raise
+    journal.informer("amqp_watch", exchange=nom_ex, received=recus)
+    _info(f"\n  {recus} message(s) reçu(s).\n" if fmt == "text" else f"{recus} message(s) reçu(s).", fmt)
+    return True
+
+
+def _info(texte, fmt):
+    """Messages d'état : sur stdout en texte, sur stderr sinon (stdout ne garde que les messages reçus, pour un pipe)."""
+    print(texte, file=sys.stdout if fmt == "text" else sys.stderr, flush=True)

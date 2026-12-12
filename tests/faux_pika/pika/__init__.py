@@ -169,6 +169,7 @@ class BlockingConnection:
         self.consommateurs = {}          # tag → (canal, file, callback)
         self.en_cours = {}               # delivery_tag → (file, message)
         self.compteur = 0
+        self.exclusives = []             # files exclusives : supprimées à la fermeture de la connexion
 
     def channel(self):
         if not self.is_open:
@@ -216,6 +217,9 @@ class BlockingConnection:
         self.is_open = False
         etat = _lire()
         self._rendre(etat)
+        for file in self.exclusives:
+            etat["files"].pop(file, None)
+            etat["liaisons"] = [l for l in etat["liaisons"] if l[0] != file]
         etat["fermetures"] += 1
         _ecrire(etat)
 
@@ -267,6 +271,9 @@ class _Canal:
             self._refus(406, f"PRECONDITION_FAILED - inequivalent arg for queue '{queue}'")
         if existante is None:
             etat["files"][queue] = {"durable": durable, "arguments": arguments or {}, "messages": 0, "consommateurs": 0}
+            if exclusive:
+                etat["files"][queue]["exclusive"] = True
+                self.connexion.exclusives.append(queue)
             _ecrire(etat)
         f = etat["files"][queue]
         return _Reponse(queue=queue, message_count=f.get("messages", 0) + len(f.get("contenu") or []),

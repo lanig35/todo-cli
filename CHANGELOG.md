@@ -3,6 +3,24 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.32.0] - 2026-12-12
+
+**RabbitMQ : `todo amqp watch`, regarder passer les messages.**
+
+### Ajouté
+
+- `todo amqp watch` : affiche une **copie** des messages qui passent par un exchange (`-e` : `taches` par défaut, `etapes`,
+  `resultats`, `rejets`, `inconnu`, ou un nom complet), filtrés par motifs de clé de routage (`-k`, répétable : `*` un mot,
+  `#` zéro ou plusieurs ; ignorés sur un exchange fanout). `consume` et les workers ne perdent rien (publish/subscribe).
+  - File temporaire `todo.watch.<machine>-<pid>`, exclusive, supprimée par le broker à la déconnexion ; ou `--durable NOM` :
+    file `todo.watch.NOM` gardée entre deux lancements (`x-max-length` 10 000), qui rattrape ce qui est passé pendant l'absence.
+    Le nom est choisi par todo (et non `amq.gen-…`) pour rester dans les droits `^todo\..*`.
+  - Affichage : heure, exchange, clé, première ligne du message (`--full` : en entier), `message_id`, `correlation_id`,
+    `reply_to`, `app_id`, raison d'un rejet ; `--format json` (une ligne par message, corps JSON décodé, en-tête sur stderr) et
+    `plain` ; `--count`, `--seconds` ; arrêt propre sur Ctrl+C et SIGTERM.
+- `docs/amqp.md` : section « Observer : todo amqp watch » (copie contre file de travail, motifs, file temporaire ou durable).
+- Tests : le faux pika supprime les files exclusives à la fermeture de la connexion ; `tests/test_amqp_watch.py`.
+
 ## [4.31.0] - 2026-12-12
 
 **RabbitMQ : les étapes confiées à des workers ; corriger un message refusé (`rejects --id`, `--edit`).**
@@ -1498,6 +1516,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.32.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.32.0
 [4.31.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.31.0
 [4.30.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.30.0
 [4.29.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.29.0
