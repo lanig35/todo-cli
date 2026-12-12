@@ -30,6 +30,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Sur téléphone, la boîte et l'archive passent aussi en blocs (classe `liste`), avec les libellés « Âge », « Terminée »
   et « Archivée » devant les valeurs ; projets, synchronisation et historique gardent un tableau qui défile de côté.
 
+- **Affichage plus dense**, pour voir à peu près deux fois plus de tâches sans défiler : texte courant à 15 px,
+  dates et métadonnées à 13 px, lignes de liste de 42 px au lieu de 63, barre de menu, champs et marges resserrés,
+  filtres de la liste sur une seule ligne. Sur le tableau, les boutons passent à droite du titre (une ligne de moins
+  par carte). Boutons d'action de 28 px à la souris (au-dessus des 24 px du WCAG 2.2), 36 px sur écran tactile.
+
 ### Ajouté
 
 - **Icône d'onglet** : une coche menthe sur un carré bleu encre (`static/favicon.svg`, lilas en thème sombre), avec

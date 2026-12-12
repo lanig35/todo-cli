@@ -76,7 +76,8 @@ def test_listes_de_taches_marquees_pour_le_telephone(web):
 def test_feuille_couvre_les_composants_des_autres_pages(web):
     css = web.get("/static/app.css").text
     for regle in (".btn-outline-danger", ".btn-success", ".card.border-danger", "progress::-webkit-progress-value",
-                  ".list-group-item.active", ".dropdown-item", "td[data-label]::before"):
+                  ".list-group-item.active", ".dropdown-item", "td[data-label]::before",
+                  "@media (pointer: coarse)", ".tableau .carte .card-body > .text-end"):
         assert regle in css, regle
 
 
@@ -102,3 +103,15 @@ def test_icone_sans_connexion(todo, monkeypatch):
     b = Navigateur(serveur.creer_application(token=JETON), todo)
     assert b.get("/favicon.ico").status_code == 200
     assert 'href="/static/favicon.svg"' in b.get("/login").text
+
+
+# ---------------------------------------------------------------- densité
+def test_dates_marquees_pour_la_taille_reduite(web):
+    une(web, "Plus tard", due=jour(5))
+    assert f'<span class="date">{jour(5)}</span>' in web.get("/").text
+
+
+def test_filtres_sur_une_ligne(web):
+    page = web.get("/").text
+    assert '<div class="col-md"><input class="form-control" type="search" name="q"' in page
+    assert 'col-12 col-md-auto' in page

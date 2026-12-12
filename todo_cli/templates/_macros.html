@@ -17,7 +17,7 @@
   <span class="echeance-retard text-danger">{{ t.date_echeance }} <span class="fw-normal">en retard</span></span>
   {%- elif t.statut == 'A FAIRE' and t.date_echeance == aujourdhui -%}
   <span class="echeance-jour text-warning-emphasis">aujourd'hui</span>
-  {%- else -%}<span>{{ t.date_echeance }}</span>{%- endif -%}
+  {%- else -%}<span class="date">{{ t.date_echeance }}</span>{%- endif -%}
 {%- else -%}<span class="text-body-secondary" aria-label="Pas d'échéance">—</span>{%- endif -%}
 {% endmacro %}
 
