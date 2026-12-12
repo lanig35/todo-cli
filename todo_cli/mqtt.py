@@ -263,9 +263,20 @@ def decoder_proprietes(donnees, pos):
 
 
 # --------------------------------------------------------------------------------------- paquets
+class Testament(NamedTuple):
+    """« Last Will » : message que le broker publie lui-même si le client disparaît sans DISCONNECT (coupure, plantage).
+    `delai` (MQTT 5, will delay interval) : secondes d'attente avant de le publier, pour laisser au client le temps de revenir."""
+    topic: str
+    charge: str
+    retain: bool = True
+    qos: int = 1
+    delai: int = 0
+
+
 def paquet_connect(client_id, utilisateur="", mot_de_passe="", keepalive=60, session_propre=True, protocole=MQTT5,
-                   proprietes=None):
-    """CONNECT (§ 3.1) : en-tête variable (nom et niveau du protocole, drapeaux, keepalive [, propriétés]) + charge utile."""
+                   proprietes=None, testament=None):
+    """CONNECT (§ 3.1) : en-tête variable (nom et niveau du protocole, drapeaux, keepalive [, propriétés]) + charge utile
+    (identifiant du client, [testament : propriétés, topic, charge], [utilisateur], [mot de passe])."""
     drapeaux = 0
     if utilisateur:
         drapeaux |= 0x80                       # bit 7 : un nom d'utilisateur suit
@@ -273,10 +284,16 @@ def paquet_connect(client_id, utilisateur="", mot_de_passe="", keepalive=60, ses
         drapeaux |= 0x40                       # bit 6 : un mot de passe suit (MQTT 5 l'admet sans nom d'utilisateur)
     if session_propre:
         drapeaux |= 0x02                       # bit 1 : « clean session » (3.1.1), « clean start » (5) : on repart de zéro
+    if testament:
+        drapeaux |= 0x04 | (testament.qos << 3) | (0x20 if testament.retain else 0)   # bit 2 : testament ; 3-4 : sa QoS ; 5 : retenu
     entete = encoder_chaine("MQTT") + bytes([protocole, drapeaux]) + keepalive.to_bytes(2, "big")
     if protocole == MQTT5:
         entete += encoder_proprietes(proprietes)
     charge = encoder_chaine(client_id)
+    if testament:
+        if protocole == MQTT5:
+            charge += encoder_proprietes({"will_delay_interval": testament.delai or None, "payload_format_indicator": 1})
+        charge += encoder_chaine(valider_topic(testament.topic)) + encoder_chaine(testament.charge.encode("utf-8"))
     if drapeaux & 0x80:
         charge += encoder_chaine(utilisateur)
     if drapeaux & 0x40:
@@ -334,14 +351,15 @@ def valider_filtre(filtre):
     return filtre
 
 
-def paquet_subscribe(identifiant, filtres, qos=0, protocole=MQTT311, retain_handling=0):
+def paquet_subscribe(identifiant, filtres, qos=0, protocole=MQTT311, retain_handling=0, retain_as_published=False):
     """SUBSCRIBE (§ 3.8) : drapeaux 0010 imposés ; identifiant de paquet ; [propriétés] ; pour chaque filtre, la chaîne et
-    un octet d'options. En 3.1.1 cet octet ne porte que la QoS ; en MQTT 5 il porte aussi (bits 4-5) le « retain handling » :
+    un octet d'options. En 3.1.1 cet octet ne porte que la QoS ; en MQTT 5 il porte aussi le « retain as published » (bit 3 :
+    garder le drapeau RETAIN des messages transmis, que le broker remet sinon à 0) et le « retain handling » (bits 4-5) :
     0 = envoyer les messages retenus à l'abonnement, 1 = seulement pour un nouvel abonnement, 2 = jamais."""
     corps = identifiant.to_bytes(2, "big")
     if protocole == MQTT5:
         corps += encoder_proprietes()
-    options = qos | ((retain_handling << 4) if protocole == MQTT5 else 0)
+    options = qos | (((retain_handling << 4) | (0x08 if retain_as_published else 0)) if protocole == MQTT5 else 0)
     for filtre in filtres:
         corps += encoder_chaine(valider_filtre(filtre)) + bytes([options])
     return paquet(SUBSCRIBE, 0x02, corps)
@@ -355,6 +373,8 @@ class Message(NamedTuple):
     qos: int
     retain: bool
     proprietes: dict = {}
+    identifiant: int = None        # identifiant de paquet (QoS 1 et 2) : à rappeler dans le PUBACK
+    dup: bool = False              # drapeau DUP : le broker l'a peut-être déjà envoyé (session reprise)
 
     def texte(self):
         return self.charge.decode("utf-8", errors="replace")
@@ -371,7 +391,7 @@ def decoder_publish(drapeaux, corps, protocole=MQTT311):
     proprietes = {}
     if protocole == MQTT5:
         proprietes, pos = decoder_proprietes(corps, pos)
-    return Message(topic, bytes(corps[pos:]), qos, retain, proprietes), identifiant
+    return Message(topic, bytes(corps[pos:]), qos, retain, proprietes, identifiant, bool(drapeaux & 0x08)), identifiant
 
 
 def identifiant_client(prefixe="todo"):
@@ -391,19 +411,24 @@ class Client:
     """
 
     def __init__(self, hote, port=None, client_id=None, utilisateur="", mot_de_passe="", tls=False, ca=None, delai=5,
-                 keepalive=60, protocole=MQTT5):
+                 keepalive=60, protocole=MQTT5, session_propre=True, expiration_session=None, testament=None):
         self.hote = hote
         self.port = port or (PORT_TLS if tls else PORT)
         self.client_id = client_id or identifiant_client()
         self.utilisateur, self.mot_de_passe = utilisateur, mot_de_passe
         self.tls, self.ca, self.delai, self.keepalive = tls, ca, delai, keepalive
         self.protocole = protocole
+        # Session persistante : session_propre=False et, en MQTT 5, une durée de vie de session (expiration_session, en s).
+        # Le broker garde alors les abonnements et les messages QoS 1 qui arrivent pendant l'absence du client.
+        self.session_propre, self.expiration_session, self.testament = session_propre, expiration_session, testament
+        self.session_presente = False  # CONNACK : le broker avait gardé une session pour cet identifiant
         self.serveur = {}              # propriétés du CONNACK (MQTT 5) : capacités et limites du broker
         self.trace = None              # fonction (sens, octets) appelée pour chaque paquet : « → » envoyé, « ← » reçu
         self._socket = None
         self._identifiant = 0          # dernier identifiant de paquet (SUBSCRIBE, PUBLISH QoS 1)
         self._dernier_envoi = 0.0      # pour le keepalive : PINGREQ si rien n'a été envoyé depuis un moment
         self._ping_en_attente = None   # instant d'envoi d'un PINGREQ resté sans PINGRESP
+        self._reserve = []             # PUBLISH reçus pendant l'attente d'un PUBACK ou d'un SUBACK, rendus ensuite par recevoir()
 
     @property
     def version(self):
@@ -462,8 +487,9 @@ class Client:
                 contexte = ssl.create_default_context(cafile=self.ca or None)
                 brut = contexte.wrap_socket(brut, server_hostname=self.hote)
             self._socket = brut
-            self._envoyer(paquet_connect(self.client_id, self.utilisateur, self.mot_de_passe, self.keepalive,
-                                         protocole=self.protocole))
+            self._envoyer(paquet_connect(self.client_id, self.utilisateur, self.mot_de_passe, self.keepalive, self.session_propre,
+                                         self.protocole, {"session_expiry_interval": self.expiration_session or None},
+                                         self.testament))
             type_, _, corps = self._lire_paquet()
         except ErreurMQTT as e:
             self.fermer()
@@ -493,6 +519,7 @@ class Client:
                 detail = self.serveur.get("reason_string")
                 raise ErreurMQTT(f"connexion refusée par le broker : {raison(code)}" + (f" — {detail}" if detail else ""))
             raise ErreurMQTT(f"connexion refusée par le broker : {REFUS_CONNACK.get(code, f'code {code}')}")
+        self.session_presente = bool(corps[0] & 0x01)
         if self.serveur.get("server_keep_alive") is not None:
             self.keepalive = self.serveur["server_keep_alive"]      # le broker impose son keepalive (MQTT 5)
 
@@ -524,11 +551,14 @@ class Client:
             try:
                 if reste <= 0 or not self._donnees_en_attente(reste):
                     raise ErreurMQTT(f"pas d'accusé de réception (PUBACK) du broker en {self.delai} s")
-                type_, _, corps = self._lire_paquet()
+                type_, drapeaux, corps = self._lire_paquet()
             except (OSError, ValueError) as e:
                 raise ErreurMQTT(f"connexion perdue en attendant PUBACK : {e}") from None
             if type_ == DISCONNECT:
                 raise self._deconnexion_broker(corps)
+            if type_ == PUBLISH:                                   # session reprise : le broker livre déjà les messages en attente
+                self._reserve.append(decoder_publish(drapeaux, corps, self.protocole)[0])
+                continue
             if type_ != PUBACK or int.from_bytes(corps[:2], "big") != identifiant:
                 continue                                           # autre paquet : sans objet ici
             code = corps[2] if len(corps) > 2 else 0               # MQTT 5 : code omis quand c'est 0 (succès)
@@ -539,7 +569,7 @@ class Client:
                 raise RefusMQTT(f"message refusé par le broker : {raison(code)}" + (f" — {detail}" if detail else ""), code)
             return code
 
-    def abonner(self, filtres, qos=0, retain_handling=0):
+    def abonner(self, filtres, qos=0, retain_handling=0, retain_as_published=False):
         """SUBSCRIBE puis SUBACK : retourne la QoS accordée pour chaque filtre ; lève ErreurMQTT si un filtre est refusé.
 
         Les messages retenus des topics concernés arrivent juste après (drapeau RETAIN à 1), puis les nouveaux (RETAIN à 0).
@@ -549,14 +579,15 @@ class Client:
             raise ErreurMQTT("pas de connexion (appeler connecter() d'abord)")
         identifiant = self._prochain_identifiant()
         try:
-            self._envoyer(paquet_subscribe(identifiant, filtres, qos, self.protocole, retain_handling))
+            self._envoyer(paquet_subscribe(identifiant, filtres, qos, self.protocole, retain_handling, retain_as_published))
             while True:
                 type_, drapeaux, corps = self._lire_paquet()
                 if type_ == SUBACK:
                     break
                 if type_ == DISCONNECT:
                     raise self._deconnexion_broker(corps)
-                if type_ == PUBLISH:                                 # permis avant SUBACK par la norme : ignoré ici
+                if type_ == PUBLISH:                                 # permis avant SUBACK : gardé pour recevoir()
+                    self._reserve.append(decoder_publish(drapeaux, corps, self.protocole)[0])
                     continue
                 raise ErreurMQTT(f"réponse inattendue du broker ({NOMS.get(type_, type_)} au lieu de SUBACK)")
         except OSError as e:
@@ -579,13 +610,27 @@ class Client:
         pret, _, _ = select.select([self._socket], [], [], max(0.0, attente))
         return bool(pret)
 
-    def recevoir(self, attente=None):
+    def acquitter(self, message):
+        """PUBACK d'un message QoS 1 reçu avec `recevoir(acquitter=False)` : à appeler une fois le message traité. Si le client
+        disparaît avant, le broker le renverra (session persistante) : « au moins une fois »."""
+        if message.qos == 1 and message.identifiant is not None:
+            try:
+                self._envoyer(paquet(PUBACK, 0, message.identifiant.to_bytes(2, "big")))
+            except OSError as e:
+                raise ErreurMQTT(f"connexion perdue : {e}") from None
+
+    def recevoir(self, attente=None, acquitter=True):
         """Attend le prochain message : Message, None si rien n'est arrivé pendant `attente` secondes (None = sans limite).
 
         Entretient la connexion : un PINGREQ part quand rien n'a été envoyé depuis la moitié du keepalive ; sans PINGRESP
         dans le délai, la connexion est considérée comme perdue (ErreurMQTT). Un broker qui ne reçoit rien pendant 1,5 fois
         le keepalive coupe la connexion : c'est ce que le PINGREQ évite.
         """
+        if self._reserve:                                          # messages arrivés pendant une autre attente
+            message = self._reserve.pop(0)
+            if acquitter:
+                self.acquitter(message)
+            return message
         fin = None if attente is None else time.monotonic() + attente
         while True:
             maintenant = time.monotonic()
@@ -617,9 +662,9 @@ class Client:
             elif type_ == DISCONNECT:
                 raise self._deconnexion_broker(corps)
             elif type_ == PUBLISH:
-                message, identifiant = decoder_publish(drapeaux, corps, self.protocole)
-                if message.qos == 1:                                   # accusé de réception (si le broker accorde QoS 1)
-                    self._envoyer(paquet(PUBACK, 0, identifiant.to_bytes(2, "big")))
+                message, _ = decoder_publish(drapeaux, corps, self.protocole)
+                if acquitter:                                          # accusé de réception (si le broker accorde QoS 1)
+                    self.acquitter(message)
                 return message
             # autre paquet (PUBACK, SUBACK tardif…) : ignoré
 

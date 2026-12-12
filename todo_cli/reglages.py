@@ -283,6 +283,23 @@ REGLAGES = (
     Reglage("mqtt", "queue_max", "int", 500,
             "Messages QoS 1 non acquittés gardés au plus dans la file d'attente (mqtt_queue.json) ; les plus anciens sautent.",
             minimum=1),
+    Reglage("mqtt", "watch_username", "texte", "",
+            "Compte MQTT de `todo mqtt watch` (avec watch_password) ; vide = username. Indispensable si le broker a "
+            "use_username_as_clientid : chaque commande todo chasserait sinon `watch`, connecté avec le même compte."),
+    Reglage("mqtt", "watch_password", "texte", "",
+            "Mot de passe du compte watch_username."),
+    Reglage("mqtt", "listener_username", "texte", "",
+            "Compte MQTT de `todo mqtt listen` (avec listener_password) ; vide = username. Même raison que watch_username."),
+    Reglage("mqtt", "listener_password", "texte", "",
+            "Mot de passe du compte listener_username."),
+    Reglage("mqtt", "listener_id", "texte", "",
+            "Identifiant de client fixe de `todo mqtt listen` (session persistante) ; vide = todo-listen-<nom de la machine>."),
+    Reglage("mqtt", "session_expiry", "int", 604800,
+            "MQTT 5 : durée (s) pendant laquelle le broker garde la session de l'écouteur absent, et les captures reçues entre-temps "
+            "(7 jours) ; 0 = jusqu'à la déconnexion.", minimum=0),
+    Reglage("mqtt", "will_delay", "int", 5,
+            "MQTT 5 : secondes avant que le broker publie « offline » pour un écouteur disparu (une micro-coupure ne déclenche rien).",
+            minimum=0),
     Reglage("mqtt", "keepalive", "int", 60,
             "Keepalive annoncé au broker, en secondes : `mqtt watch` envoie un PINGREQ quand il n'a rien envoyé depuis la moitié "
             "de ce délai ; le broker coupe un client muet pendant 1,5 fois ce délai.", minimum=2, maximum=65535),

@@ -33,6 +33,9 @@ Après chaque commande qui modifie quelque chose (`add`, `done`, `task start`, `
 tableau de bord qui démarre n'attend pas la prochaine modification pour s'afficher. Une **charge vide** publiée en retenu
 **efface** le message gardé : s'il n'y a pas de prochaine tâche, `prochaine/id` disparaît du broker au lieu de valoir `""`.
 
+Avec `todo mqtt listen` (section 6), deux topics de plus : `todo/<projet>/inbox`, où **vous** publiez une tâche à capturer,
+et `todo/listener/status` (`online` / `offline`, retenu), la présence de l'écouteur.
+
 `active` sert par exemple à un petit script sur le Raspberry Pi qui allume une LED ou affiche la tâche en cours sur un écran :
 il s'abonne à `todo/+/active` et reçoit aussitôt l'état courant, puis chaque changement.
 
@@ -53,7 +56,20 @@ n'arrive donc pas le soir sur un téléphone resté hors ligne.
 Ils portent aussi des **propriétés** MQTT 5 : type de contenu `application/json`, charge en texte UTF-8, et deux propriétés
 « utilisateur » libres, `source=todo-cli` et `version=…`. `todo mqtt watch` les affiche.
 
-## 1. Installer Mosquitto sur le Raspberry Pi
+**Essayer** : comme ils ne sont pas retenus, il faut être abonné **avant** la commande. Dans un premier terminal, avec un
+compte autre que celui des commandes todo (voir « Un compte par processus permanent », section 2) :
+
+```bash
+mosquitto_sub -h <broker> -u observateur -P '…' -V mqttv5 -i abonne-events -q 1 -t 'todo/+/events/#' -v
+```
+
+puis, dans un second : `todo add "Exemple"` → `todo/<projet>/events/add`, `todo task start <id>` → `…/events/start`,
+`todo done <id>` → `…/events/done`, `todo undo` → `…/events/undo` (le nom de la commande). Les lectures ne publient rien.
+Pour les alertes : abonnement à `todo/+/alerts/#`, puis `todo mqtt remind`.
+
+## 1. Installer Mosquitto
+
+Sur un Raspberry Pi, un PC sous Linux ou une machine virtuelle (Debian, Ubuntu, Raspberry Pi OS) :
 
 ```bash
 sudo apt install mosquitto mosquitto-clients
@@ -69,34 +85,105 @@ listener 1883
 allow_anonymous false
 password_file /etc/mosquitto/passwd
 acl_file /etc/mosquitto/acl
+# garder sessions et messages en attente quand le broker redémarre (indispensable pour `todo mqtt listen`)
+persistence true
+persistence_location /var/lib/mosquitto/
 ```
+
+`persistence true` est souvent déjà présent dans `/etc/mosquitto/mosquitto.conf` (Debian, Raspberry Pi OS) : vérifiez avec
+`grep -r persistence /etc/mosquitto/`.
 
 ## 2. Des comptes et des droits (ACL)
 
-Un compte par usage : le poste de travail **publie**, le téléphone ou le tableau de bord **lit seulement**.
+Un compte par usage, et pour chacun le strict nécessaire. Dans une ACL Mosquitto, **`read`** autorise à recevoir (s'abonner),
+**`write`** à publier, **`readwrite`** les deux ; les jokers `+` et `#` s'y utilisent comme dans un abonnement.
 
 ```bash
 sudo mosquitto_passwd -c /etc/mosquitto/passwd todo      # -c crée le fichier : seulement pour le premier compte
 sudo mosquitto_passwd /etc/mosquitto/passwd telephone
+sudo mosquitto_passwd /etc/mosquitto/passwd bouton
+sudo mosquitto_passwd /etc/mosquitto/passwd dashboard
+sudo mosquitto_passwd /etc/mosquitto/passwd ecouteur      # `todo mqtt listen`
+sudo mosquitto_passwd /etc/mosquitto/passwd observateur   # `todo mqtt watch`
 sudo chown mosquitto: /etc/mosquitto/passwd && sudo chmod 600 /etc/mosquitto/passwd
 ```
 
-`/etc/mosquitto/acl` :
+`/etc/mosquitto/acl` (vérifié avec Mosquitto 2.0.18) :
 
 ```conf
-# le poste de travail écrit (et lit) sous todo/
+# 1. La machine de todo (Raspberry Pi), pour les commandes ordinaires : tout sous todo/ (état, événements, alertes)
 user todo
 topic readwrite todo/#
 
-# le téléphone ne fait que lire
+# 1 bis. L'écouteur (`todo mqtt listen`), avec son propre compte : recevoir la boîte (et effacer un message retenu refusé),
+#        publier son statut, répondre aux accusés de capture
+user ecouteur
+topic readwrite todo/+/inbox
+topic write todo/listener/status
+topic write reponses/#
+
+# 1 ter. `todo mqtt watch`, avec son propre compte : tout regarder, rien publier
+user observateur
+topic read todo/#
+
+# 2. Le téléphone : tout lire, capturer dans n'importe quel projet, recevoir ses accusés ; rien publier d'autre
 user telephone
 topic read todo/#
+topic write todo/+/inbox
+topic read reponses/telephone/#
+
+# 3. Un bouton ou un script : capturer dans UN projet, sans rien lire
+user bouton
+topic write todo/courses/inbox
+
+# 4. Un tableau de bord : les compteurs, l'état et le statut de l'écouteur ; ni titres d'événements, ni boîte
+user dashboard
+topic read todo/+/stats/#
+topic read todo/+/etat
+topic read todo/listener/status
+
+# 5. Modèle pour plusieurs personnes : chacune capture dans le projet qui porte son nom de compte
+#    (%u = nom d'utilisateur, %c = identifiant de client) ; `pattern` s'applique à tous les comptes
+pattern write todo/%u/inbox
 ```
 
 ```bash
-sudo systemctl restart mosquitto
+sudo systemctl reload mosquitto  # ou restart : relit passwd et acl
 journalctl -u mosquitto -f       # en cas de souci
 ```
+
+**Ce que produit un refus**, selon le cas (essais avec Mosquitto 2.0.18) :
+
+| Situation | Ce que voit le client | Journal du broker |
+|---|---|---|
+| publication interdite, QoS 1, MQTT 5 | PUBACK avec le code 0x87 « non autorisé » (`Publish 1 failed: Not authorized`) | `Denied PUBLISH from …` |
+| publication interdite, QoS 0 ou MQTT 3.1.1 | rien : le message est jeté en silence | `Denied PUBLISH from …` |
+| abonnement à des topics interdits | SUBACK accepté (QoS 0), puis **aucun message** de ces topics | — |
+
+D'où l'intérêt de MQTT 5 et de QoS 1 : todo publie ses événements ainsi, et un refus de l'ACL s'affiche dans un avertissement
+au lieu de passer inaperçu. Pour voir les refus côté broker, ajoutez `log_type all` à sa configuration.
+
+### Un compte par processus permanent
+
+`todo mqtt watch` et `todo mqtt listen` restent connectés longtemps ; les autres commandes se connectent, publient et se
+déconnectent. Chaque connexion porte un **identifiant de client** unique (`todo-<pid>-<aléa>`), et deux clients de même
+identifiant ne peuvent pas coexister : le broker chasse le plus ancien. Or l'option Mosquitto **`use_username_as_clientid
+true`** remplace l'identifiant par le **nom d'utilisateur**. Avec le même compte partout, chaque `todo add` ou `todo mqtt check`
+chasse alors `watch` ou l'écouteur. Le journal du broker montre `Client todo already connected, closing old connection`, et
+todo affiche `session reprise par une autre connexion (0x8e)`, avec la solution.
+
+Donnez donc à ces deux commandes leur propre compte (c'est aussi le principe du moindre privilège) :
+
+```bash
+todo config set mqtt.watch_username observateur          # mot de passe : TODO_MQTT_WATCH_PASSWORD (ou mqtt.watch_password)
+todo config set mqtt.listener_username ecouteur          # mot de passe : TODO_MQTT_LISTENER_PASSWORD (ou mqtt.listener_password)
+```
+
+Vides, ces réglages reprennent `mqtt.username`. Les captures créées par l'écouteur publient leur état et leur événement avec le
+compte principal, comme toute commande todo.
+
+Les règles placées **avant** toute ligne `user` concernent les clients anonymes (`allow_anonymous true`) : à éviter dès que le
+broker est joignable au-delà de votre réseau.
 
 ## 3. Configurer todo
 
@@ -133,6 +220,11 @@ En MQTT 5, `todo mqtt check` montre aussi ce que le broker annonce dans son CONN
 | `events` | `true` | publier chaque modification sur `events/<commande>` |
 | `expiry` | `43200` | durée de vie des événements et alertes, en secondes (12 h) ; `0` = sans limite |
 | `queue_max` | `500` | messages gardés au plus dans la file d'attente (les plus anciens sautent) |
+| `watch_username`, `watch_password` | (vides) | compte de `todo mqtt watch` ; vide = `username` (voir « Un compte par processus permanent ») |
+| `listener_username`, `listener_password` | (vides) | compte de `todo mqtt listen` ; vide = `username` |
+| `listener_id` | (vide) | identifiant fixe de `todo mqtt listen` (session persistante) ; vide = `todo-listen-<machine>` |
+| `session_expiry` | `604800` | MQTT 5 : durée (s) pendant laquelle le broker garde la session de l'écouteur absent (7 jours) |
+| `will_delay` | `5` | MQTT 5 : secondes avant que le broker publie le testament `offline` d'un écouteur disparu |
 | `enabled` | `true` | interrupteur général (`TODO_MQTT_ENABLED=0`) |
 
 Chaque réglage a sa variable d'environnement : `TODO_MQTT_HOST`, `TODO_MQTT_PORT`…
@@ -215,9 +307,76 @@ ligne de crontab les tient à jour ; une autre publie les alertes chaque matin :
 30 7 * * *  todo mqtt remind --all-projects --format plain >/dev/null
 ```
 
+Les mêmes lignes, avec le renvoi périodique de la file d'attente : [`examples/mqtt/crontab.txt`](../examples/mqtt/crontab.txt).
 `todo mqtt remind --dry-run` montre les alertes sans rien envoyer. Un projet sans retard ni échéance du jour ne publie rien.
 
-## 6. File d'attente
+## 6. La boîte de capture par MQTT : `todo mqtt listen`
+
+`todo mqtt listen` est un **écouteur** : un processus permanent, sur la machine qui porte la base todo, abonné à
+`todo/+/inbox`. Chaque message publié sur `todo/<projet>/inbox` devient une tâche de la boîte de capture de ce projet, comme
+`todo inbox add` : le texte suit la **saisie rapide** (`Acheter du pain demain #courses !high`), une ligne par tâche, une ligne
+**indentée** complète la précédente (description).
+
+```text
+ téléphone, bouton, script            broker Mosquitto               machine de todo (Raspberry Pi)
+ ─────────────────────────           ──────────────────            ─────────────────────────────
+ publie « Acheter du pain »   ──►    todo/perso/inbox      ──►      todo mqtt listen
+ sur todo/perso/inbox                (distribue aux                 (toujours connecté, abonné)
+                                      abonnés)                         │
+                                                                       ▼
+                                                                  todo inbox add (sous-processus)
+```
+
+```bash
+todo mqtt listen                                       # jusqu'à Ctrl+C ; en pratique : un service systemd
+mosquitto_pub -h <broker> -u telephone -P '…' -q 1 -t todo/perso/inbox -m 'Acheter du pain demain #courses'
+```
+
+```text
+2026-12-11 20:22:51  ✅ Connecté à pc.local:1883 (MQTT 5, session reprise : les messages arrivés en votre absence suivent)
+2026-12-11 20:22:51  📥 perso : « Acheter du pain » (230ce970)
+```
+
+**Service systemd** : [`examples/mqtt/todo-mqtt-listen.service`](../examples/mqtt/todo-mqtt-listen.service) (installation
+en tête du fichier). `journalctl --user -u todo-mqtt-listen -f` montre les captures.
+
+**Ce que l'écouteur garantit, et comment :**
+
+- **Rien ne se perd pendant son absence** : identifiant de client fixe (`[mqtt] listener_id`, défaut `todo-listen-<machine>`),
+  **session persistante** (*clean start* à 0 et, en MQTT 5, *session expiry interval* : `[mqtt] session_expiry`, 7 jours) et
+  abonnement en QoS 1. Le broker garde les captures publiées en QoS 1 pendant que l'écouteur est arrêté, et les lui remet
+  dès sa reconnexion (« session reprise », drapeau *session present* de CONNACK). Il faut `persistence true` côté broker pour que
+  cela survive aussi à un redémarrage du broker. Publiez vos captures en **QoS 1** (`-q 1`) : en QoS 0, le broker ne garde rien.
+- **Au moins une fois** : le PUBACK part **après** la création de la tâche. Si l'écouteur plante entre les deux, le broker
+  renvoie le message (drapeau DUP), et la tâche est créée à ce moment-là. Un renvoi d'une tâche déjà créée est écarté comme
+  doublon par `inbox add`.
+- **Reconnexion automatique** : broker éteint ou réseau coupé, l'écouteur réessaie après 1 s, 2 s, 5 s, 10 s, 30 s, 1 min,
+  2 min, puis toutes les 5 min, sans s'arrêter.
+- **Présence** : en se connectant, l'écouteur publie `online` (retenu) sur `todo/listener/status` et confie au broker un
+  **testament** (*Last Will*) : `offline`, retenu. À l'arrêt normal (Ctrl+C, `systemctl stop`), il publie lui-même `offline` ;
+  s'il disparaît sans prévenir (plantage, coupure de courant, `kill -9`), le broker publie le testament après
+  `[mqtt] will_delay` secondes (5 ; MQTT 5), pour qu'une micro-coupure ne fasse pas clignoter le statut. Un tableau de bord
+  abonné à `todo/listener/status` sait donc si une capture sera traitée tout de suite. Attention : si c'est le **broker** qui
+  s'éteint, personne ne peut publier `offline`, mais personne ne peut non plus rien envoyer.
+
+**Ce qui est refusé** (journalisé, acquitté pour ne pas revenir en boucle) : un projet inconnu, un message vide ou de plus de
+10 000 octets, et un **message retenu**. Publié avec `-r`, un message de capture ressortirait à chaque reconnexion et recréerait
+la tâche : l'écouteur le refuse et l'efface du broker. Pour le voir même quand il arrive en direct, il s'abonne avec l'option
+MQTT 5 *retain as published* (bit 3 de l'octet d'options : `09` = QoS 1 + retain as published) ; sans elle, le broker remet le
+drapeau RETAIN à 0 pour un abonné déjà présent. Le texte reçu n'est jamais interprété comme une commande : il devient un titre,
+passé à `todo inbox add` sur son entrée standard, et l'historique de la tâche note son origine (`via mqtt`).
+
+**Accusé de capture (MQTT 5)** : si le message porte un *response topic*, l'écouteur y répond avec les tâches créées, en
+reprenant la *correlation data* du demandeur. `mosquitto_rr` fait la requête et attend la réponse :
+
+```bash
+mosquitto_rr -h <broker> -u telephone -P '…' -i tel -q 1 -t todo/perso/inbox -e reponses/telephone/1 -m 'Rappeler le garage vendredi'
+{"ok": true, "project": "perso", "count": 1, "tasks": [{"id": "b3fb659e-…", "titre": "Rappeler le garage"}], "error": null}
+```
+
+L'ACL doit permettre à l'écouteur d'écrire sur le topic de réponse, et au téléphone de le lire (voir section 2).
+
+## 7. File d'attente
 
 ```bash
 todo mqtt queue            # messages QoS 1 non acquittés : topic, âge, essais, durée de vie restante
@@ -231,12 +390,12 @@ le broker l'avait peut-être reçu sans que son accusé arrive) et sa **durée d
 expiré est abandonné. Un refus explicite du broker (PUBACK avec un code ≥ 0x80, par exemple 0x87 « non autorisé » si l'ACL
 interdit le topic) est définitif : le message est abandonné avec un avertissement, pas renvoyé en boucle.
 
-## 7. Projets renommés ou supprimés
+## 8. Projets renommés ou supprimés
 
 `project rename` efface les topics de l'ancien nom et publie ceux du nouveau ; `project delete` efface ceux du projet supprimé.
 Si le broker était injoignable à ce moment-là, les messages retenus restent : `todo mqtt clear --name ancien-nom` les retire.
 
-## 8. TLS (facultatif)
+## 9. TLS (facultatif)
 
 Sur un réseau local de confiance, la connexion en clair suffit souvent. Pour chiffrer, avec un certificat auto-signé :
 
@@ -274,7 +433,24 @@ sudo chown mosquitto: broker.key && sudo chmod 600 broker.key ca.key
 
 Seul `ca.crt` est à copier sur les postes clients (`mqtt.ca_file`) ; `ca.key` reste sur le Raspberry Pi.
 
-## 9. Sous le capot : les paquets MQTT
+## 10. Un broker dans le cloud
+
+Avec un broker sur une machine virtuelle dans le cloud, le téléphone capture de n'importe où, et l'écouteur de la maison se
+connecte **vers** le broker (connexion sortante) : aucun port à ouvrir sur votre box. Mais le broker est alors exposé à
+Internet :
+
+- **TLS obligatoire** : `listener 8883` avec un certificat Let's Encrypt (`certbot`, puis `certfile` / `keyfile` /
+  `cafile` dans Mosquitto) ; côté todo, `mqtt.tls true`, et `ca_file` reste vide puisque l'autorité est publique. Le port 1883
+  en clair ne doit pas être ouvert au pare-feu.
+- **Comptes et ACL** (section 2), `allow_anonymous false`, des mots de passe longs ; un compte par appareil, pour en retirer
+  un sans toucher aux autres.
+- **Les titres de vos tâches** transitent par une machine que vous ne contrôlez pas entièrement : `mqtt.payload ids` ne publie
+  que compteurs et identifiants (les captures, elles, contiennent forcément leur texte).
+- **Keepalive** : les box et les NAT coupent les connexions silencieuses au bout de quelques minutes ; l'écouteur envoie un
+  PINGREQ toutes les `keepalive / 2` secondes (30 s par défaut), ce qui garde la connexion ouverte.
+- **`persistence true`** pour que les sessions survivent aux redémarrages de la VM.
+
+## 11. Sous le capot : les paquets MQTT
 
 Le client (`todo_cli/mqtt.py`, environ 200 lignes) se connecte, publie en **QoS 0** et se déconnecte. Chaque paquet commence par
 un octet « type + drapeaux », puis la **longueur restante** en entier de longueur variable : 7 bits par octet, le bit de poids
@@ -387,4 +563,25 @@ Quand le broker coupe la session, MQTT 5 lui permet de dire pourquoi : il envoie
 exemple 0x8E (« session reprise par une autre connexion » : un autre client a pris le même identifiant). `todo mqtt watch`
 affiche alors cette raison au lieu d'un simple « connexion perdue ».
 
-La prochaine étape de la feuille de route (*Last Will*, écoute entrante) s'appuiera sur ces mêmes briques.
+### Testament et session persistante : le CONNECT de l'écouteur
+
+```text
+10 50 00 04 4d 51 54 54 05                CONNECT, MQTT 5
+ec                                        drapeaux 1110 1100 : utilisateur, mot de passe, testament RETENU (bit 5),
+                                          testament en QoS 1 (bits 3-4 = 01), testament présent (bit 2), clean start à 0
+00 3c                                     keepalive 60 s
+05 11 00 09 3a 80                         propriétés (5 octets) : session expiry interval = 604 800 s (7 jours)
+00 0e 74 6f 64 6f 2d 6c 69 73 74 65 6e …  identifiant fixe « todo-listen-pi »
+07 18 00 00 00 05 01 01                   propriétés du testament : will delay interval = 5 s ; charge en texte UTF-8
+00 14 74 6f 64 6f 2f … 73 74 61 74 75 73  topic du testament « todo/listener/status »
+00 07 6f 66 66 6c 69 6e 65                charge du testament « offline »
+00 04 74 6f 64 6f 00 06 …                 utilisateur, mot de passe
+```
+
+Le broker répond `20 03 01 00 00` quand il avait gardé la session : le premier octet après la longueur, *session present*,
+vaut 1. Il enchaîne aussitôt avec les messages en attente, **avant** même que le client se réabonne : un client doit donc être
+prêt à recevoir des PUBLISH à tout moment, y compris pendant qu'il attend un PUBACK ou un SUBACK (todo les met de côté et les
+traite juste après).
+
+La prochaine étape de la feuille de route (WebSockets, questions/réponses en MQTT 5, miroir des tâches) s'appuiera sur ces
+mêmes briques.

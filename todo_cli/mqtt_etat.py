@@ -101,13 +101,38 @@ def protocole():
     return mqtt.MQTT5 if reglages.obtenir("mqtt", "protocol") == "5" else mqtt.MQTT311
 
 
-def client():
-    """Client MQTT construit depuis la section [mqtt] (sans connexion)."""
+def identifiants(role=None):
+    """(utilisateur, mot de passe) : ceux du rôle (`watch`, `listener`) s'ils sont réglés, sinon ceux de [mqtt] username.
+
+    Un processus permanent (watch, listen) gagne à avoir son propre compte : un broker réglé avec `use_username_as_clientid`
+    remplace l'identifiant de client par le nom d'utilisateur, et chaque commande todo lancée avec le même compte prendrait
+    alors la place du processus permanent (le broker le déconnecte : 0x8E, « session reprise par une autre connexion »)."""
+    if role and reglages.obtenir("mqtt", f"{role}_username"):
+        return reglages.obtenir("mqtt", f"{role}_username"), reglages.obtenir("mqtt", f"{role}_password")
+    return reglages.obtenir("mqtt", "username"), reglages.obtenir("mqtt", "password")
+
+
+CONSEIL_IDENTIFIANT = ("un autre client a pris le même identifiant ; si le broker a `use_username_as_clientid`, donnez à {commande} "
+                       "son propre compte : réglages mqtt.{role}_username et mqtt.{role}_password")
+
+
+def _conseil(erreur, role):
+    """Explication ajoutée à une déconnexion « session reprise » (0x8e) d'un processus permanent."""
+    if "(0x8e)" in erreur:
+        commande = "`todo mqtt watch`" if role == "watch" else "`todo mqtt listen`"
+        return f"{erreur} — {CONSEIL_IDENTIFIANT.format(commande=commande, role=role)}"
+    return erreur
+
+
+def client(role=None, **options):
+    """Client MQTT construit depuis la section [mqtt] (sans connexion) ; `role` : `watch` ou `listener` (compte dédié) ;
+    `options` : client_id, session_propre, testament…"""
     ca = reglages.obtenir("mqtt", "ca_file").strip()
-    return mqtt.Client(hote(), port=reglages.obtenir("mqtt", "port") or None, utilisateur=reglages.obtenir("mqtt", "username"),
-                       mot_de_passe=reglages.obtenir("mqtt", "password"), tls=reglages.obtenir("mqtt", "tls"),
+    utilisateur, mot_de_passe = identifiants(role)
+    return mqtt.Client(hote(), port=reglages.obtenir("mqtt", "port") or None, utilisateur=utilisateur,
+                       mot_de_passe=mot_de_passe, tls=reglages.obtenir("mqtt", "tls"),
                        ca=os.path.expanduser(ca) if ca else None, delai=reglages.obtenir("mqtt", "timeout"),
-                       keepalive=reglages.obtenir("mqtt", "keepalive"), protocole=protocole())
+                       keepalive=reglages.obtenir("mqtt", "keepalive"), protocole=protocole(), **options)
 
 
 def _proprietes_evenement(contenu=JSON):
@@ -783,7 +808,7 @@ def commande_observer(filtres=None, nombre=None, secondes=None, hexa=False, fmt=
             journal.echec("invalid_topic_filter", filtre=f)
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} {e}", file=sys.stderr)
             return False
-    c = client()
+    c = client("watch")
     if hexa:
         c.trace = _tracer
     recus = retenus = 0
@@ -814,8 +839,200 @@ def commande_observer(filtres=None, nombre=None, secondes=None, hexa=False, fmt=
             print()
     except mqtt.ErreurMQTT as e:
         c.fermer()
-        return _erreur(str(e))
+        return _erreur(_conseil(str(e), "watch"))
     journal.informer("mqtt_watch", filters=",".join(filtres), received=recus, retained=retenus)
     _info(f"\n  {recus} message(s) reçu(s), dont {retenus} retenu(s).\n" if fmt == "text"
           else f"{recus} message(s) reçu(s), dont {retenus} retenu(s).", fmt)
+    return True
+
+
+# ---------------------------------------------------------------------------------------------- `todo mqtt listen`
+# L'écouteur est un processus permanent (service systemd) : abonné à <préfixe>/+/inbox, il transforme chaque message en tâche
+# de la boîte de capture, en appelant `todo inbox add` dans un sous-processus. Le texte reçu n'est qu'une donnée : il devient
+# le titre (saisie rapide de `add` : dates, !priorité, #tags) ; une ligne par tâche, une ligne indentée = description.
+CAPTURE_MAX_OCTETS = 10_000
+CAPTURE_MAX_TACHES = 20
+ATTENTES = (1, 2, 5, 10, 30, 60, 120, 300)        # délais successifs avant de se reconnecter (secondes), puis 300 s
+
+
+class _Arret(Exception):
+    """SIGTERM reçu (arrêt du service) : on sort proprement, comme avec Ctrl+C."""
+
+
+def identifiant_ecouteur():
+    """Identifiant fixe (session persistante) : `[mqtt] listener_id`, sinon todo-listen-<nom de la machine> (23 caractères)."""
+    import re
+    import socket
+    valeur = reglages.obtenir("mqtt", "listener_id").strip()
+    if not valeur:
+        valeur = "todo-listen-" + re.sub(r"[^A-Za-z0-9-]", "", socket.gethostname())
+    return valeur[:23]
+
+
+def topic_statut():
+    return f"{prefixe()}/listener/status"
+
+
+def _programme_cli():
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return f"import sys; sys.path.insert(0, {racine!r}); sys.argv[0] = 'todo'; from todo_cli.cli import executer; executer()"
+
+
+def capturer(projet, texte):
+    """Crée les tâches de `texte` (une par ligne) dans la boîte de `projet` via `todo inbox add -`. Retourne (tâches, erreur)."""
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k not in ("TODO_FORMAT", "TODO_PROJECT", "TODO_IN_HOOK")}
+    env.update(NO_COLOR="1", TODO_VIA="mqtt")               # l'historique et le journal notent l'origine : via mqtt
+    argv = ["inbox", "add", "-", "--format=json", "--color=never", f"--project={projet}", "--max", str(CAPTURE_MAX_TACHES)]
+    try:
+        r = subprocess.run([sys.executable, "-c", _programme_cli(), *argv], input=texte, capture_output=True, text=True,
+                           timeout=60, env=env)
+    except subprocess.TimeoutExpired:
+        return [], "la capture a dépassé 60 s"
+    try:
+        resultat = json.loads(r.stdout)
+    except ValueError:
+        resultat = None
+    if r.returncode != 0 or not isinstance(resultat, dict):
+        message = (r.stderr or r.stdout).strip().splitlines()
+        return [], (message[-1] if message else f"code {r.returncode}")
+    return [{"id": t["id"], "titre": t["titre"]} for t in resultat.get("tasks", [])], None
+
+
+def _projet_du_topic(topic):
+    """todo/perso/inbox → perso ; None si le topic n'a pas cette forme."""
+    debut, fin = prefixe() + "/", "/inbox"
+    if not (topic.startswith(debut) and topic.endswith(fin)):
+        return None
+    projet = topic[len(debut):-len(fin)]
+    return projet if projet and "/" not in projet else None
+
+
+class _Journal:
+    """Lignes de l'écouteur : texte horodaté (journalctl les garde), ou une ligne JSON par événement (`--format json`)."""
+
+    def __init__(self, fmt):
+        self.fmt = "json" if fmt == "json" else "text"
+
+    def __call__(self, evenement, texte, **champs):
+        if self.fmt == "json":
+            ligne = json.dumps({"time": datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"), "event": evenement, **champs},
+                               ensure_ascii=False)
+        else:
+            ligne = f"{couleurs.CLR_DIM}{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{couleurs.CLR_RESET}  {texte}"
+        # Une seule écriture, saut de ligne compris : un SIGTERM (arrêt du service) ne peut pas couper une ligne en deux
+        # (print() écrit le texte puis le saut de ligne : un signal entre les deux collerait la ligne suivante à celle-ci).
+        sys.stdout.write(ligne + "\n")
+        sys.stdout.flush()
+
+
+def _traiter(c, m, noter):
+    """Un message reçu → tâches créées (ou refus motivé) ; réponse sur le response topic s'il y en a un. Retourne le nombre de
+    tâches créées. Le PUBACK est envoyé par l'appelant, après ce traitement."""
+    projet = _projet_du_topic(m.topic)
+    titres_visibles = avec_titres()
+    taches, erreur = [], None
+    if m.retain and not m.charge:
+        return 0                                        # effacement d'un message retenu (le nôtre, voir plus bas) : rien à faire
+    if m.retain:
+        erreur = "message retenu refusé (il recréerait la tâche à chaque reconnexion : publier sans -r) ; effacé du broker"
+        c.publier(m.topic, "", retain=True)             # charge vide retenue : le broker l'oublie
+    elif projet is None or not config.existe(projet):
+        erreur = f"projet inconnu : « {projet or m.topic} »"
+    elif len(m.charge) > CAPTURE_MAX_OCTETS:
+        erreur = f"message trop long ({len(m.charge)} octets ; {CAPTURE_MAX_OCTETS} au plus)"
+    elif not m.texte().strip():
+        erreur = "message vide"
+    else:
+        taches, erreur = capturer(projet, m.texte())
+    if taches:
+        noms = ", ".join(f"« {t['titre']} » ({t['id'][:8]})" if titres_visibles else t["id"][:8] for t in taches)
+        noter("capture", f"📥 {projet} : {noms}" + (" — renvoi (DUP)" if m.dup else ""), project=projet,
+              tasks=[t if titres_visibles else {"id": t["id"]} for t in taches], dup=m.dup)
+        journal.informer("mqtt_capture", project=projet, count=len(taches))
+    elif erreur:
+        noter("rejected", f"⚠️  {m.topic} : {erreur}", topic=m.topic, error=erreur)
+        journal.avertir("mqtt_capture_rejected", topic=m.topic, detail=erreur)
+    else:
+        noter("duplicate", f"·  {projet} : déjà dans la boîte (doublon ignoré)", project=projet)
+    reponse = m.proprietes.get("response_topic")
+    if reponse:                                         # MQTT 5 : le demandeur attend un accusé de capture
+        corps = {"ok": bool(taches) or not erreur, "project": projet, "count": len(taches),
+                 "tasks": [t if titres_visibles else {"id": t["id"]} for t in taches], "error": erreur}
+        try:
+            c.publier(reponse, json.dumps(corps, ensure_ascii=False), proprietes={
+                **TEXTE, "content_type": JSON, "correlation_data": m.proprietes.get("correlation_data")})
+        except ValueError as e:                         # response topic invalide (joker…) : pas de réponse possible
+            noter("rejected", f"⚠️  réponse impossible sur « {reponse} » : {e}", topic=reponse, error=str(e))
+    return len(taches)
+
+
+def commande_ecouter(nombre=None, secondes=None, fmt="text"):
+    """`mqtt listen` : écouteur permanent de la boîte de capture (voir plus haut). S'arrête avec Ctrl+C ou SIGTERM ; `--count`
+    et `--seconds` pour un essai. Code 0 à l'arrêt ; le broker injoignable n'arrête pas l'écouteur, il réessaie."""
+    import signal
+    if not hote():
+        return _non_configure()
+    noter = _Journal(fmt)
+    filtre = f"{prefixe()}/+/inbox"
+    statut = topic_statut()
+    testament = mqtt.Testament(statut, "offline", retain=True, qos=1, delai=reglages.obtenir("mqtt", "will_delay"))
+    expiration = reglages.obtenir("mqtt", "session_expiry")
+
+    def arreter(*_):
+        raise _Arret()
+    precedent = signal.signal(signal.SIGTERM, arreter)
+    fin = None if secondes is None else time.monotonic() + secondes
+    captures, essai, c = 0, 0, None
+    noter("start", f"👂 Écoute de {filtre} sur {hote()} (identifiant {identifiant_ecouteur()}, statut sur {statut})",
+          filter=filtre, broker=hote(), client_id=identifiant_ecouteur())
+    try:
+        while (nombre is None or captures < nombre) and (fin is None or time.monotonic() < fin):
+            c = client("listener", client_id=identifiant_ecouteur(), session_propre=False, expiration_session=expiration,
+                       testament=testament)
+            try:
+                c.connecter()
+                c.publier(statut, "online", retain=True, qos=1, proprietes=TEXTE)
+                c.abonner([filtre], qos=1, retain_as_published=True)   # MQTT 5 : voir le drapeau RETAIN des messages transmis
+                essai = 0
+                reprise = "session reprise : les messages arrivés en votre absence suivent" if c.session_presente else "nouvelle session"
+                noter("connected", f"✅ Connecté à {c.hote}:{c.port} (MQTT {c.version}, {reprise})",
+                      broker=f"{c.hote}:{c.port}", protocol=c.version, session_present=c.session_presente)
+                journal.informer("mqtt_listen_connected", broker=f"{c.hote}:{c.port}", session_present=c.session_presente)
+                while nombre is None or captures < nombre:
+                    attente = None if fin is None else fin - time.monotonic()
+                    if attente is not None and attente <= 0:
+                        break
+                    m = c.recevoir(attente, acquitter=False)
+                    if m is None:
+                        break
+                    captures += _traiter(c, m, noter)
+                    c.acquitter(m)                      # PUBACK après la capture : un plantage avant = renvoi par le broker
+                c.publier(statut, "offline", retain=True, qos=1, proprietes=TEXTE)
+                c.deconnecter()                         # déconnexion normale : le broker oublie le testament
+                c = None
+            except mqtt.ErreurMQTT as e:
+                c.fermer()
+                c = None
+                attente = ATTENTES[min(essai, len(ATTENTES) - 1)]
+                essai += 1
+                erreur = _conseil(str(e), "listener")
+                noter("disconnected", f"❌ {erreur} ; nouvelle tentative dans {attente} s", error=erreur, retry_in=attente)
+                journal.avertir("mqtt_listen_disconnected", detail=str(e))
+                if fin is not None:
+                    attente = min(attente, max(0, fin - time.monotonic()))
+                time.sleep(attente)
+    except (KeyboardInterrupt, _Arret):
+        if c is not None:
+            try:
+                c.publier(statut, "offline", retain=True, qos=1, proprietes=TEXTE)
+            except mqtt.ErreurMQTT:
+                pass
+            c.deconnecter()
+        if fmt != "json":
+            print()
+    finally:
+        signal.signal(signal.SIGTERM, precedent)
+    noter("stop", f"👋 Arrêt de l'écoute : {captures} tâche(s) capturée(s).", captured=captures)
+    journal.informer("mqtt_listen_stop", captured=captures)
     return True
