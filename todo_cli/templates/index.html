@@ -61,7 +61,7 @@
 </div>
 
 <form method="get" action="{{ url_for('accueil') }}" class="row g-2 mb-3">
-  <div class="col-md-4"><input class="form-control" type="search" name="q" value="{{ filtres.q }}" placeholder="Rechercher…" aria-label="Rechercher"></div>
+  <div class="col-md"><input class="form-control" type="search" name="q" value="{{ filtres.q }}" placeholder="Rechercher…" aria-label="Rechercher"></div>
   <div class="col-6 col-md-2"><input class="form-control" name="tag" value="{{ filtres.tag }}" placeholder="Tag" aria-label="Tag"></div>
   <div class="col-6 col-md-2">
     <select class="form-select" name="status" aria-label="Statut">
@@ -84,7 +84,7 @@
       <option value="priority"{% if filtres.sort == 'priority' %} selected{% endif %}>Priorité</option>
       <option value="alpha"{% if filtres.sort == 'alpha' %} selected{% endif %}>Alphabétique</option>
     </select></div>
-  <div class="col-12"><button class="btn btn-outline-secondary btn-sm">Filtrer</button>
+  <div class="col-12 col-md-auto d-flex align-items-center"><button class="btn btn-outline-secondary btn-sm">Filtrer</button>
     <a class="btn btn-link btn-sm" href="{{ url_for('accueil') }}">Réinitialiser</a></div>
 </form>
 

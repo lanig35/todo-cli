@@ -22,7 +22,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
     d'un tableau qui défile de côté.
 - **La couleur n'est plus le seul indice** : la priorité porte une icône de trois barres (classes `prio prio-<niveau>`),
   une échéance dépassée affiche « en retard » en toutes lettres et celle du jour « aujourd'hui ».
-- Le menu signale la page en cours (`aria-current="page"`, pastille lilas).
+- Le menu signale la page en cours (`aria-current="page"`, pastille lilas) ; la fiche d'une tâche et son historique
+  soulignent « Tâches », la fiche archivée « Archive », et une vue enregistrée allume le menu « Vues ».
+- Toutes les pages reprennent le thème : boutons pleins et de suppression en pastel (fiche, archive, projets), en-tête
+  « En retard » de l'agenda surligné, version choisie de l'historique en lilas, barres de progression (statistiques,
+  étapes), menu déroulant, bouton désactivé lisible (« Ouvrir » du projet affiché).
+- Sur téléphone, la boîte et l'archive passent aussi en blocs (classe `liste`), avec les libellés « Âge », « Terminée »
+  et « Archivée » devant les valeurs ; projets, synchronisation et historique gardent un tableau qui défile de côté.
+
+- **Affichage plus dense**, pour voir à peu près deux fois plus de tâches sans défiler : texte courant à 15 px,
+  dates et métadonnées à 13 px, lignes de liste de 42 px au lieu de 63, barre de menu, champs et marges resserrés,
+  filtres de la liste sur une seule ligne. Sur le tableau, les boutons passent à droite du titre (une ligne de moins
+  par carte). Boutons d'action de 28 px à la souris (au-dessus des 24 px du WCAG 2.2), 36 px sur écran tactile.
+
+### Ajouté
+
+- **Icône d'onglet** : une coche menthe sur un carré bleu encre (`static/favicon.svg`, lilas en thème sombre), avec
+  `favicon-32.png` et `apple-touch-icon.png` pour les navigateurs qui ne prennent pas le SVG et pour l'écran d'accueil
+  des téléphones. `/favicon.ico` sert la version PNG, sans connexion.
 
 ## [4.34.0] - 2026-12-12
 

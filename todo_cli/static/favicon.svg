@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .fond { fill: #1d2550; }
+    .coche { stroke: #9fe6c2; }
+    @media (prefers-color-scheme: dark) {
+      .fond { fill: #cdc4ff; }
+      .coche { stroke: #1d2550; }
+    }
+  </style>
+  <rect class="fond" x="2" y="2" width="28" height="28" rx="8"/>
+  <path class="coche" d="M9 16.5l4.5 4.5L23 11" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
