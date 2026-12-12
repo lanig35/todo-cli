@@ -33,7 +33,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Vues enregistrées : une commande de lecture et ses filtres mémorisés sous un nom, par projet (`view save`, `view run`)
 - Hooks : une commande de votre choix lancée après chaque modification (`[hooks] on_done`, `on_change`…), ou un webhook HTTP intégré (`webhook_url`)
 - MQTT 5 : l'état de chaque projet (compteurs, prochaine tâche, tâche en cours) en messages retenus, les modifications et les alertes d'échéance en QoS 1 avec durée de vie et file d'attente, sur un broker (Mosquitto…), par un client MQTT écrit à la main, sans dépendance (`[mqtt] host`, `todo mqtt`)
-- RabbitMQ (AMQP 0-9-1), connecteur optionnel avec `pika` : connexion, vérification et déclaration de la topologie d'entrée de tâches, une file quorum par projet (`[amqp] enabled`, `todo amqp`)
+- RabbitMQ (AMQP 0-9-1), connecteur optionnel avec `pika` : une file quorum par projet, où tout programme peut déposer des tâches (texte ou JSON) que `todo amqp consume` range dans la boîte de réception, avec rejets motivés et limite de livraisons (`[amqp] enabled`, `todo amqp`)
 - Interface texte `todo tui` (curses), cliente de l'API : utilisable en SSH
 - Interface web (Flask + Jinja + Bootstrap) servie par `todo serve`, à côté de l'API
 - API REST (Flask, optionnelle) : `todo serve` pour gérer les tâches à distance, avec jeton obligatoire et `ETag` / `If-Match` ; description OpenAPI et page Swagger UI (`/api/v1/docs`)
@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
-| `amqp` | `check`, `setup`, `status` (connecteur RabbitMQ, optionnel) |
+| `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects` (connecteur RabbitMQ, optionnel : entrée de tâches par file) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -982,8 +982,9 @@ Installation de Mosquitto, comptes et droits (ACL, exemples vérifiés), TLS, br
 ### RabbitMQ : le connecteur AMQP (optionnel)
 
 Un connecteur vers un broker **RabbitMQ** (AMQP 0-9-1), avec la bibliothèque `pika`. Il est **désactivé** par défaut et
-s'installe à part : sans lui, todo fonctionne comme avant. La 4.29.0 pose les fondations (connexion, topologie) ; l'entrée de
-tâches par une file par projet, les étapes confiées à des workers, les événements et les logs suivront.
+s'installe à part : sans lui, todo fonctionne comme avant. Depuis la 4.30.0, des tâches **entrent par une file par projet** :
+un script, un automate ou une autre application publie un message (texte en saisie rapide, ou JSON aux champs de l'API), et
+`todo amqp consume` le range dans la boîte de réception. Les étapes confiées à des workers, les événements et les logs suivront.
 
 ```ini
 [amqp]
@@ -998,11 +999,20 @@ pip install 'todo-cli[amqp]'          # pika
 todo amqp check                       # connexion, version du broker, topologie présente ou non (rien n'est créé)
 todo amqp setup                       # déclarer exchanges, files quorum par projet et liaisons (idempotent ; --dry-run)
 todo amqp status                      # messages en attente et consommateurs, file par file
+todo -p maison amqp send "Acheter du pain demain #courses"     # publier une tâche (--json : objet aux champs de l'API)
+todo amqp consume                     # consommateur permanent : chaque message devient une tâche de la boîte (service systemd)
+todo amqp rejects                     # messages refusés (avec la raison) ou sans projet ; --requeue, --drop
 ```
 
 - **Topologie** : un exchange `topic` `todo.taches` (clé de routage = nom du projet), une file **quorum** par projet
   `todo.taches.<projet>` (`x-delivery-limit = 5`, refus vers `todo.rejets`), et `todo.inconnu` pour un message adressé à un
   projet qui n'existe pas (*alternate exchange*).
+- **Consommateur** : création par la CLI dans un sous-processus (tag `inbox`, historique `via amqp`), acquittement **après** la
+  création ; refus définitif → copie dans `todo.rejets` avec la raison (`x-todo-reason`) ; échec passager (base verrouillée)
+  → message rendu, mis en rejet par RabbitMQ après 5 livraisons ; un même `message_id` n'est traité qu'une fois ;
+  reconnexion automatique ; nouveaux projets écoutés sans redémarrer (`[amqp] refresh`). Service systemd et producteur avec
+  pika seul : `examples/amqp/`.
+- `project create`, `rename` et `delete` mettent à jour les files ; une file qui contient encore des messages est gardée.
 - `config show` masque le mot de passe, y compris dans l'URL ; `admin doctor` signale pika absent ou une URL invalide.
 
 Préparation de RabbitMQ (vhost, utilisateur, droits, pare-feu Windows), topologie expliquée et tests avec un vrai broker :

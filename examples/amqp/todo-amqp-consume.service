@@ -1,0 +1,29 @@
+# Consommateur RabbitMQ : `todo amqp consume` transforme chaque message des files todo.taches.<projet> en tâche de la boîte de
+# réception (service utilisateur systemd, sur la machine qui porte la base todo).
+#
+# Installation :
+#   mkdir -p ~/.config/systemd/user ~/.config/todo
+#   cp todo-amqp-consume.service ~/.config/systemd/user/
+#   printf 'TODO_AMQP_PASSWORD=son-mot-de-passe\n' > ~/.config/todo/amqp.env     # si l'URL de la configuration n'en a pas
+#   chmod 600 ~/.config/todo/amqp.env
+#   systemctl --user daemon-reload && systemctl --user enable --now todo-amqp-consume
+#   loginctl enable-linger "$USER"        # démarrer avec la machine, sans session ouverte
+#   journalctl --user -u todo-amqp-consume -f
+#
+# Le broker et les autres réglages viennent de la section [amqp] de la configuration (enabled, url ou host, username…).
+# Adaptez le chemin de `todo` (`command -v todo`).
+[Unit]
+Description=todo-cli : entrée de tâches par RabbitMQ (todo amqp consume)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=-%h/.config/todo/amqp.env
+ExecStart=%h/.local/bin/todo amqp consume --format text --no-color
+# Broker injoignable ou connexion coupée : le consommateur ne s'arrête pas, il réessaie seul (1 s, 2 s, 5 s… jusqu'à 5 min).
+# SIGTERM (arrêt du service) : le message en cours est fini, les autres restent dans la file pour la prochaine fois.
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

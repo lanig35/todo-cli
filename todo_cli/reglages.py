@@ -328,6 +328,14 @@ REGLAGES = (
             "Secondes d'attente au plus pour joindre le broker.", minimum=1),
     Reglage("amqp", "prefix", "texte", "todo",
             "Début des noms d'exchanges et de files : <préfixe>.taches, <préfixe>.taches.<projet>, <préfixe>.rejets…"),
+    Reglage("amqp", "prefetch", "int", 10,
+            "`todo amqp consume` : messages confiés à la fois par le broker, avant acquittement (basic.qos).", minimum=1, maximum=1000),
+    Reglage("amqp", "refresh", "int", 60,
+            "`todo amqp consume` : secondes entre deux relectures de la liste des projets (file d'un projet créé, abandon d'un "
+            "projet supprimé).", minimum=5),
+    Reglage("amqp", "retention", "int", 7,
+            "Jours pendant lesquels `todo amqp consume` se souvient d'un message traité (message_id), pour ignorer un renvoi.",
+            minimum=1),
     Reglage("changes", "enabled", "bool", True,
             "Tient à jour le journal des changements (changes.jsonl, un par projet) : séquence ordonnée des tâches modifiées, "
             "sans leur contenu. Base du flux `todo changes` et de `GET /changes`."),

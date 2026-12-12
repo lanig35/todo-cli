@@ -48,3 +48,15 @@ class ChannelClosed(AMQPChannelError):
 
 class ChannelClosedByBroker(ChannelClosed):
     pass
+
+
+class StreamLostError(AMQPConnectionError):
+    pass
+
+
+class NackError(AMQPChannelError):
+    pass
+
+
+class UnroutableError(AMQPChannelError):
+    pass

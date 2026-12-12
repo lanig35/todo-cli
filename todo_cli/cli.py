@@ -1159,6 +1159,29 @@ def _args_amqp_installer(p):
                    help="Afficher les exchanges, files et liaisons qui seraient déclarés, sans rien envoyer (ni pika ni broker)")
 
 
+def _args_amqp_consommer(p):
+    _args_format(p)
+    p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N messages traités (essai)")
+    p.add_argument('--seconds', dest='secondes', type=float, metavar='S', help="S'arrêter après S secondes (essai)")
+
+
+def _args_amqp_envoyer(p):
+    _args_format(p)
+    p.add_argument('textes', nargs='*', metavar='TEXTE',
+                   help="Texte du message (saisie rapide, une ligne = une tâche) ; sans texte ou avec - : l'entrée standard")
+    p.add_argument('--json', dest='json_', action='store_true',
+                   help="Le texte est un objet JSON (mêmes champs que POST /api/v1/tasks : titre, description, priorite, "
+                        "date_echeance, tags, etapes…)")
+
+
+def _args_amqp_rejets(p):
+    _args_format(p)
+    g = p.add_mutually_exclusive_group()
+    g.add_argument('--requeue', dest='remettre', action='store_true',
+                   help="Republier les messages sur l'exchange des tâches, avec leur clé d'origine (après correction)")
+    g.add_argument('--drop', dest='supprimer', action='store_true', help="Supprimer les messages")
+
+
 def _args_mqtt_file(p):
     _args_format(p)
     p.add_argument('--drop', dest='abandonner', action='store_true', help="Abandonner les messages en attente (sans les envoyer)")
@@ -1315,6 +1338,10 @@ _GROUPES = [
         ('check', 'amqp_check', _args_format, "Vérifier la connexion au broker, sa version et la présence de la topologie", {}),
         ('setup', 'amqp_setup', _args_amqp_installer, "Déclarer exchanges, files et liaisons (idempotent ; --dry-run : les montrer)", {}),
         ('status', 'amqp_status', _args_format, "Messages en attente et consommateurs, file par file", {}),
+        ('consume', 'amqp_consume', _args_amqp_consommer,
+         "Consommer les files des projets en permanence : chaque message devient une tâche de la boîte (service systemd)", {}),
+        ('send', 'amqp_send', _args_amqp_envoyer, "Publier une tâche dans la file du projet (-p), texte ou JSON", {}),
+        ('rejects', 'amqp_rejects', _args_amqp_rejets, "Messages refusés et sans projet, avec la raison (--requeue, --drop)", {}),
     ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
@@ -1447,11 +1474,19 @@ def _completer_ligne():
     sys.exit(0)
 
 
+def _amqp_apres_projet(ancien=None, nouveau=None):
+    """File RabbitMQ du projet créé, renommé ou supprimé, si le connecteur est activé (pika importé seulement dans ce cas)."""
+    if reglages.obtenir('amqp', 'enabled'):
+        from . import amqp
+        amqp.apres_projet(ancien, nouveau)
+
+
 # Commandes qui ne déclenchent pas l'archivage automatique (elles gèrent déjà l'archive ou l'historique)
 _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'import', 'seed', 'project_rename', 'project_delete', 'attachment_gc', 'doctor',
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
-                        'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status')
+                        'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
+                        'amqp_rejects')
 
 
 def _mode_verrou(args):
@@ -1465,8 +1500,10 @@ def _mode_verrou(args):
         return None                    # le verrou n'est pris qu'après la lecture du réseau, le temps d'appliquer (voir synchro.tirer)
     if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush', 'mqtt_listen'):
         return None                    # aucune lecture de la base
-    if c in ('amqp_check', 'amqp_setup', 'amqp_status'):
+    if c in ('amqp_check', 'amqp_setup', 'amqp_status', 'amqp_send', 'amqp_rejects'):
         return None                    # seulement la liste des projets (des dossiers), jamais la base
+    if c == 'amqp_consume':
+        return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
     if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
     if c == 'changes':
@@ -1976,6 +2013,8 @@ def main():
         succes = projets.lister(config.projet(), args.format)
     elif args.commande == 'project_create':
         succes = projets.creer(args.nom, args.format, args.description)
+        if succes:
+            _amqp_apres_projet(None, args.nom)
     elif args.commande == 'project_describe':
         succes = projets.decrire(args.nom, args.texte, args.clear, args.format)
     elif args.commande == 'project_use':
@@ -1984,10 +2023,12 @@ def main():
         succes = projets.renommer(args.ancien, args.nouveau, args.format)
         if succes and config.existe(args.nouveau) and not config.existe(args.ancien):   # renommé (pas un refus)
             mqtt_etat.apres_projet(args.ancien, args.nouveau)
+            _amqp_apres_projet(args.ancien, args.nouveau)
     elif args.commande == 'project_delete':
         succes = projets.supprimer(args.nom, args.courant, args.yes, args.force, args.format)
         if succes and not config.existe(args.nom):            # supprimé (pas une confirmation déclinée)
             mqtt_etat.apres_projet(args.nom)
+            _amqp_apres_projet(args.nom)
     elif args.commande == 'tui':
         from . import tui
         succes = tui.lancer(args.url, getattr(args, 'projet', None)) == 0
@@ -2024,14 +2065,24 @@ def main():
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
             sys.exit(1)
         succes = mqtt_etat.commande_ecouter(args.nombre, args.secondes, args.format)
-    elif args.commande in ('amqp_check', 'amqp_setup', 'amqp_status'):
+    elif args.commande.startswith('amqp_'):
         from . import amqp
         if args.commande == 'amqp_check':
             succes = amqp.commande_verifier(args.format)
         elif args.commande == 'amqp_setup':
             succes = amqp.commande_installer(args.dry_run, args.format)
-        else:
+        elif args.commande == 'amqp_status':
             succes = amqp.commande_etat(args.format)
+        elif args.commande == 'amqp_consume':
+            if (args.nombre is not None and args.nombre < 1) or (args.secondes is not None and args.secondes <= 0):
+                journal.echec("invalid_value")
+                print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
+                sys.exit(1)
+            succes = amqp.commande_consommer(args.nombre, args.secondes, args.format)
+        elif args.commande == 'amqp_send':
+            succes = amqp.commande_envoyer(config.projet(), args.textes, args.json_, args.format)
+        else:
+            succes = amqp.commande_rejets(args.remettre, args.supprimer, args.format)
     elif args.commande == 'view_save':
         succes = vues.commande_enregistrer(args.nom, args.mots, args.replace, lambda mots: _canon_de(parser, mots), args.format)
     elif args.commande == 'view_list':
