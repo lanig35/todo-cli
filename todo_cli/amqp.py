@@ -249,6 +249,9 @@ def topologie(projets=None):
         Element("liaison", inconnu, inconnu),
         Element("exchange", taches, "topic", {"alternate-exchange": inconnu}, role="entrée de tâches (clé = projet)"),
     ]
+    if reglages.obtenir("amqp", "events"):
+        elements.append(Element("exchange", f"{p}.events", "topic", {},
+                                role="événements : chaque modification (clé = <projet>.<commande>)"))
     etapes = reglages.obtenir("amqp", "steps")
     if etapes:
         elements += [
@@ -1275,7 +1278,8 @@ def publier(messages, exchange=None, nom="steps"):
     """
     exchange = exchange or nom_exchange_etapes()
     sortie = _lire_json(SORTIE, [])
-    a_faire = sortie + [{"exchange": exchange, "cle": cle, "corps": corps, "proprietes": props} for cle, corps, props in messages]
+    a_faire = sortie + [{"exchange": m[0], "cle": m[1], "corps": m[2], "proprietes": m[3]} if len(m) == 4 else
+                        {"exchange": exchange, "cle": m[0], "corps": m[1], "proprietes": m[2]} for m in messages]
     if not a_faire:
         return 0, 0, None
     envoyes, erreur = 0, None
@@ -1297,27 +1301,32 @@ def publier(messages, exchange=None, nom="steps"):
 
 
 def apres_modification(bilan):
-    """Appelé par `hooks.declencher` après une commande qui a modifié des tâches : envoie les étapes à envoyer. Ne lève jamais."""
+    """Appelé par `hooks.declencher` après une commande qui a modifié quelque chose : publie l'événement (`[amqp] events`) et
+    envoie les étapes à envoyer (`[amqp] steps`). Ne lève jamais : un broker absent ne fait jamais échouer la commande."""
     try:
-        if not etapes_actives() or not (bilan.get("modifie") and bilan.get("commande")):
+        if not actif() or not (bilan.get("modifie") and bilan.get("commande")):
             return
         commande = bilan["commande"]
-        if commande.startswith(("view_", "project_", "amqp_", "mqtt_")):
-            return
-        ids = bilan.get("ids_complets") or bilan.get("ids") or []
-        if not ids:
+        if commande.startswith(("view_", "amqp_", "mqtt_")):
             return
         projet = config.projet()
-        messages = planifier(projet, _taches_par_id(projet, ids))
+        ids = bilan.get("ids_complets") if len(bilan.get("ids_complets") or []) == len(bilan.get("ids") or []) else bilan.get("ids")
+        ids = ids or []
+        taches = _taches_par_id(projet, ids) if ids and not commande.startswith("project_") else {}
+        messages = []
+        if evenements_actifs():
+            messages.append(message_evenement(commande, projet, ids, taches, bilan.get("titres") or []))
+        if etapes_actives() and taches:
+            messages += planifier(projet, taches)
         if not messages and not os.path.exists(os.path.join(config.dossier(), SORTIE)):
             return
         from . import verrou
         verrou.liberer()                                 # le réseau ne doit pas retenir le verrou de la base
-        envoyes, en_file, erreur = publier(messages)
+        envoyes, en_file, erreur = publier(messages, nom="hook")
         if erreur:
-            avertir(f"{erreur} ; {en_file} message(s) d'étape en file d'attente (`todo amqp flush` pour réessayer)")
+            avertir(f"{erreur} ; {en_file} message(s) en file d'attente (`todo amqp flush` pour réessayer)")
         elif messages:
-            journal.informer("amqp_steps_sent", project=projet, count=len(messages))
+            journal.informer("amqp_published", project=projet, count=len(messages))
     except Exception as e:                               # un bug ici ne doit jamais faire échouer la commande
         avertir(f"erreur interne ({type(e).__name__} : {e})")
 
@@ -1483,7 +1492,8 @@ def _corps_lisible(octets, proprietes):
     return texte
 
 
-_PROPRIETES_WATCH = ("message_id", "correlation_id", "reply_to", "app_id", "user_id", "content_type", "delivery_mode", "timestamp")
+_PROPRIETES_WATCH = ("message_id", "correlation_id", "reply_to", "app_id", "user_id", "type", "content_type", "delivery_mode",
+                     "timestamp", "expiration")
 
 
 def _afficher_reception(exchange, methode, proprietes, octets, fmt, complet):
@@ -1510,6 +1520,9 @@ def _afficher_reception(exchange, methode, proprietes, octets, fmt, complet):
     raison = _texte(entetes.get("x-todo-reason")) or (_texte((entetes.get("x-death") or [{}])[0].get("reason")) if entetes.get("x-death") else "")
     if raison:
         details.append(f"raison={raison}")
+    if props.get("expiration"):
+        details.append(f"durée de vie {int(props['expiration']) // 1000} s" if str(props["expiration"]).isdigit()
+                       else f"expiration={props['expiration']}")
     cle = methode.routing_key or "—"
     print(f"  {couleurs.CLR_DIM}{heure}{couleurs.CLR_RESET}  {methode.exchange or exchange} → {couleurs.CLR_CYAN}{cle}{couleurs.CLR_RESET}"
           f"  {couleurs.CLR_BOLD}{texte}{couleurs.CLR_RESET}"
@@ -1531,7 +1544,8 @@ def commande_regarder(exchange="taches", motifs=None, durable=None, nombre=None,
         with connecter("watch") as conn:
             canal = conn.canal()
             if not existe(conn, Element("exchange", nom_ex, "topic"))[0]:
-                conseil = " (publication et logs : versions suivantes)" if exchange in ("events", "logs") else " ; `todo amqp setup` ?"
+                conseil = {"events": " : todo config set amqp.events true, puis todo amqp setup",
+                           "logs": " (copie du journal : version suivante)"}.get(exchange, " ; `todo amqp setup` ?")
                 raise ErreurAmqp(f"exchange {nom_ex} absent{conseil}", "amqp_unknown_exchange")
             canal = conn.canal()
             if durable:
@@ -1593,3 +1607,84 @@ def commande_regarder(exchange="taches", motifs=None, durable=None, nombre=None,
 def _info(texte, fmt):
     """Messages d'état : sur stdout en texte, sur stderr sinon (stdout ne garde que les messages reçus, pour un pipe)."""
     print(texte, file=sys.stdout if fmt == "text" else sys.stderr, flush=True)
+
+
+# ================================================================================================ événements (4.33.0)
+# `[amqp] events` : après chaque commande qui modifie quelque chose, un événement part sur l'exchange topic <préfixe>.events,
+# clé <projet>.<commande> (maison.add, perso.done, travail.step_done…). Le corps est celui du webhook (event, project, count,
+# ids, tasks, version, time, delivery) ; `delivery` sert aussi de message_id. Personne n'est abonné par défaut : chaque abonné
+# lie SA file (`todo amqp watch -e events`, ou un programme) et reçoit sa copie. `[amqp] events_ttl` borne la durée de vie
+# d'un événement dans ces files (propriété `expiration`), pour qu'un abonné disparu ne les accumule pas sans fin.
+MAX_TACHES_EVENEMENT = 20
+
+
+def evenements_actifs():
+    return actif() and bool(reglages.obtenir("amqp", "events"))
+
+
+def nom_exchange_evenements():
+    return f"{prefixe()}.events"
+
+
+def proprietes_evenement(evenement, delivery, projet):
+    import time
+    proprietes = {"content_type": JSON_TYPE, "message_id": delivery, "type": evenement, "app_id": "todo-cli",
+                  "timestamp": int(time.time()), "delivery_mode": 2, "headers": {"x-todo-project": projet}}
+    duree = reglages.obtenir("amqp", "events_ttl")
+    if duree:
+        proprietes["expiration"] = str(duree * 1000)       # en millisecondes, et en texte : c'est ainsi qu'AMQP le veut
+    return proprietes
+
+
+def message_evenement(evenement, projet, ids, taches=None, titres=()):
+    """(exchange, clé, corps, propriétés) de l'événement d'une commande. `taches` : {id: tâche ou None}."""
+    import time
+    import uuid
+    delivery = uuid.uuid4().hex
+    complet = reglages.obtenir("amqp", "events_payload") == "full"
+    liste = [{**t, "id": i} for i, t in (taches or {}).items() if t is not None]
+    corps = {"event": evenement, "project": projet, "count": len(ids), "ids": list(ids), "version": __version__,
+             "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "delivery": delivery}
+    if complet:
+        if len(ids) <= MAX_TACHES_EVENEMENT:
+            corps["tasks"] = liste
+        if titres and len(titres) == len(ids):
+            corps["titles"] = list(titres)
+    return (nom_exchange_evenements(), f"{projet}.{evenement}", json.dumps(corps, ensure_ascii=False),
+            proprietes_evenement(evenement, delivery, projet))
+
+
+def commande_publier(tous=False, simulation=False, fmt="text"):
+    """`amqp publish` : publie un événement `resync` par projet (le projet courant, ou tous) avec ses tâches, pour qu'un abonné
+    qui arrive (ou qui a perdu le fil) reparte d'un état complet. `--dry-run` : montre l'événement, sans pika ni broker."""
+    from .mqtt_etat import _taches
+    projets = config.projets() if tous else [config.projet()]
+    messages = []
+    for projet in projets:
+        liste = _taches(projet) if config.existe(projet) else []
+        messages.append(message_evenement("resync", projet, [t["id"] for t in liste], {t["id"]: t for t in liste}))
+    if simulation:
+        if fmt == "json":
+            print(json.dumps([{"exchange": ex, "routing_key": cle, "body": json.loads(corps), "properties": pr}
+                              for ex, cle, corps, pr in messages], indent=2, ensure_ascii=False))
+        else:
+            for ex, cle, corps, pr in messages:
+                d = json.loads(corps)
+                print(f" {ex} → {cle} : {d['count']} tâche(s)" + (f", durée de vie {int(pr['expiration']) // 1000} s"
+                                                                   if "expiration" in pr else ", sans durée de vie"))
+            print(f"\n {couleurs.CLR_DIM}Simulation : rien n'a été envoyé.{couleurs.CLR_RESET}")
+        return True
+    if not _prerequis():
+        return False
+    if not reglages.obtenir("amqp", "events"):
+        return _erreur("les événements sont désactivés : todo config set amqp.events true", "amqp_events_disabled")
+    envoyes, en_file, erreur = publier(messages, nom="publish")
+    if erreur:
+        return _erreur(f"{erreur} ; {en_file} message(s) en file d'attente (`todo amqp flush`)", "amqp_unreachable")
+    journal.informer("amqp_publish", projects=len(projets))
+    if fmt == "json":
+        print(json.dumps({"published": [cle for _, cle, _, _ in messages], "sent": envoyes}, indent=2, ensure_ascii=False))
+    else:
+        for _, cle, corps, _ in messages:
+            print(f" 📤 {nom_exchange_evenements()} → {cle} ({json.loads(corps)['count']} tâche(s))")
+    return True

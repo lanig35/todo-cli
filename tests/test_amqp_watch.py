@@ -105,7 +105,7 @@ def test_watch_rejets_montre_la_raison(todo, rabbit):
 
 def test_watch_erreurs(todo, rabbit):
     r = regarder(todo, rabbit, "-e", "events", "--seconds", "1")
-    assert r.code == 1 and "exchange todo.events absent (publication et logs : versions suivantes)" in r.err
+    assert r.code == 1 and "exchange todo.events absent : todo config set amqp.events true, puis todo amqp setup" in r.err
     r = regarder(todo, rabbit, "-e", "nimporte", "--seconds", "1")
     assert r.code == 1 and "`todo amqp setup` ?" in r.err
     r = regarder(todo, rabbit, "--durable", "Pas Bon", "--seconds", "1")

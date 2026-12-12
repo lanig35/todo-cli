@@ -13,7 +13,8 @@ script, un automate, une autre application) peut créer des tâches dans la boî
 | 4.30.0 | entrée de tâches : `todo amqp consume`, `send`, `rejects` ; files suivant les projets créés, renommés, supprimés |
 | 4.31.0 | étapes confiées à des workers (`[amqp] steps`, `push-steps`, `flush`) ; `rejects --id`, `--edit` |
 | 4.32.0 | `todo amqp watch` : regarder passer les messages d'un exchange |
-| 4.33.0 à 4.35.0 (prévu) | événements, logs, enrichissement IA réparti |
+| 4.33.0 | événements (`[amqp] events`, `events_ttl`, `events_payload`), `todo amqp publish` |
+| 4.34.0 et 4.35.0 (prévu) | logs, enrichissement IA réparti |
 
 ## 1. Préparer RabbitMQ (serveur Windows, RabbitMQ 3.8)
 
@@ -424,7 +425,52 @@ Affichage : heure, exchange, clé de routage, première ligne du message (`--ful
 (`message_id`, `correlation_id`, `reply_to`, `app_id`, raison d'un rejet). Chaque message affiché est acquitté (retiré de la file
 de `watch`, jamais des autres). `--count N`, `--seconds S` ; Ctrl+C ou SIGTERM pour arrêter.
 
-## 8. Choix techniques
+## 8. Événements (4.33.0)
+
+Avec `[amqp] events = true`, chaque commande qui modifie quelque chose publie un **événement** sur l'exchange topic
+`todo.events`, clé **`<projet>.<commande>`** : `maison.add`, `perso.done`, `travail.step_done`, `default.task_move`…
+
+```ini
+[amqp]
+events = true                   # désactivé par défaut ; puis `todo amqp setup` pour déclarer l'exchange
+# events_ttl = 43200            # durée de vie (s) d'un événement dans la file d'un abonné ; 0 = sans limite
+# events_payload = full         # full : les tâches (20 au plus) et leurs titres ; ids : seulement les identifiants
+```
+
+- **Le corps** est celui du webhook : `{"event", "project", "count", "ids", "tasks", "titles", "version", "time", "delivery"}`
+  (`tasks` et `titles` seulement en `full`). `delivery` est aussi le `message_id` : un abonné reconnaît un doublon.
+- **Propriétés** : `type` = la commande, `app_id = todo-cli`, persistant, confirmé par le broker, en-tête `x-todo-project`.
+- **Personne n'est abonné par défaut** : un événement publié sans file liée est simplement perdu, c'est voulu (rien ne
+  s'accumule). Chaque abonné lie **sa** file et reçoit sa copie : `todo amqp watch -e events -k 'maison.*'`, ou un programme.
+- **Broker injoignable** : l'événement attend dans `amqp_outbox.json`, avec les étapes ; `todo amqp flush` le renvoie. La
+  commande ne s'en trouve jamais bloquée ni en échec.
+- **`todo amqp publish`** publie un événement **`resync`** par projet (`--all-projects` : tous), avec toutes ses tâches : un
+  abonné qui arrive repart d'un état complet. `--dry-run` montre l'événement sans rien envoyer.
+
+### La durée de vie : `events_ttl`
+
+Chaque événement porte la propriété AMQP **`expiration`** (en millisecondes, et en texte : `"43200000"` pour 12 h). Dans la
+file d'un abonné, un événement plus vieux que sa durée de vie n'est **jamais livré** : un abonné arrêté une semaine ne retrouve
+pas une semaine d'événements périmés, et sa file ne grossit pas sans fin. `0` = sans limite. `todo amqp watch` affiche la
+durée de vie de chaque message.
+
+Une subtilité de RabbitMQ : un message expiré n'est retiré **qu'en tête de file**. Dans une file où un message sans limite
+précède des messages expirés, ceux-ci restent comptés (`todo amqp status`, interface de gestion) jusqu'à ce qu'ils arrivent en
+tête ; ils ne sont jamais livrés pour autant. Pour une limite stricte par file, l'abonné peut déclarer sa file avec
+l'argument `x-message-ttl`.
+
+### MQTT ou RabbitMQ ?
+
+| | MQTT 5 (`[mqtt] events`, 4.27) | RabbitMQ (`[amqp] events`) |
+|---|---|---|
+| Abonné absent | ne reçoit les événements manqués que s'il a une session persistante | sa file durable les a gardés |
+| Filtre | topic `todo/<projet>/events/<commande>`, jokers `+` et `#` | clé `<projet>.<commande>`, jokers `*` et `#` |
+| Durée de vie | `message_expiry_interval` (`[mqtt] expiry`) | `expiration` (`[amqp] events_ttl`) |
+| Usage typique | domotique, tableaux de bord, appareils légers | programmes qui ne doivent rien perdre, plusieurs consommateurs par file |
+
+Les deux peuvent être actifs en même temps.
+
+## 9. Choix techniques
 
 - **pika**, la bibliothèque AMQP 0-9-1 de l'équipe RabbitMQ, en dépendance **optionnelle** (`pip install 'todo-cli[amqp]'`),
   importée seulement par `todo_cli/amqp.py`, et seulement quand une commande `todo amqp` en a besoin.
@@ -436,12 +482,14 @@ de `watch`, jamais des autres). `--count N`, `--seconds S` ; Ctrl+C ou SIGTERM p
 - **Nom de connexion** : chaque connexion se présente comme `todo check (machine)`, `todo setup (machine)`… dans l'onglet
   *Connections* de l'interface de gestion.
 
-## 9. Tests
+## 10. Tests
 
-- `tests/test_amqp.py`, `tests/test_amqp_entree.py`, `tests/test_amqp_etapes.py` et `tests/test_amqp_watch.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par
+- `tests/test_amqp.py`, `tests/test_amqp_entree.py`, `tests/test_amqp_etapes.py`, `tests/test_amqp_watch.py` et
+  `tests/test_amqp_evenements.py` : un faux pika (`tests/faux_pika/`, placé devant le vrai par
   `PYTHONPATH`) imagine un broker dans un fichier JSON. Il répond comme RabbitMQ aux déclarations (404, 406, 403), route les
   messages (exchange par défaut, `fanout`, `topic` avec `*` et `#`, *alternate exchange*), gère consommateurs, acquittements,
-  refus, *dead-lettering* avec `x-death` et `x-delivery-limit`, et peut couper la connexion ou être injoignable. Aucun réseau.
+  refus, *dead-lettering* avec `x-death` et `x-delivery-limit`, l'expiration des messages (`expiration`), et peut couper la
+  connexion ou être injoignable. Aucun réseau.
 - `tests/test_amqp_rabbitmq.py` : les mêmes commandes contre un **vrai** RabbitMQ, ignorés sans broker de test :
 
   ```sh

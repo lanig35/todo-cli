@@ -149,8 +149,8 @@ def declencher():
             ids_complets = bilan["ids_complets"] if len(bilan["ids_complets"]) == len(bilan["ids"]) else []
             changements.enregistrer(bilan["commande"], ids_complets, vers=bilan["champs"].get("to"))
             mqtt_etat.apres_modification(bilan)             # état retenu sur le broker, lui aussi même sans hook ni webhook
-            if reglages.obtenir('amqp', 'enabled') and reglages.obtenir('amqp', 'steps'):
-                from . import amqp                          # pika n'est importé que si les étapes pour workers servent
+            if reglages.obtenir('amqp', 'enabled') and (reglages.obtenir('amqp', 'steps') or reglages.obtenir('amqp', 'events')):
+                from . import amqp                          # pika n'est importé que si événements ou étapes servent
                 amqp.apres_modification(bilan)
         if (not bilan["modifie"] or os.environ.get("TODO_IN_HOOK") or not reglages.obtenir('hooks', 'enabled')
                 or not bilan["commande"]):

@@ -1199,6 +1199,12 @@ def _args_amqp_regarder(p):
     p.add_argument('--full', dest='complet', action='store_true', help="Afficher le message entier (texte : première ligne sinon)")
 
 
+def _args_amqp_publier(p):
+    _args_format(p)
+    p.add_argument('--all-projects', dest='tous', action='store_true', help="Un événement resync pour chaque projet")
+    p.add_argument('--dry-run', action='store_true', help="Montrer l'événement sans rien envoyer (ni pika ni broker)")
+
+
 def _args_amqp_pousser(p):
     p.add_argument('id', type=str, help="UUID de la tâche (préfixe unique accepté), portant le tag des workers")
     _args_format(p)
@@ -1367,6 +1373,8 @@ _GROUPES = [
          "Messages refusés et sans projet, avec la raison (--requeue, --drop, --id, --edit)", {}),
         ('watch', 'amqp_watch', _args_amqp_regarder,
          "Regarder passer les messages d'un exchange (une copie, rien n'est pris aux autres consommateurs)", {}),
+        ('publish', 'amqp_publish', _args_amqp_publier,
+         "[amqp] events : publier un événement resync (toutes les tâches du projet) pour les abonnés", {}),
         ('push-steps', 'amqp_push_steps', _args_amqp_pousser,
          "(Re)envoyer aux workers les étapes ouvertes d'une tâche #worker ([amqp] steps)", {}),
         ('flush', 'amqp_flush', _args_format, "Renvoyer les messages restés en file d'attente locale (broker injoignable)", {}),
@@ -1514,7 +1522,8 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
-                        'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch')
+                        'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch',
+                        'amqp_publish')
 
 
 def _mode_verrou(args):
@@ -1529,7 +1538,7 @@ def _mode_verrou(args):
     if c in ('mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_queue', 'mqtt_flush', 'mqtt_listen'):
         return None                    # aucune lecture de la base
     if c in ('amqp_check', 'amqp_setup', 'amqp_status', 'amqp_send', 'amqp_rejects', 'amqp_push_steps', 'amqp_flush',
-             'amqp_watch'):
+             'amqp_watch', 'amqp_publish'):
         return None                    # seulement la liste des projets (des dossiers), jamais la base
     if c == 'amqp_consume':
         return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
@@ -2114,6 +2123,8 @@ def main():
             succes = amqp.commande_pousser_etapes(args.id, args.format)
         elif args.commande == 'amqp_flush':
             succes = amqp.commande_vider_sortie(args.format)
+        elif args.commande == 'amqp_publish':
+            succes = amqp.commande_publier(args.tous, args.dry_run, args.format)
         elif args.commande == 'amqp_watch':
             if (args.nombre is not None and args.nombre < 1) or (args.secondes is not None and args.secondes <= 0):
                 journal.echec("invalid_value")
