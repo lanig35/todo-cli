@@ -88,23 +88,19 @@
 <input type="checkbox" class="form-check-input lot-case" name="ids" value="{{ t.id }}" form="lot" aria-label="Cocher « {{ t.titre }} »">
 {%- endmacro %}
 
-{% macro case_tout() -%}
-<input type="checkbox" class="form-check-input lot-tout" data-lot-tout hidden aria-label="Tout cocher dans ce tableau">
+{# « Tout cocher » : dans un en-tête de tableau, pour tout le tableau ; dans un groupe (<tbody>), pour ce groupe. #}
+{% macro case_tout(libelle="Tout cocher dans ce tableau") -%}
+<input type="checkbox" class="form-check-input lot-tout" data-lot-tout hidden aria-label="{{ libelle }}">
 {%- endmacro %}
 
-{% macro tableau(taches, suivant, actions=True, selection=False) %}
-{% if not taches %}
-<p class="text-body-secondary my-4">Aucune tâche.</p>
-{% else %}
-<div class="table-responsive">
-<table class="table table-hover align-middle liste">
-  <thead><tr><th>{% if selection %}{{ case_tout() }} {% endif %}Tâche</th><th>Priorité</th><th>Échéance</th><th>Tags</th>{% if actions %}<th class="text-end">Actions</th>{% endif %}</tr></thead>
-  <tbody>
-  {% for t in taches %}
+{# Une tâche dans un tableau (liste, agenda, vues). `colonne_echeance` : la cellule Échéance (pas dans l'agenda, où le jour
+   la donne déjà) ; `retard_dans_titre` : le retard écrit à côté du titre (groupe « En retard » de l'agenda). #}
+{% macro ligne(t, suivant, actions=True, selection=False, colonne_echeance=True, retard_dans_titre=False) %}
   <tr{% if t.statut != 'A FAIRE' %} class="text-body-secondary"{% endif %}>
     <td>
       {% if selection %}{{ case(t) }}{% endif %}
       <a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none{% if t.statut != 'A FAIRE' %} text-decoration-line-through{% endif %}">{{ t.titre }}</a>
+      {% if retard_dans_titre %}<span class="ms-1">{{ echeance(t) }}</span>{% endif %}
       {% if t.demarree %}<span class="badge text-bg-primary ms-1" title="Démarrée {{ t.demarree|moment }}">en cours</span>{% endif %}
       {% if t.statut == 'A FAIRE' and t.date_debut and t.date_debut > aujourdhui %}<span class="badge text-bg-light border ms-1" title="Masquée jusqu'au {{ t.date_debut|date_longue }}">{{ icone('masquee') }} {{ t.date_debut|date_relative }}</span>{% endif %}
       {% if t.bloquee_par %}<span class="badge text-bg-warning ms-1" title="Bloquée par {{ t.bloquee_par|length }} tâche(s)">bloquée</span>{% endif %}
@@ -114,7 +110,7 @@
       {% if t.recurrence %}<span class="badge text-bg-light border ms-1" title="Récurrence">{{ icone('recurrence') }} {{ t.recurrence }}</span>{% endif %}
     </td>
     <td>{{ priorite(t.priorite) }}</td>
-    <td>{{ echeance(t) }}</td>
+    {% if colonne_echeance %}<td>{{ echeance(t) }}</td>{% endif %}
     <td>{% for tag in t.tags %}<a class="badge text-bg-light border text-decoration-none" href="{{ url_for('accueil', tag=tag) }}">{{ tag }}</a> {% endfor %}</td>
     {% if actions %}
     <td class="text-end text-nowrap">
@@ -127,6 +123,18 @@
     </td>
     {% endif %}
   </tr>
+{% endmacro %}
+
+{% macro tableau(taches, suivant, actions=True, selection=False) %}
+{% if not taches %}
+<p class="text-body-secondary my-4">Aucune tâche.</p>
+{% else %}
+<div class="table-responsive">
+<table class="table table-hover align-middle liste">
+  <thead><tr><th>{% if selection %}{{ case_tout() }} {% endif %}Tâche</th><th>Priorité</th><th>Échéance</th><th>Tags</th>{% if actions %}<th class="text-end">Actions</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for t in taches %}
+  {{ ligne(t, suivant, actions, selection) }}
   {% endfor %}
   </tbody>
 </table>
