@@ -22,7 +22,6 @@ import dbm
 import hashlib
 import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -743,7 +742,7 @@ def verifier(id_recherche=None, fmt="text"):
             print(f" {icones[r['etat']]}  {r['nom']}  {couleurs.CLR_DIM}(pièce {r['numero']} de '{r['titre']}', id: {r['id'][:8]}) : {r['detail']}{couleurs.CLR_RESET}")
             if r["lien"]:
                 print(f"     {couleurs.CLR_DIM}lien : {r['lien']}{couleurs.CLR_RESET}")
-    for i, n, c in orphelins:
+    for _i, _n, c in orphelins:
         print(f" {couleurs.CLR_DIM}❔ orphelin  {c}  (aucune pièce ne le référence){couleurs.CLR_RESET}")
     if not resultats and not orphelins:
         print(f" 📎 {couleurs.CLR_DIM}Aucune pièce jointe à vérifier.{couleurs.CLR_RESET}")

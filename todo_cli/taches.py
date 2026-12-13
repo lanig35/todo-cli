@@ -1,6 +1,5 @@
 """Opérations sur les tâches : ajout, fin, réouverture, modification, suppression, report."""
 import dbm
-import json
 import re
 import sys
 import uuid
@@ -13,7 +12,7 @@ from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, debut_sui
 from . import notes as carnet
 from . import pieces_jointes
 from .sauvegardes import sauvegarder_base
-from .stockage import _afficher_bilan_lot, _base_existe, _normaliser_tache, _resoudre_id, _resoudre_ids
+from .stockage import _afficher_bilan_lot, _base_existe, _normaliser_tache, _resoudre_ids
 
 
 def _resoudre_debut(texte, suppression=False):
@@ -134,7 +133,7 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
     if not silencieux:
         print(f" {couleurs.CLR_DONE}✅{couleurs.CLR_RESET} Tâche ajoutée : '{couleurs.CLR_BOLD}{titre.strip()}{couleurs.CLR_RESET}'")
         if recurrence:
-            suite = f" — première échéance : aujourd'hui" if echeance_par_defaut else f" — échéance : {date_echeance}"
+            suite = " — première échéance : aujourd'hui" if echeance_par_defaut else f" — échéance : {date_echeance}"
             print(f"    {couleurs.CLR_DIM}↻ Répétition {_libelle_recurrence(recurrence)}{suite}{couleurs.CLR_RESET}")
         if date_debut and date_debut > datetime.now().date().strftime("%Y-%m-%d"):
             print(f"    {couleurs.CLR_DIM}💤 Masquée jusqu'au {date_debut} (todo list --waiting pour la voir){couleurs.CLR_RESET}")
@@ -503,7 +502,7 @@ def modifier_tache(ids, titre=None, description=None, priorite=None, date_echean
         print(f" 📋 {couleurs.CLR_DIM}La liste est vide, rien à modifier.{couleurs.CLR_RESET}")
         return False
 
-    nb_ok = nb_modifiees = 0
+    nb_ok = 0
     with dbm.open(config.DB_NAME, 'w') as db:
         cles, echecs = _resoudre_ids(db, ids)
         for key in cles:

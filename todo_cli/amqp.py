@@ -1582,7 +1582,7 @@ def commande_regarder(exchange="taches", motifs=None, durable=None, nombre=None,
                 _appeler(conn, lambda c: c.queue_declare(file, exclusive=True, auto_delete=True))
             motifs = motifs or ["#"]
             for motif in motifs:
-                _appeler(conn, lambda c: c.queue_bind(file, nom_ex, routing_key=motif))
+                _appeler(conn, lambda c, motif=motif: c.queue_bind(file, nom_ex, routing_key=motif))
             canal = conn.canal()
             attente = existe(conn, Element("file", file, "classic"))[1][0] if durable else 0
             _info(f"\n {couleurs.CLR_CYAN}─── 👀 {nom_ex} · motif(s) {', '.join(motifs)} · {conn.cible.adresse()} ───{couleurs.CLR_RESET}"

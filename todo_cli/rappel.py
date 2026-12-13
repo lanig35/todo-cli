@@ -106,7 +106,7 @@ def activer_rappels(fmt="text"):
         return _afficher_json(etat_rappels())
     if fmt in ("plain", "table"):
         return _afficher_etat_tabulaire(fmt)
-    print(f" 🔔 Rappels activés.")
+    print(" 🔔 Rappels activés.")
     if not reglages.obtenir("remind", "enabled"):
         _, origine = reglages.obtenir_avec_origine("remind", "enabled")
         print(f"    {couleurs.CLR_DIM}Attention : ils restent coupés ici par le réglage [remind] enabled ({origine}).{couleurs.CLR_RESET}")
@@ -118,12 +118,12 @@ def afficher_etat_rappels(fmt="text"):
     if fmt in ("plain", "table"):
         return _afficher_etat_tabulaire(fmt)
     if os.path.exists(config.REMIND_OFF):
-        print(f" 🔕 Rappels désactivés (todo reminder enable pour les réactiver).")
+        print(" 🔕 Rappels désactivés (todo reminder enable pour les réactiver).")
     elif not reglages.obtenir("remind", "enabled"):
         _, origine = reglages.obtenir_avec_origine("remind", "enabled")
         print(f" 🔕 Rappels coupés par le réglage [remind] enabled ({origine}).")
     else:
-        print(f" 🔔 Rappels activés.")
+        print(" 🔔 Rappels activés.")
     dernier = _lire(config.REMIND_LAST)
     if dernier:
         print(f"    {couleurs.CLR_DIM}Dernier rappel affiché avec --once-a-day : {dernier}.{couleurs.CLR_RESET}")

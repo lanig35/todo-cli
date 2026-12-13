@@ -30,7 +30,8 @@ def test_tache_ancienne_sans_champ_etapes(todo):
 
 
 def test_donnees_abimees_ignorees(todo, une_tache):
-    import dbm, json
+    import dbm
+    import json
     _, i = une_tache
     cle = todo.une("Courses")["id"]
     with dbm.open(str(todo.db_dir / "todo_db"), "w") as db:

@@ -266,7 +266,7 @@ def test_fix_repare_sans_rien_perdre(abimee):
     d = r.json()
     assert [t["id"] for t in d["reparations"]["taches"]] == ["aaaa1111"] and d["reparations"]["simulation"] is False
     assert codes(d) == ["unreadable_entry"] and r.code == 1                       # reste ce qui ne se répare pas
-    t = json.loads(contenu_base(abimee)["aaaa1111".encode()])
+    t = json.loads(contenu_base(abimee)[b"aaaa1111"])
     assert t["priorite"] == "medium" and t["tags"] == ["x"] and t["apres"] == [] and t["demarree"] is None and t["date_terminee"] is None
     assert t["champ_inconnu"] == "reste" and t["titre"] == "Prio" and t["notes"][0]["texte"] == "n"
     assert contenu_base(abimee)[b"bbbb2222"] == b"{pas du json"                  # une entrée illisible n'est jamais touchée

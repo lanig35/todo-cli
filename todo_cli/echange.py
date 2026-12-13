@@ -285,7 +285,7 @@ def importer(source, mode="ajouter", simuler=False, confirmer=True, fmt="text", 
                 for base in (db, archive):
                     for cle in list(base.keys()):
                         del base[cle]
-            for action, magasin, identifiant, enregistrement in plan:
+            for _action, magasin, identifiant, enregistrement in plan:
                 cle = identifiant.encode("utf-8")
                 for base in (db, archive):   # l'identifiant ne doit vivre que dans un seul des deux
                     if cle in base:

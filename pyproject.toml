@@ -8,7 +8,7 @@ description = "Gestionnaire de tâches en ligne de commande, persistant et sans 
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 dependencies = []
 dynamic = ["version"]
 classifiers = [
@@ -41,7 +41,7 @@ amqp = ["pika>=1.2"]
 # a11y : tests d'accessibilité de l'interface web (pytest -m accessibilite) ; demande aussi Chromium
 # (python -m playwright install chromium) et axe-core (TODO_TEST_AXE, voir tests/test_accessibilite.py)
 a11y = ["playwright"]
-dev = ["pytest", "pytest-xdist", "faker", "argcomplete", "flask", "requests", "jsonschema", "openapi-spec-validator", "pika"]
+dev = ["pytest", "pytest-xdist", "faker", "argcomplete", "flask", "requests", "jsonschema", "openapi-spec-validator", "pika", "ruff"]
 
 [project.scripts]
 todo = "todo_cli.cli:executer"
@@ -55,6 +55,21 @@ include = ["todo_cli*"]
 
 [tool.setuptools.package-data]
 todo_cli = ["templates/*.html", "static/*", "static/vendor/*/*", "openapi.json"]
+
+# ruff : vérification statique du code (ruff check), lancée par la CI. Règles : pycodestyle (E), pyflakes (F),
+# bugbear (B), pyupgrade (UP). Écartées : E501 (lignes larges, choix du projet ; à revoir avec ruff format),
+# E701/E702 (plusieurs instructions sur une ligne), E731 (lambda nommée), E741 (noms l, O, I), B905 (zip sans strict= :
+# l'ajouter changerait le comportement là où les longueurs diffèrent ; à examiner au cas par cas).
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "UP"]
+ignore = ["E501", "E701", "E702", "E731", "E741", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+# fixtures pytest importées d'un autre fichier de test, puis reçues en paramètre
+"tests/*" = ["F401", "F811"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

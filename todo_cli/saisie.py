@@ -104,7 +104,7 @@ def apercu(texte, litteral=False, explicites=(), boite=False, aujourdhui=None):
         if nature not in ("titre", "tag"):
             derniers[nature] = i
     jetons = []
-    for i, (mot, nature, valeur) in enumerate(mots):
+    for i, (mot, nature, _valeur) in enumerate(mots):
         jeton = {"texte": mot, "nature": _NATURES[nature]}
         if nature not in ("titre", "tag") and derniers[nature] != i:
             jeton["ignore"] = True

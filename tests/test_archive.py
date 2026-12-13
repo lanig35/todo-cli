@@ -251,7 +251,7 @@ def test_la_sauvegarde_contient_l_archive(garni):
 
 
 def test_restore_ramene_aussi_l_archive(garni):
-    avant = garni.sauvegardes()
+    garni.sauvegardes()
     garni("archive", "add", "arch0001")                    # sauvegarde S1 : état après archivage
     garni("archive", "restore", "arch0001")                  # S2 : tâche revenue dans la liste, archive vide
     garni("archive", "add", "arch0002")                    # S3 : Moyenne archivée

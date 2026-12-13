@@ -468,7 +468,7 @@ l'argument `x-message-ttl`.
 | Durée de vie | `message_expiry_interval` (`[mqtt] expiry`) | `expiration` (`[amqp] events_ttl`) |
 | Usage typique | domotique, tableaux de bord, appareils légers | programmes qui ne doivent rien perdre, plusieurs consommateurs par file |
 
-Les deux peuvent être actifs en même temps.
+Les deux peuvent être actifs en même temps. Comparaison complète des deux connecteurs : [`mqtt-vs-amqp.md`](mqtt-vs-amqp.md).
 
 ## 9. Enrichissement IA réparti (4.34.0)
 

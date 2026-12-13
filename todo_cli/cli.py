@@ -51,7 +51,7 @@ def _champs_recherche(valeur):
     try:
         return champs_recherche(valeur)
     except ValueError as e:
-        raise argparse.ArgumentTypeError(str(e))
+        raise argparse.ArgumentTypeError(str(e)) from None
 
 
 _AIDE_SEARCH_IN = ("Limite --search à ces champs, séparés par des virgules : title, description, tags, notes "
@@ -333,7 +333,7 @@ def _colonnes(valeur):
     try:
         return colonnes_tache(valeur)
     except ValueError as e:
-        raise argparse.ArgumentTypeError(str(e))
+        raise argparse.ArgumentTypeError(str(e)) from None
 
 
 def _args_colonnes(p):
@@ -431,7 +431,7 @@ def _entier_ou_zero(valeur):
     try:
         n = int(valeur)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"'{valeur}' n'est pas un entier")
+        raise argparse.ArgumentTypeError(f"'{valeur}' n'est pas un entier") from None
     if n < 0:
         raise argparse.ArgumentTypeError("doit être supérieur ou égal à 0 (0 : pas de limite)")
     return n
@@ -442,7 +442,7 @@ def _entier_positif(valeur):
     try:
         n = int(valeur)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"'{valeur}' n'est pas un entier")
+        raise argparse.ArgumentTypeError(f"'{valeur}' n'est pas un entier") from None
     if n < 1:
         raise argparse.ArgumentTypeError("doit être supérieur ou égal à 1")
     return n
@@ -597,7 +597,7 @@ def _instant(valeur):
     try:
         return parser_instant(valeur)
     except ValueError as e:
-        raise argparse.ArgumentTypeError(str(e))
+        raise argparse.ArgumentTypeError(str(e)) from None
 
 
 def _args_start(p):
@@ -702,7 +702,7 @@ def _sequence(valeur):
     try:
         n = int(valeur)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"'{valeur}' n'est ni un entier ni 'now'")
+        raise argparse.ArgumentTypeError(f"'{valeur}' n'est ni un entier ni 'now'") from None
     if n < 0:
         raise argparse.ArgumentTypeError("doit être supérieur ou égal à 0")
     return n

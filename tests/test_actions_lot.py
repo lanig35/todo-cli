@@ -259,7 +259,12 @@ def test_seuil_zero_ne_demande_jamais(todo):
 
 def test_reponse_oui_dans_un_terminal(todo):
     seed_six(todo)
-    import fcntl, os, pty, subprocess, sys, time
+    import fcntl
+    import os
+    import pty
+    import subprocess
+    import sys
+    import time
     from outils import SCRIPT
     maitre, esclave = pty.openpty()
     p = subprocess.Popen([sys.executable, "-B", str(SCRIPT), "done", "--tag", "lot"], stdin=esclave, stdout=esclave,
@@ -274,7 +279,11 @@ def test_reponse_oui_dans_un_terminal(todo):
 
 def test_reponse_non_dans_un_terminal(todo):
     seed_six(todo)
-    import os, pty, subprocess, sys, time
+    import os
+    import pty
+    import subprocess
+    import sys
+    import time
     from outils import SCRIPT
     maitre, esclave = pty.openpty()
     p = subprocess.Popen([sys.executable, "-B", str(SCRIPT), "done", "--tag", "lot"], stdin=esclave, stdout=esclave,

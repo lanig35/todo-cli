@@ -21,7 +21,7 @@ import os
 import sys
 from datetime import datetime
 
-from . import config, couleurs, etapes, journal, reglages
+from . import couleurs, etapes, journal, reglages
 from .config import STATUT_A_FAIRE
 from .formats import sortie_taches
 from .saisie import analyser_titre
@@ -226,7 +226,7 @@ def _examiner_courriel(octets):
     try:
         message = courriel.lire_message(octets)
     except ValueError as e:
-        raise _Refus("invalid_message", str(e) + ".")
+        raise _Refus("invalid_message", str(e) + ".") from None
     adresse = courriel.expediteur(message)
     if not courriel.autorise(adresse, reglages.obtenir("inbox", "allowed_senders")):
         raise _Refus("sender_not_allowed", f"expéditeur non autorisé : {adresse or '(inconnu)'} ([inbox] allowed_senders).", sender=adresse)

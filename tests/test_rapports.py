@@ -275,7 +275,8 @@ def test_rapports_listes_dans_l_aide(todo):
 def test_les_rapports_prennent_un_verrou_partage(todo):
     """Deux rapports peuvent tourner en même temps : ils ne s'excluent pas."""
     peupler(todo)
-    import subprocess, sys
+    import subprocess
+    import sys
     from outils import SCRIPT
     procs = [subprocess.Popen([sys.executable, "-B", str(SCRIPT), "report", "overdue", "--format", "plain"],
                               stdout=subprocess.PIPE, text=True, env=todo._env(None), cwd=todo.dossier) for _ in range(3)]

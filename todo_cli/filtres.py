@@ -1,6 +1,6 @@
 """Filtres communs à `list` et `archive list` : échéance absente, notes, dates de fin et d'archivage."""
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from .config import STATUT_A_FAIRE
 from .dates import _decaler, _parse_date, _resoudre_date, _sans_accents
 from .dates import en_attente as est_en_attente

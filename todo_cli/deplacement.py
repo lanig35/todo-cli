@@ -13,7 +13,6 @@ Limite assumée : `undo` ne défait un déplacement que dans un projet à la foi
 Annuler dans la source remet la tâche dans la source, sans la retirer de la cible, et inversement.
 """
 import dbm
-import json
 import os
 
 from . import config, couleurs, journal, pieces_jointes, revision, tombes
@@ -92,7 +91,7 @@ def deplacer_taches(ids, cible):
                     continue
 
             # 1. Liens des tâches déplacées : seuls ceux qui visent d'autres tâches déplacées survivent
-            for identifiant, t in a_deplacer.items():
+            for _identifiant, t in a_deplacer.items():
                 perdus = [f"{restantes[d]['titre']} (restée dans '{source}')" for d in t['apres'] if d in restantes]
                 t['apres'] = [d for d in t['apres'] if d in a_deplacer]
                 if perdus:

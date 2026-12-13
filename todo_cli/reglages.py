@@ -20,7 +20,7 @@ import difflib
 import os
 import re
 import sys
-from typing import NamedTuple, Optional, Tuple
+from typing import NamedTuple
 
 from .formats import CHAMPS_TACHES, COLONNES_DEFAUT, colonnes_tache
 
@@ -34,9 +34,9 @@ class Reglage(NamedTuple):
     type: str                 # "bool", "int", "choix", "chemin", "texte", "colonnes" ou "projet"
     defaut: object
     aide: str
-    choix: Optional[tuple] = None
-    minimum: Optional[int] = None
-    maximum: Optional[int] = None
+    choix: tuple | None = None
+    minimum: int | None = None
+    maximum: int | None = None
 
 
 REGLAGES = (
@@ -557,7 +557,7 @@ def _charger_fichier():
 
 
 # --------------------------------------------------------------------------- résolution
-def obtenir_avec_origine(section, cle, cli=None) -> Tuple[object, str]:
+def obtenir_avec_origine(section, cle, cli=None) -> tuple[object, str]:
     """Valeur effective d'un réglage et son origine : 'option', 'variable X', 'fichier' ou 'défaut'.
 
     `cli` est la valeur de l'option de la ligne de commande, ou None si elle n'a pas été donnée.

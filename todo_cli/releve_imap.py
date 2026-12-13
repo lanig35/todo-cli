@@ -10,7 +10,6 @@ import ipaddress
 import os
 import re
 import shlex
-import socket
 import ssl
 import subprocess
 
@@ -30,7 +29,7 @@ def mot_de_passe():
             args = shlex.split(commande)
             res = subprocess.run(args, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-            raise ErreurImap(f"[inbox] imap_password_command : {type(e).__name__} (la commande est lancée sans shell).")
+            raise ErreurImap(f"[inbox] imap_password_command : {type(e).__name__} (la commande est lancée sans shell).") from None
         if res.returncode != 0:
             raise ErreurImap(f"[inbox] imap_password_command a échoué (code {res.returncode}).")
         lignes = res.stdout.splitlines()
@@ -46,7 +45,7 @@ def mot_de_passe():
             with open(chemin, encoding="utf-8") as f:
                 ligne = f.readline().rstrip("\r\n")
         except OSError as e:
-            raise ErreurImap(f"[inbox] imap_password_file illisible : {e.strerror or type(e).__name__}.")
+            raise ErreurImap(f"[inbox] imap_password_file illisible : {e.strerror or type(e).__name__}.") from None
         if not ligne:
             raise ErreurImap(f"{chemin} est vide.")
         return ligne
@@ -129,13 +128,13 @@ class Releve:
             self.capacites = {c.upper() for c in self.m.capabilities}
         except imaplib.IMAP4.error as e:
             self.fermer()
-            raise ErreurImap("connexion refusée par le serveur : " + _sans_secret(str(e), secret))
+            raise ErreurImap("connexion refusée par le serveur : " + _sans_secret(str(e), secret)) from None
         except ssl.SSLError as e:
             self.fermer()
-            raise ErreurImap(f"échec TLS avec {hote}:{port} ({e.reason or type(e).__name__}).")
-        except (OSError, socket.timeout) as e:
+            raise ErreurImap(f"échec TLS avec {hote}:{port} ({e.reason or type(e).__name__}).") from None
+        except (TimeoutError, OSError) as e:
             self.fermer()
-            raise ErreurImap(f"{hote}:{port} injoignable ({e.strerror or type(e).__name__}).")
+            raise ErreurImap(f"{hote}:{port} injoignable ({e.strerror or type(e).__name__}).") from None
         finally:
             secret = None
 
@@ -159,9 +158,9 @@ class Releve:
         try:
             return self._ok(fonction(*args), quoi)
         except imaplib.IMAP4.error as e:
-            raise ErreurImap(f"{quoi} : {e}")
-        except (OSError, socket.timeout) as e:
-            raise ErreurImap(f"{quoi} : connexion perdue ({e.strerror or type(e).__name__}).")
+            raise ErreurImap(f"{quoi} : {e}") from None
+        except (TimeoutError, OSError) as e:
+            raise ErreurImap(f"{quoi} : connexion perdue ({e.strerror or type(e).__name__}).") from None
 
     def selectionner(self, dossier):
         self._appel(f"dossier {dossier}", self.m.select, _utf7(dossier), self.lecture_seule)
