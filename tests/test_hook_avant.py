@@ -205,5 +205,5 @@ def test_projet_transmis(v):
 
 
 def test_seed_ne_declenche_pas_before_add(v):
-    r = v("admin", "seed", "3", env=avant(before_add=v.refus))
+    r = v("admin", "seed", "3", "--profile", "minimal", env=avant(before_add=v.refus))
     assert r.code == 0 and len(v.taches()) == 3

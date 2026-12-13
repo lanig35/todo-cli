@@ -2768,7 +2768,37 @@ La référence d'une synchronisation n'est **pas** touchée : un `todo sync --pu
 Un client qui suit `todo changes --follow` reçoit une entrée `resync` et relit tout.
 
 Autres commandes : `todo admin reset` (vide la liste, avec confirmation et sauvegarde préalable ; `--include-archive` vide aussi l'archive, la confirmation en indique alors les effectifs, et `undo` rétablit tout) et
-`todo admin seed [N]` (ajoute N tâches factices, nécessite `faker`).
+`todo admin seed [N]` (ajoute N tâches factices, nécessite `faker` ; voir ci-dessous).
+
+### Données factices (`admin seed`)
+
+`todo admin seed [N]` remplit le projet courant (`-p PROJET` pour un autre) avec N tâches factices (5 par défaut), pour essayer
+l'interface web, la TUI ou les rapports sur une base qui ressemble à un vrai usage. Il faut le module `faker` (extra `seed`).
+
+```bash
+todo admin seed 300                         # profil realistic : tout ce que todo sait faire, sur 90 jours
+todo admin seed 300 --seed 42               # même graine = mêmes tâches (titres, identifiants, dates relatives au jour)
+todo admin seed 300 --days 180 --attachments  # six mois d'historique, avec de petites pièces jointes
+todo admin seed 5000 --profile minimal      # test de charge : titre, description, priorité, échéance, tags
+todo admin seed 300 --dry-run --format json # bilan de ce qui serait créé, sans rien écrire
+```
+
+Le profil **`realistic`** (défaut) simule un historique sur `--days` jours (90 par défaut) : les créations sont étalées, environ
+un tiers des tâches est terminé (d'autant plus souvent qu'elles sont anciennes) et les plus anciennes terminées sont archivées.
+Les titres viennent de modèles par domaine (pro, dev, perso, achat, santé, admin, maison) complétés par Faker, avec le tag du domaine.
+On y trouve, en proportions réglées dans `todo_cli/seed.py` (`PARTS`) : notes datées (dont des reports et des notes de fin),
+étapes (toutes cochées si la tâche est terminée), dépendances (vers des tâches plus anciennes, donc bloquées ou prêtes), tâches
+récurrentes, démarrées, en attente (`--wait`), dans la boîte de réception (la moitié avec un courriel d'origine), tâches `#worker`
+(tag `[amqp] steps_tag`) avec étapes, et tâches à plusieurs versions dans l'historique. `--attachments` joint en plus de petits
+fichiers texte, CSV ou Markdown à environ 5 % des tâches (ils sont écrits dans le dossier des pièces jointes).
+
+Les données sont cohérentes : une dépendance désigne une tâche créée avant, une tâche terminée ne dépend que de tâches terminées,
+création ≤ démarrage ≤ fin ≤ archivage, une tâche récurrente a une échéance ; `todo admin doctor` ne trouve rien à redire.
+La commande affiche un bilan par fonction (`--format json` : sur la sortie standard, les messages sur la sortie d'erreur).
+
+Le profil **`minimal`** garde le comportement d'avant 4.47.0 (tâches à faire avec titre, description, priorité, échéance et tags).
+`--locale` choisit la langue des noms, sociétés, adresses et descriptions de Faker (`fr_FR` par défaut) ; les modèles de titres
+restent en français. Comme `import`, `seed` ne déclenche ni hooks ni webhook ; il fait une seule sauvegarde, et `undo` annule tout.
 
 ### Diagnostic de la base (`admin doctor`)
 
