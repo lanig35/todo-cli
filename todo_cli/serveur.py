@@ -30,6 +30,7 @@ PREFIXE = "/api/v1"
 _RE_ID = re.compile(r"^[0-9a-fA-F-]{1,36}$")
 _RE_VIA = re.compile(r"^[a-z][a-z0-9_-]{0,19}$")
 _LECTURES = ("GET", "HEAD", "OPTIONS")
+LONGUEUR_APERCU = 2000          # GET /parse : texte analysé au plus (un titre fait 500 caractères au plus dans le web)
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _PROGRAMME = "from todo_cli.cli import executer; executer()"
 
@@ -647,6 +648,26 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             else:
                 time.sleep(PAS_SURVEILLANCE)
         return r
+
+    # ---- saisie rapide (4.45.0) : ce qui serait compris d'un titre, sans rien créer ----
+    def apercu_saisie(textes, literal=False, inbox=False, keep=()):
+        """`todo task parse --format json` (un texte : un objet ; une liste : une liste) ; ne lit ni n'écrit la base."""
+        liste = [textes] if isinstance(textes, str) else list(textes)
+        if any(len(t) > LONGUEUR_APERCU for t in liste):
+            raise ErreurApi(400, "invalid_parameter", f"« text » : {LONGUEUR_APERCU} caractères au plus")
+        options = (["--literal"] if literal else []) + (["--inbox"] if inbox else []) + ([f"--keep={','.join(keep)}"] if keep else [])
+        resultat = moteur.json(["task", "parse"], None, options, positionnels=liste)
+        return [resultat] if isinstance(textes, (list, tuple)) and len(liste) == 1 else resultat
+    app.extensions["todo_apercu_saisie"] = apercu_saisie
+
+    @app.get(PREFIXE + "/parse")
+    def analyser_saisie():
+        """Aperçu de la saisie rapide : `text` (obligatoire), `literal`, `inbox` (comme `POST /inbox`), `keep` (champs donnés à part)."""
+        options = options_requete(request.args, ("keep",), ("literal", "inbox"), extras=("text",))
+        if "text" not in request.args:
+            raise ErreurApi(400, "missing_parameter", "paramètre « text » obligatoire")
+        keep = [c for c in request.args.get("keep", "").split(",") if c.strip()]
+        return repondre(apercu_saisie(request.args["text"], "--literal" in options, "--inbox" in options, keep))
 
     # ---- système (4.44.0) : état, diagnostic, réglages ; servent aussi la page « Système » de l'interface web ----
     def infos_serveur():

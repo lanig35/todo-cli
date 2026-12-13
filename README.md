@@ -168,6 +168,12 @@ todo add "Sauvegarde du serveur ~weekly #admin"
 - Une **option explicite** (`--due`, `--prio`, `--tags`, `--repeat`) est prioritaire sur le
   marqueur équivalent, qui reste alors dans le titre. `--desc` n'est pas concerné.
 - `--literal` désactive entièrement la saisie rapide (`todo add --literal "Réunion demain"`).
+- **Vérifier avant de créer** : `todo task parse "Réunion lundi @mardi !low !h"` montre ce qui serait compris (titre,
+  échéance, priorité, tags, répétition) et prévient des pièges (« Plusieurs dates : la dernière l'emporte », échéance
+  déjà passée, titre fait seulement de marqueurs, dates sans `@` quand `date_prefix = required`), sans rien créer.
+  Mêmes options que `add` : `--literal`, `--keep due,prio,tags,repeat` (champs donnés à part, dont le marqueur reste
+  dans le titre), `--inbox` (comme `inbox add`). Plusieurs titres : un aperçu chacun (`--format json` : une liste).
+  L'API (`GET /api/v1/parse`) et l'interface web (aperçu pendant la frappe) s'en servent.
 - **Exiger le `@` pour les dates** : avec `todo config set add.date_prefix required` (ou
   `TODO_ADD_DATE_PREFIX=required`), seule `@demain` est une échéance ; `demain` reste dans le titre
   (`todo add "Réunion lundi @vendredi"` → titre « Réunion lundi », échéance vendredi). Par défaut
@@ -1076,6 +1082,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /tombstones` | tombes des tâches supprimées `{"tombstones": {id: {rev, origine, maj, supprimee}}}` (voir *Synchronisation entre machines*) |
 | `GET /changes` | journal des changements `{"results": […], "last_seq": N}` ; paramètres `since` (numéro ou `now`), `limit`, `include_docs`, `tag`, `status`, `prio`, `feed=longpoll` + `timeout`, `feed=eventsource` ; `410` si `since` n'est plus couvert (voir *Journal des changements*) |
 | `GET /tasks/ID` | une tâche (identifiant complet ou préfixe), avec `ETag` |
+| `GET /parse` | aperçu de la saisie rapide (`task parse`) : `text` (obligatoire), `literal`, `inbox`, `keep` ; rien n'est créé ; jeton de lecture accepté |
 | `PATCH /tasks/ID` | modifie ; `null` supprime `date_echeance` / `date_debut` / `recurrence` |
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
 | `GET /tasks/ID/history` | versions de la tâche (`?version=N`, `?diff=true`) |
@@ -1208,6 +1215,14 @@ l'archive. Une infobulle donne la valeur de chaque semaine, et « Voir les donn�
   maintenant** quand des messages attendent (`hooks flush`, `mqtt flush`), RabbitMQ, IA, relève IMAP, et le nombre de liaisons de
   synchronisation (détail sur la page *Synchro*).
 - **Réglages** : les réglages modifiés (ouverts), puis tous, par section, avec leur origine ; secrets masqués, adresses sans mot de passe.
+
+**Aperçu de la saisie rapide.** Sous le champ de capture de la liste, sous le titre d'une nouvelle tâche et sous la zone de
+la *Boîte*, une ligne montre, pendant la frappe, ce que todo comprendra : le titre, puis une pastille par élément reconnu
+(échéance avec sa date, priorité, tags — dont celui de la boîte —, répétition), et les avertissements (deux dates, échéance
+passée, titre fait seulement de marqueurs…). Dans la *Boîte*, chaque ligne a son aperçu (20 au plus), avec ses étapes et sa
+description. Pour une nouvelle tâche, si la case « Saisie rapide » n'est pas cochée, l'aperçu signale les marqueurs qui
+resteraient dans le titre ; un champ rempli à part (échéance, priorité…) l'emporte sur le marqueur, comme dans le CLI. C'est
+`todo task parse` : l'aperçu annonce exactement ce qui sera créé. Sans JavaScript, rien ne change.
 
 **Agenda.** Un seul tableau pour toute la période : les tâches en retard en tête, puis un groupe par jour (« lundi 14 décembre »,
 avec « aujourd'hui » ou « demain » et le nombre de tâches), aux colonnes alignées d'un jour à l'autre. Pas de colonne Échéance, puisque le
@@ -2855,7 +2870,7 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `journal.py` | journal des actions et erreurs (journald, syslog, fichier) |
 | `reglages.py` | registre des réglages, lecture du fichier INI, précédence option > variable > fichier > défaut |
 | `configuration.py` | commande `config` (show, path, init, get, set, unset) |
-| `saisie.py` | saisie rapide (marqueurs dans le titre) |
+| `saisie.py` | saisie rapide (marqueurs dans le titre) ; `apercu` et `task parse` : ce qui serait compris, sans rien créer |
 | `dependances.py` | dépendances entre tâches (`--after`) : blocage, cycles |
 | `filtres.py` | filtres communs à `list` et `archive list` (sans échéance, notes, dates de fin et d'archivage) |
 | `lot.py` | actions en lot par filtre : aperçu (`--dry-run`) et confirmation |

@@ -16,6 +16,8 @@
 //   gabarits (data-raccourci) : un bouton ou un lien est activé, un champ reçoit le focus. Pour d, s, v… c'est celui de la
 //   ligne courante d'abord. Jamais pendant une saisie ni avec Ctrl, Alt ou ⌘ ; « ? » ouvre l'aide, où on peut les couper
 //   (WCAG 2.1.4, choix gardé dans le navigateur).
+// - Aperçu de la saisie rapide (4.45.0) : sous un champ marqué data-apercu, ce que todo comprendra (date, priorité, tags,
+//   récurrence), demandé au serveur (data-apercu-url, fragment HTML) un court instant après la dernière frappe.
 (function () {
   "use strict";
   var sombre = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
@@ -318,6 +320,49 @@
         envoiClassique(form, bouton);
       });
   });
+
+  // ---------------------------------------------------------------- aperçu de la saisie rapide
+  // champs remplis à part dans le formulaire « Nouvelle tâche » : leur marqueur reste dans le titre (comme add --due…)
+  var EXPLICITES = { date_echeance: "due", priorite: "prio", tags: "tags", recurrence: "repeat" };
+  var minuterieApercu = null, requeteApercu = null;
+
+  function majApercu(champ) {
+    var cible = document.getElementById(champ.getAttribute("data-apercu"));
+    var url = champ.getAttribute("data-apercu-url");
+    if (!cible || !url || !window.fetch || !window.URLSearchParams) return;
+    var texte = champ.value;
+    if (!texte.trim()) { cible.innerHTML = ""; return; }
+    var params = new URLSearchParams({ texte: texte, mode: champ.getAttribute("data-apercu-mode") || "tache" });
+    var form = champ.form;
+    if (form) {
+      var litteral = form.querySelector("[name=litteral]"), rapide = form.querySelector("[name=saisie_rapide]");
+      if (litteral && litteral.checked) params.set("litteral", "1");
+      if (rapide && rapide.checked) params.set("rapide", "1");
+      var garder = Object.keys(EXPLICITES).filter(function (nom) {
+        var c = form.querySelector("[name=" + nom + "]");
+        return c && c.value.trim();
+      }).map(function (nom) { return EXPLICITES[nom]; });
+      if (garder.length) params.set("garder", garder.join(","));
+    }
+    if (requeteApercu) requeteApercu.abort();
+    requeteApercu = window.AbortController ? new AbortController() : null;
+    window.fetch(url + "?" + params.toString(), { credentials: "same-origin", headers: { "X-Requested-With": "fetch" },
+                                                   signal: requeteApercu ? requeteApercu.signal : undefined })
+      .then(function (r) { return r.ok ? r.text() : ""; })
+      .then(function (html) { if (champ.value === texte) cible.innerHTML = html; })
+      .catch(function () { /* requête remplacée par une plus récente, ou serveur injoignable : l'aperçu attend */ });
+  }
+
+  function planifierApercu(evenement) {
+    var el = evenement.target;
+    if (!el || !el.matches) return;
+    var champ = el.matches("[data-apercu]") ? el : (el.form && el.form.querySelector("[data-apercu]"));
+    if (!champ) return;
+    window.clearTimeout(minuterieApercu);
+    minuterieApercu = window.setTimeout(function () { majApercu(champ); }, 300);
+  }
+  document.addEventListener("input", planifierApercu);
+  document.addEventListener("change", planifierApercu);
 
   // retour arrière après une action qui a changé d'adresse : la page affichée n'est pas celle de l'historique
   window.addEventListener("popstate", function () { window.location.reload(); });

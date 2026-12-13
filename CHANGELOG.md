@@ -3,6 +3,31 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.45.0] - 2026-12-13
+
+**Aperçu de la saisie rapide : CLI, API et interface web.**
+
+### Ajouté
+
+- **`todo task parse TEXTE…`** (texte, `plain`, `--format json`) : ce que la saisie rapide comprendrait, sans rien créer ni
+  lire la base (aucun verrou) : titre, échéance (texte saisi et date), priorité (trouvée et effective, avec `[add] priority`),
+  tags, répétition et son libellé, chaque mot avec sa nature (`ignore` pour un marqueur remplacé par le dernier de même nature),
+  avertissements (plusieurs dates, priorités ou répétitions ; échéance passée ; titre fait seulement de marqueurs ; dates sans
+  `@` avec `date_prefix = required`). Options : `--literal`, `--keep due,prio,tags,repeat`, `--inbox` ; plusieurs titres.
+- **`GET /api/v1/parse`** (`text`, `literal`, `inbox`, `keep`) ; jeton de lecture accepté ; décrite dans `openapi.json`.
+- **Aperçu pendant la frappe dans l'interface web** (`app.js`, 300 ms après la dernière touche ; fragment
+  `GET /quick-entry/preview`) : sous le champ de capture de la liste, sous le titre d'une nouvelle tâche (marqueurs qui
+  resteraient dans le titre si « Saisie rapide » n'est pas cochée ; champs remplis à part pris en compte) et sous la zone de
+  la Boîte (une ligne par tâche, 20 au plus, avec étapes et description). Pastilles pastel avec libellé écrit, zone
+  `aria-live="polite"` reliée au champ par `aria-describedby`.
+- Tests : `tests/test_apercu_saisie.py`, dont la comparaison de l'aperçu avec les tâches réellement créées par `add` et
+  `inbox add` ; axe-core passe les deux aperçus.
+
+### Modifié
+
+- `saisie.analyser_titre` s'appuie sur une fonction qui classe chaque mot (`_classer`) ; résultats identiques (vérifié sur
+  448 combinaisons).
+
 ## [4.44.1] - 2026-12-13
 
 **TUI : correction d'un plantage à la saisie.**
@@ -1825,6 +1850,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.45.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.45.0
 [4.44.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.44.1
 [4.44.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.44.0
 [4.43.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.43.0

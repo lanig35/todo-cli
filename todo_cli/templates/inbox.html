@@ -8,7 +8,9 @@
   {{ csrf() }}
   <label class="form-label" for="c-texte">Capture : une ligne = une tâche, une ligne indentée complète la précédente</label>
   <textarea class="form-control" id="c-texte" name="texte" rows="3" required maxlength="20000" autofocus data-raccourci="i"
-            placeholder="Appeler Paul demain !high&#10;  à propos du devis&#10;Idée : article sur DBM"></textarea>
+            placeholder="Appeler Paul demain !high&#10;  à propos du devis&#10;Idée : article sur DBM"
+            data-apercu="apercu-boite" data-apercu-mode="lignes" data-apercu-url="{{ url_for('apercu_saisie') }}" aria-describedby="apercu-boite"></textarea>
+  <div class="apercu-zone" id="apercu-boite" aria-live="polite"></div>
   <div class="d-flex justify-content-between align-items-center mt-3">
     <div class="form-check"><input class="form-check-input" type="checkbox" id="c-litteral" name="litteral" value="1">
       <label class="form-check-label" for="c-litteral">Texte tel quel (sans saisie rapide : dates, <code>!priorité</code>, <code>#tags</code>)</label></div>

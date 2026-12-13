@@ -464,3 +464,19 @@ footer { font-size: .8125rem; }
 
 /* Vues enregistrées (4.43.0) : champ de renommage de largeur fixe, bouton collé */
 .renommer-vue { width: 18rem; max-width: 100%; }
+
+/* Aperçu de la saisie rapide (4.45.0) : sous le champ, une pastille par élément compris, avec son libellé écrit */
+.apercu-zone:empty { display: none; }
+.apercu-zone { margin-top: .35rem; }
+.apercu-saisie { font-size: .8125rem; line-height: 1.9; color: var(--encre-douce); }
+.apercu-libelle { font-weight: 600; margin-right: .2rem; }
+.apercu-titre { font-weight: 600; color: var(--bs-body-color); }
+.pastille-saisie { display: inline-flex; align-items: center; gap: .25rem; padding: 0 .5rem; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+.pastille-echeance { background: var(--citron); color: var(--citron-texte); }
+.pastille-priorite-high { background: var(--peche); color: var(--peche-texte); }
+.pastille-priorite-medium { background: var(--brume); color: var(--brume-texte); }
+.pastille-priorite-low { background: var(--ciel); color: var(--ciel-texte); }
+.pastille-tag { background: var(--lilas); color: var(--lilas-texte); }
+.pastille-recurrence { background: var(--menthe); color: var(--menthe-texte); }
+.apercu-avertissement { display: inline-flex; align-items: center; gap: .25rem; color: var(--peche-texte); font-weight: 600; }
+.apercu-lignes { padding-left: 1.4rem; max-height: 14rem; overflow-y: auto; }

@@ -24,19 +24,23 @@
   <a class="alert-link" href="{{ chemin }}">Actualiser</a>
 </div>
 
-<form method="post" action="{{ url_for('form_capturer') }}" class="input-group mb-3">
+<form method="post" action="{{ url_for('form_capturer') }}" class="input-group">
   {{ csrf() }}<input type="hidden" name="next" value="{{ chemin }}">
   <span class="input-group-text">{{ icone('boite') }}</span>
-  <input class="form-control" name="texte" required maxlength="500" data-raccourci="i" placeholder="Capturer une idée à trier plus tard (Appeler Paul demain !high)" aria-label="Capture rapide">
+  <input class="form-control" name="texte" required maxlength="500" data-raccourci="i" placeholder="Capturer une idée à trier plus tard (Appeler Paul demain !high)" aria-label="Capture rapide"
+         data-apercu="apercu-capture" data-apercu-mode="capture" data-apercu-url="{{ url_for('apercu_saisie') }}" aria-describedby="apercu-capture" autocomplete="off">
   <button class="btn btn-outline-primary">Capturer</button>
 </form>
+<div class="apercu-zone mb-3" id="apercu-capture" aria-live="polite"></div>
 
 <div class="collapse mb-4" id="nouvelle">
   <form method="post" action="{{ url_for('form_ajouter') }}" class="card card-body shadow-sm">
     {{ csrf() }}
     <div class="row g-3">
       <div class="col-12"><label class="form-label" for="n-titre">Titre</label>
-        <input class="form-control" id="n-titre" name="titre" required maxlength="500"></div>
+        <input class="form-control" id="n-titre" name="titre" required maxlength="500" autocomplete="off"
+               data-apercu="apercu-nouvelle" data-apercu-mode="tache" data-apercu-url="{{ url_for('apercu_saisie') }}" aria-describedby="apercu-nouvelle">
+        <div class="apercu-zone" id="apercu-nouvelle" aria-live="polite"></div></div>
       <div class="col-md-3"><label class="form-label" for="n-prio">Priorité</label>
         <select class="form-select" id="n-prio" name="priorite"><option value="">moyenne</option><option value="high">haute</option><option value="low">basse</option></select></div>
       <div class="col-md-3"><label class="form-label" for="n-due">Échéance</label>

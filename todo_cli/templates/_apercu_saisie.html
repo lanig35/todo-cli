@@ -1,0 +1,34 @@
+{# Aperçu de la saisie rapide (4.45.0) : fragment inséré sous le champ par app.js (zone aria-live polite).
+   Chaque élément compris est une pastille avec son libellé écrit : la couleur n'est jamais le seul indice. #}
+{% from '_macros.html' import icone with context %}
+{% macro pastilles(a) -%}
+  <span class="apercu-titre">« {{ a.titre }} »</span>
+  {%- if a.echeance %} <span class="pastille-saisie pastille-echeance" title="{{ a.echeance|date_longue }}">{{ icone('calendrier') }} échéance {{ a.echeance|date_relative }}{% if a.echeance|date_relative != a.echeance|date_courte %} ({{ a.echeance|date_courte }}){% endif %}</span>{% endif %}
+  {%- if a.priorite %} <span class="pastille-saisie pastille-priorite-{{ a.priorite }}">priorité {{ a.priorite_libelle }}</span>{% endif %}
+  {%- for t in a.tags %} <span class="pastille-saisie pastille-tag">#{{ t }}</span>{% endfor %}
+  {%- if a.recurrence %} <span class="pastille-saisie pastille-recurrence">{{ icone('recurrence') }} {{ a.recurrence_libelle }}</span>{% endif %}
+  {%- if a.etapes %} <span class="text-body-secondary">+ {{ a.etapes|length }} étape{{ 's' if a.etapes|length > 1 }}</span>{% endif %}
+  {%- if a.description %} <span class="text-body-secondary">+ {{ a.description.split('\n')|length }} ligne{{ 's' if a.description.split('\n')|length > 1 }} de description</span>{% endif %}
+  {%- for m in a.avertissements %} <span class="apercu-avertissement">{{ icone('alerte') }} {{ m }}</span>{% endfor %}
+  {%- if a.trop_long %} <span class="apercu-avertissement">{{ icone('alerte') }} Titre de plus de {{ titre_max }} caractères : il sera coupé, le texte entier ira dans la description.</span>{% endif %}
+{%- endmacro %}
+{% if litteral %}
+  <p class="apercu-saisie mb-0">Texte tel quel : rien ne sera interprété.</p>
+{% elif apercus %}
+  {% if mode == 'lignes' %}
+  <div class="apercu-saisie">
+    <p class="mb-1"><span class="apercu-libelle">Aperçu :</span> {{ apercus|length + reste }} tâche{{ 's' if apercus|length + reste > 1 }} à capturer</p>
+    <ol class="apercu-lignes mb-0" tabindex="0" aria-label="Tâches qui seront capturées">{% for a in apercus %}<li>{{ pastilles(a) }}</li>{% endfor %}</ol>
+    {% if reste %}<p class="mb-0 text-body-secondary">… et {{ reste }} de plus.</p>{% endif %}
+  </div>
+  {% else %}{% set a = apercus[0] %}
+    {% if mode == 'tache' and not rapide %}
+      {% if a.compris %}<p class="apercu-saisie mb-0"><span class="apercu-libelle">Saisie rapide non cochée :</span>
+        {% for j in a.jetons if j.nature != 'titre' %}<code>{{ j.texte }}</code>{{ ', ' if not loop.last }}{% endfor %} resteront dans le titre. Cochez « Saisie rapide » pour s'en servir.</p>{% endif %}
+    {% elif a.compris or a.avertissements %}
+      <p class="apercu-saisie mb-0"><span class="apercu-libelle">Compris :</span> {{ pastilles(a) }}</p>
+    {% else %}
+      <p class="apercu-saisie mb-0 text-body-secondary">Ni date, ni priorité, ni tag : le texte sera le titre.</p>
+    {% endif %}
+  {% endif %}
+{% endif %}
