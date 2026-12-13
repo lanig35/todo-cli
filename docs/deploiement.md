@@ -358,5 +358,6 @@ sur `python.exe` (popup du pare-feu refusée) l'emporte sur toute règle d'autor
 - Un seul processus gunicorn (voir plus haut) ; chaque requête lance un sous-processus Python (quelques dizaines de ms) : adapté
   à un usage personnel ou d'équipe réduite, pas à une charge importante.
 - Un seul jeton partagé (pas de comptes ni de rôles).
-- L'interface web charge Bootstrap et ses polices (Atkinson Hyperlegible) depuis jsDelivr : le navigateur a besoin d'Internet.
-  Sans accès, les polices retombent sur celles du système et la page reste lisible.
+- L'interface web n'a besoin d'aucun accès à Internet : Bootstrap et les polices (Atkinson Hyperlegible) sont servis par `todo serve`
+  lui-même (`static/vendor/`, depuis 4.37.0), avec un cache d'un an (dossiers versionnés). Seule la page Swagger UI de l'API (`/api/v1/docs`)
+  vient encore de jsDelivr.

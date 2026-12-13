@@ -34,8 +34,9 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
 _ANNULABLES = {"done", "undone", "start", "unstart", "postpone", "delete", "edit", "add", "note", "clear", "restore",
                "revert", "capture", "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove"}
 _GESTES_ETAPE = {"done": "step_done", "undone": "step_undone", "edit": "step_edit", "move": "step_move", "remove": "step_remove"}
-_CSP = ("default-src 'none'; style-src 'self' https://cdn.jsdelivr.net; script-src 'self' https://cdn.jsdelivr.net; "
-        "img-src 'self' data:; font-src https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; "
+# Tout vient du serveur lui-même (Bootstrap et polices dans static/vendor/ depuis 4.37.0) : aucune origine extérieure.
+_CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; "
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; "
         "frame-ancestors 'none'; base-uri 'none'")
 _RE_VUE = re.compile(r"^[\w.-]{1,64}$")
 DELAI_SYNCHRO = 300                                  # secondes : une synchronisation peut être longue (plusieurs lots)
@@ -260,7 +261,10 @@ def enregistrer(app, moteur, token):
             reponse.headers["X-Frame-Options"] = "DENY"
             reponse.headers["X-Content-Type-Options"] = "nosniff"
             reponse.headers["Referrer-Policy"] = "same-origin"
-            if not request.path.startswith("/static/"):
+            if request.path.startswith("/static/vendor/"):
+                # dossiers versionnés (bootstrap-5.3.3/…) : le contenu d'une adresse ne change jamais
+                reponse.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif not request.path.startswith("/static/"):
                 reponse.headers["Cache-Control"] = "no-store"
         return reponse
 

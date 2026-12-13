@@ -1,7 +1,7 @@
 """Thème « Surligneurs » de l'interface web (4.35.0) : page en cours signalée dans le menu (`aria-current`), échéances
 dites en toutes lettres (« en retard », « aujourd'hui ») et pas seulement par la couleur, classes de priorité pour
 l'icône à trois barres, section en cours pour les sous-pages, listes de tâches en blocs sur téléphone (classe `liste`),
-polices Atkinson Hyperlegible servies par jsdelivr (autorisé par la CSP)."""
+polices Atkinson Hyperlegible (servies par le serveur depuis 4.37.0)."""
 import re
 
 from outils import jour
@@ -46,7 +46,7 @@ def test_classes_de_priorite(web):
 
 def test_polices_et_feuille_de_style(web):
     page = web.get("/").text
-    assert "cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible-next" in page
+    assert "/static/vendor/atkinson-hyperlegible-5.3.1/fonts.css" in page
     css = web.get("/static/app.css").text
     assert "--peche-texte" in css and ":focus-visible" in css and "prefers-reduced-motion" in css
 
