@@ -681,7 +681,19 @@ def _args_postpone(p):
 
 
 def _args_seed(p):
-    p.add_argument('count', type=int, nargs='?', default=5, help='Quantité')
+    p.add_argument('count', type=_entier_positif, nargs='?', default=5, help='Nombre de tâches à créer (défaut : 5)')
+    p.add_argument('--profile', choices=('realistic', 'minimal'), default='realistic',
+                   help="realistic (défaut) : historique simulé et toutes les fonctions (notes, étapes, dépendances, récurrence, "
+                        "boîte, archive…) ; minimal : titre, description, priorité, échéance et tags seulement (tests de charge)")
+    p.add_argument('--seed', dest='graine', type=int, default=None, metavar='N',
+                   help='Graine du hasard : la même graine redonne les mêmes tâches (titres, identifiants, dates relatives)')
+    p.add_argument('--days', dest='jours', type=_entier_positif, default=90, metavar='N',
+                   help='Profil realistic : période simulée, en jours avant aujourd\'hui (défaut : 90)')
+    p.add_argument('--attachments', action='store_true',
+                   help='Profil realistic : joint aussi de petits fichiers texte à environ 5 %% des tâches (écrits sur le disque)')
+    p.add_argument('--locale', default='fr_FR', help='Langue des textes Faker (défaut : fr_FR)')
+    p.add_argument('--dry-run', action='store_true', help="Affiche le bilan de ce qui serait créé, sans rien écrire")
+    p.add_argument('--format', choices=('text', 'json'), default='text', help='Format du bilan (json : sur la sortie standard)')
 
 
 def _args_agenda(p):
@@ -1915,7 +1927,8 @@ def main():
         ids = _ids_ou_lot(args, 'todo', "reporter", "reportées")
         succes = reporter_taches(ids, args.to, args.note) if ids else True
     elif args.commande == 'seed':
-        peupler_fausses_taches(args.count)
+        peupler_fausses_taches(args.count, profil=args.profile, graine=args.graine, jours=args.jours, pieces=args.attachments,
+                               dry_run=args.dry_run, fmt=args.format, locale=args.locale)
     elif args.commande == 'changes':
         _afficher_changements(args)
     elif args.commande == 'sync':

@@ -3,6 +3,30 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.47.0] - 2026-12-13
+
+**`todo admin seed` produit des données qui couvrent toutes les fonctions de todo.**
+
+### Modifié
+
+- **`todo admin seed` génère par défaut un jeu de données réaliste** (profil `realistic`) : historique simulé sur 90 jours
+  (`--days`), environ un tiers de tâches terminées et les plus anciennes archivées, titres par domaine avec tags assortis, notes,
+  étapes, dépendances (bloquées ou prêtes), récurrences, tâches démarrées, en attente (`--wait`), dans la boîte de réception (dont
+  des courriels avec leur `source`), tâches `#worker`, plusieurs versions dans l'historique. Les rapports `done`, `cycle`, `active`,
+  `blocked`, `steps`, `stale` et `review`, les graphiques des statistiques web, la Boîte, l'archive et l'historique ont enfin de quoi
+  afficher. Avant, toutes les tâches étaient à faire, créées à l'instant, sans aucun de ces champs. `--profile minimal` garde
+  l'ancien comportement (tests de charge).
+- Le nombre de tâches doit être au moins 1 : `todo admin seed 0` ou `-3` échoue (code 2) au lieu d'annoncer une injection réussie.
+- Les tâches sont écrites en une seule ouverture de la base (2 000 tâches : environ 3 s au lieu de 4,7 s ; l'historique des versions prend le reste).
+
+### Ajouté
+
+- Options de `admin seed` : `--seed N` (résultat reproductible, identifiants compris), `--attachments` (petites pièces jointes à
+  environ 5 % des tâches), `--days N`, `--locale`, `--dry-run` (bilan sans écriture), `--format json` (bilan par fonction).
+- `tests/test_seed.py` : reproductibilité, cohérence (dépendances, ordre des dates, étapes, `admin doctor` sans constat), rapports
+  non vides, Boîte et courriels, historique, pièces jointes, profil minimal, nombre invalide, `-p`, pages web sur une base générée.
+- README : section « Données factices (`admin seed`) ».
+
 ## [4.46.0] - 2026-12-13
 
 **Python 3.13 minimum ; vérification du code par ruff ; comparaison MQTT / RabbitMQ.**
@@ -1879,6 +1903,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.47.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.47.0
 [4.46.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.46.0
 [4.45.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.45.0
 [4.44.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.44.1
