@@ -446,3 +446,6 @@ body.densite-comfortable { --bs-body-font-size: 1.0625rem; --bs-body-line-height
 
 /* ---------- Pied de page ---------- */
 footer { font-size: .8125rem; }
+
+/* Vues enregistrées (4.43.0) : champ de renommage de largeur fixe, bouton collé */
+.renommer-vue { width: 18rem; max-width: 100%; }

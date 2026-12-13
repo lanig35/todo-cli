@@ -62,10 +62,41 @@
       {% if t.source %}<li class="list-group-item">Source<div class="small text-body-secondary text-break">{{ source_libelle(t.source) }}</div></li>{% endif %}
       {% if t.demarree %}<li class="list-group-item d-flex justify-content-between">Démarrée<span>{{ instant(t.demarree) }}</span></li>{% endif %}
       {% if t.date_terminee %}<li class="list-group-item d-flex justify-content-between">Terminée<span>{{ instant(t.date_terminee) }}</span></li>{% endif %}
-      {% if t.bloquee_par %}<li class="list-group-item">Bloquée par :
-        {% for b in t.bloquee_par %}<a href="{{ url_for('detail', id_=b) }}"><code>{{ b[:8] }}</code></a> {% endfor %}</li>{% endif %}
       {% if t.suivante %}<li class="list-group-item">Occurrence suivante : <a href="{{ url_for('detail', id_=t.suivante) }}"><code>{{ t.suivante[:8] }}</code></a></li>{% endif %}
     </ul></div>
+
+    <section class="card shadow-sm mb-3" id="dependances" aria-labelledby="titre-dependances"><div class="card-body">
+      <h2 class="h6" id="titre-dependances">À faire après</h2>
+      {% if apres %}
+      <ul class="list-unstyled mb-2">
+        {% for d in apres %}
+        <li class="d-flex align-items-center gap-2 mb-1">
+          <span class="flex-grow-1 text-break"><a href="{{ url_for('detail', id_=d.id) }}">{{ d.titre }}</a>
+            {% if d.statut == 'A FAIRE' %}<span class="badge text-bg-warning">en attente</span>{% elif d.statut != '?' %}<span class="badge text-bg-success">faite</span>{% endif %}</span>
+          <form method="post" action="{{ url_for('form_dependance', id_=t.id) }}">
+            {{ csrf() }}<input type="hidden" name="geste" value="remove"><input type="hidden" name="cible" value="{{ d.id }}">
+            <button class="btn btn-link btn-sm p-0" aria-label="Retirer la dépendance {{ d.titre }}">Retirer</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="small text-body-secondary mb-2">Cette tâche n'attend aucune autre tâche.</p>{% endif %}
+      {% if t.statut == 'A FAIRE' and candidates %}
+      <form method="post" action="{{ url_for('form_dependance', id_=t.id) }}" class="d-flex gap-2">
+        {{ csrf() }}<input type="hidden" name="geste" value="add">
+        <label class="visually-hidden" for="d-cible">Tâche à faire d'abord</label>
+        <select class="form-select form-select-sm" id="d-cible" name="cible" required>
+          <option value="">Attendre aussi…</option>
+          {% for c in candidates %}<option value="{{ c.id }}">{{ c.titre|truncate(70) }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-outline-primary btn-sm">Ajouter</button>
+      </form>
+      {% endif %}
+      {% if bloque %}
+      <h3 class="h6 mt-3">Elle bloque</h3>
+      <ul class="list-unstyled mb-0">{% for b in bloque %}<li class="text-break"><a href="{{ url_for('detail', id_=b.id) }}">{{ b.titre }}</a></li>{% endfor %}</ul>
+      {% endif %}
+    </div></section>
 
     {% if t.statut == 'A FAIRE' %}
     <div class="card card-body shadow-sm mb-3">
@@ -148,8 +179,29 @@
     <div class="col-auto"><button class="btn btn-outline-primary">Ajouter</button></div>
   </form>
 </div>
-{% if t.pieces_jointes %}
-<h2 class="h5" id="pieces">Pièces jointes <span class="badge text-bg-light border">{{ t.pieces_jointes|length }}</span></h2>
-<ul>{% for p in t.pieces_jointes %}<li>{{ p.get('nom', p) if p is mapping else p }}</li>{% endfor %}</ul>
-{% endif %}
+<section class="card shadow-sm mt-3" id="pieces" aria-labelledby="titre-pieces">
+  <div class="card-header"><h2 class="h5 mb-0" id="titre-pieces">Pièces jointes{% if t.pieces_jointes %} <span class="badge text-bg-light border">{{ t.pieces_jointes|length }}</span>{% endif %}</h2></div>
+  {% if t.pieces_jointes %}
+  <ul class="list-group list-group-flush">
+    {% for p in t.pieces_jointes %}{% set nom = p.get('nom', p) if p is mapping else p %}
+    <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+      <span class="flex-grow-1 text-break">{{ icone('trombone') }} <a href="{{ url_for('telecharger_piece', id_=t.id, numero=loop.index) }}" download>{{ nom }}</a>
+        {% if p is mapping %}<span class="small text-body-secondary">{{ taille_lisible(p.taille) if p.taille is number else '' }}{% if p.date %} · {{ quand(p.date[:10]) }}{% endif %}</span>
+        {% if p.commentaire %}<span class="d-block small text-body-secondary">{{ p.commentaire }}</span>{% endif %}{% endif %}</span>
+      <form method="post" action="{{ url_for('form_retirer_piece', id_=t.id, numero=loop.index) }}">
+        {{ csrf() }}<button class="btn btn-outline-danger btn-sm" aria-label="Retirer la pièce jointe {{ nom }}">Retirer</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form method="post" action="{{ url_for('form_joindre', id_=t.id) }}" enctype="multipart/form-data" class="card-body{% if t.pieces_jointes %} border-top{% endif %} row g-2 align-items-end">
+    {{ csrf() }}
+    <div class="col-md-5"><label class="form-label small" for="pj-fichier">Joindre un fichier ({{ max_piece }} Mo au plus)</label>
+      <input class="form-control form-control-sm" type="file" id="pj-fichier" name="fichier" required></div>
+    <div class="col-md"><label class="form-label small" for="pj-commentaire">Commentaire (facultatif)</label>
+      <input class="form-control form-control-sm" id="pj-commentaire" name="commentaire" maxlength="200"></div>
+    <div class="col-md-auto"><button class="btn btn-outline-primary btn-sm">Joindre</button></div>
+  </form>
+</section>
 {% endblock %}

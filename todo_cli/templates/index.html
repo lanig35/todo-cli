@@ -68,6 +68,8 @@
       <option value="todo"{% if filtres.status == 'todo' %} selected{% endif %}>À faire</option>
       <option value="done"{% if filtres.status == 'done' %} selected{% endif %}>Terminées</option>
       <option value="waiting"{% if filtres.status == 'waiting' %} selected{% endif %}>Masquées (date de début à venir)</option>
+      <option value="blocked"{% if filtres.status == 'blocked' %} selected{% endif %}>Bloquées</option>
+      <option value="ready"{% if filtres.status == 'ready' %} selected{% endif %}>Prêtes</option>
       <option value="all"{% if filtres.status == 'all' %} selected{% endif %}>Toutes</option>
     </select></div>
   <div class="col-6 col-md-2">
@@ -87,6 +89,20 @@
   <div class="col-12 col-md-auto d-flex align-items-center"><button class="btn btn-outline-secondary btn-sm">Filtrer</button>
     <a class="btn btn-link btn-sm" href="{{ url_for('accueil') }}">Réinitialiser</a></div>
 </form>
+<details class="mb-3 enregistrer-vue">
+  <summary class="small">Enregistrer ces filtres comme vue</summary>
+  <form method="post" action="{{ url_for('form_enregistrer_vue') }}" class="row g-2 align-items-center mt-1">
+    {{ csrf() }}
+    {% for cle in ('status', 'q', 'tag', 'prio', 'sort') %}<input type="hidden" name="{{ cle }}" value="{{ filtres[cle] or '' }}">{% endfor %}
+    <div class="col-sm-5 col-md-4"><label class="visually-hidden" for="v-nom">Nom de la vue</label>
+      <input class="form-control form-control-sm" id="v-nom" name="nom" required maxlength="64" pattern="[A-Za-z0-9_.\-]+"
+             placeholder="nom (ex. urgent-pro)" aria-describedby="v-aide"></div>
+    <div class="col-auto"><div class="form-check"><input class="form-check-input" type="checkbox" id="v-remplacer" name="remplacer" value="1">
+      <label class="form-check-label small" for="v-remplacer">Remplacer si elle existe</label></div></div>
+    <div class="col-auto"><button class="btn btn-outline-primary btn-sm">Enregistrer la vue</button></div>
+    <div class="col-12 form-text" id="v-aide">Lettres, chiffres, <code>-</code> et <code>_</code>. La vue reprend le statut, la recherche, le tag, la priorité et le tri choisis ci-dessus. Elle s'ouvre aussi en ligne de commande : <code>todo view run NOM</code>.</div>
+  </form>
+</details>
 
 <div class="card shadow-sm"><div class="card-body p-2 p-md-3">{% if taches %}{{ barre_lot(chemin) }}{% endif %}{{ tableau(taches, chemin, selection=True) }}</div></div>
 {% if pagination.pages > 1 %}

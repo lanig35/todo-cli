@@ -35,7 +35,7 @@ pytestmark = [
 
 
 @pytest.fixture
-def site(todo, monkeypatch, request):
+def site(todo, monkeypatch, request, tmp_path_factory):
     """Une base garnie (retard, aujourd'hui, étapes, notes, boîte, archive, deux projets) et le serveur web lancé.
     Paramètre facultatif (indirect) : le texte du fichier de configuration, par exemple les choix d'affichage [web]."""
     config = getattr(request, "param", "")
@@ -60,6 +60,12 @@ def site(todo, monkeypatch, request):
     assert todo("archive", "add").code == 0
     assert todo("inbox", "add", "Idée à trier").code == 0
     assert todo("project", "create", "travail").code == 0
+    # fiche complète (4.43.0) : une dépendance, une pièce jointe, une vue enregistrée
+    assert todo("task", "edit", ids["Préparer la revue"], "--after", ids["Relire la PR"], "-y").code == 0
+    piece = tmp_path_factory.mktemp("pj") / "ordre du jour.txt"
+    piece.write_text("1. Démo\n")
+    assert todo("attachment", "add", ids["Préparer la revue"], str(piece), "--comment", "à imprimer").code == 0
+    assert todo("view", "save", "urgent", "list", "--prio", "high").code == 0
 
     app = serveur.creer_application(token=JETON)
     http = make_server("127.0.0.1", 0, app, threaded=True)
@@ -97,7 +103,8 @@ def violations(page, contexte):
             for v in resultat["violations"]]
 
 
-PAGES = ["/", "/board", "/agenda", "/agenda?days=30", "/inbox", "/stats", "/archive", "/projects", "/sync", "/views/inexistante"]
+PAGES = ["/", "/board", "/agenda", "/agenda?days=30", "/inbox", "/stats", "/archive", "/projects", "/sync", "/views/inexistante",
+         "/views", "/views/urgent", "/?status=blocked"]
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -141,6 +148,10 @@ def test_etats_ouverts_sans_violation(navigateur, site, theme):
     page.keyboard.press("?")
     page.wait_for_selector("#aide-clavier[open]")
     trouvees += violations(page, f"{theme} aide des raccourcis")
+    page.keyboard.press("Escape")
+    page.click(".enregistrer-vue > summary")
+    page.wait_for_selector(".enregistrer-vue[open] #v-nom")
+    trouvees += violations(page, f"{theme} enregistrer la vue")
     assert not trouvees, "\n".join(trouvees)
 
 

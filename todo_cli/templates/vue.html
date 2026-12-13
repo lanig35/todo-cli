@@ -2,7 +2,8 @@
 {% from '_macros.html' import tableau, barre_lot with context %}
 {% block titre %}Vue {{ nom }}{% endblock %}
 {% block contenu %}
-<h1 class="h3 mb-3">Vue « {{ nom }} »</h1>
+<div class="d-flex flex-wrap align-items-baseline gap-3 mb-3"><h1 class="h3 mb-0">Vue « {{ nom }} »</h1>
+  <a class="small" href="{{ url_for('page_vues') }}#vue-{{ nom }}">Renommer ou supprimer</a></div>
 <div class="card shadow-sm"><div class="card-body p-2 p-md-3">
 {% if taches is not none %}{% if taches %}{{ barre_lot(chemin) }}{% endif %}{{ tableau(taches, chemin, selection=True) }}
 {% else %}<pre class="mb-0">{{ brut|tojson(indent=2) }}</pre>{% endif %}

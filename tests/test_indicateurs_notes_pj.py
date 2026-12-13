@@ -56,10 +56,11 @@ def test_web_les_indicateurs_pointent_vers_la_fiche(web, fichiers):
 def test_web_fiche_nombres_dans_les_titres(web, fichiers):
     t = _garnir(web.todo, "Riche", 3, ("a.txt", "b.txt"), fichiers)
     fiche = web.get(f"/tasks/{t['id']}").text
-    assert re.search(r'id="notes">Notes <span[^>]*>3</span>', fiche) and re.search(r'id="pieces">Pièces jointes <span[^>]*>2</span>', fiche)
+    assert re.search(r'id="notes">Notes <span[^>]*>3</span>', fiche) and re.search(r'id="titre-pieces">Pièces jointes <span[^>]*>2</span>', fiche)
     v = une_web(web, "Vide")
     fiche = web.get(f"/tasks/{v['id']}").text
-    assert re.search(r'id="notes">Notes\s*</h2>', fiche) and 'id="pieces"' not in fiche
+    # 4.43.0 : la section des pièces jointes est toujours là (pour en joindre), sans compteur quand elle est vide
+    assert re.search(r'id="notes">Notes\s*</h2>', fiche) and re.search(r'id="titre-pieces">Pièces jointes</h2>', fiche)
 
 
 def test_web_agenda_et_vues_montrent_aussi_les_indicateurs(web):

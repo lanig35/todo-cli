@@ -11,12 +11,14 @@ import datetime
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
+import tempfile
 import time
 from urllib.parse import quote
 
-from . import reglages, sources, web_dates, web_graphiques
+from . import pieces_jointes, reglages, sources, web_dates, web_graphiques
 from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
 _TRIS = ("alpha", "status", "priority", "due")
@@ -28,11 +30,15 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
              "clear": "Tâche marquée comme triée.", "step_add": "Étape(s) ajoutée(s).", "step_done": "Étape cochée.",
              "step_undone": "Étape décochée.", "step_edit": "Étape modifiée.", "step_move": "Étape déplacée.",
              "step_remove": "Étape supprimée.", "restore": "Tâche remise dans la liste.",
-             "purge": "Tâche supprimée définitivement de l'archive.", "revert": "Version restaurée."}
+             "purge": "Tâche supprimée définitivement de l'archive.", "revert": "Version restaurée.",
+             "attach_add": "Pièce jointe ajoutée.", "attach_remove": "Pièce jointe retirée.",
+             "after": "Dépendances modifiées."}
 # Actions qu'on peut annuler depuis le message qui les confirme (bouton « Annuler », POST /undo) : toutes les écritures
 # d'un seul projet. Pas `move` (deux projets touchés, `undo` n'en rétablirait qu'un) ni `purge` (présentée comme définitive).
 _ANNULABLES = {"done", "undone", "start", "unstart", "postpone", "delete", "edit", "add", "note", "clear", "restore",
-               "revert", "capture", "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove"}
+               "revert", "capture", "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove",
+               # pièces jointes : un fichier retiré va à la corbeille, d'où `undo` le reprend (pieces_jointes.py)
+               "attach_add", "attach_remove", "after"}
 # Actions groupées (cases à cocher des listes) : une seule commande pour toutes les tâches cochées, donc une seule
 # sauvegarde et un seul « Annuler ». Valeur : (commande, options fixes, accord au singulier, au pluriel).
 _ACTIONS_LOT = {
@@ -49,6 +55,15 @@ _ACTIONS_LOT = {
     "clear": (["inbox", "clear"], [], "marquée comme triée", "marquées comme triées"),
 }
 MAX_LOT = 500                                         # tâches cochées au plus par envoi
+_RE_TELEVERSEMENT = re.compile(r"^/tasks/[^/]+/attachments$")
+
+
+def _disposition(nom):
+    """En-tête Content-Disposition d'un téléchargement : nom ASCII de repli, et le vrai nom en UTF-8 (RFC 6266)."""
+    repli = "".join(c for c in nom if 32 <= ord(c) < 127 and c not in '"\\;') or "piece"
+    return f"attachment; filename=\"{repli}\"; filename*=UTF-8''{quote(nom, safe='')}"
+
+
 _GESTES_ETAPE = {"done": "step_done", "undone": "step_undone", "edit": "step_edit", "move": "step_move", "remove": "step_remove"}
 # Tout vient du serveur lui-même (Bootstrap et polices dans static/vendor/ depuis 4.37.0) : aucune origine extérieure.
 _CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; "
@@ -148,7 +163,7 @@ def enregistrer(app, moteur, token):
                 "annulation": annulation_possible(),
                 # choix d'affichage ([web] theme, density) : lus à chaque page, appliqués par <html> et <body>
                 "theme": reglages.obtenir("web", "theme"), "densite": reglages.obtenir("web", "density"),
-                "source_libelle": sources.libelle, "connecte": bool(session.get("ok")), "chemin": request.full_path.rstrip("?"), "version": __import__("todo_cli").__version__}
+                "source_libelle": sources.libelle, "taille_lisible": pieces_jointes.taille_lisible, "connecte": bool(session.get("ok")), "chemin": request.full_path.rstrip("?"), "version": __import__("todo_cli").__version__}
 
     # ------------------------------------------------------------------ annulation (« Annuler » dans le message)
     def annulation_possible():
@@ -258,6 +273,13 @@ def enregistrer(app, moteur, token):
     @app.before_request
     def garde():
         chemin = request.path
+        if request.method == "POST" and _RE_TELEVERSEMENT.match(chemin):
+            # téléversement d'une pièce jointe : la limite est [attachments] max_size (+ 64 Ko pour le reste du formulaire),
+            # pas [server] max_body ; avec Flask < 3.1 la limite par requête n'existe pas et max_body s'applique
+            try:
+                request.max_content_length = reglages.obtenir("attachments", "max_size") * 1024 * 1024 + 65536
+            except AttributeError:
+                pass
         if chemin.startswith(PREFIXE) or chemin.startswith("/static/") or chemin == "/favicon.ico":
             return None
         if request.method == "POST":
@@ -467,6 +489,8 @@ def enregistrer(app, moteur, token):
             options.append(f"--status={statut}")
         elif statut == "waiting":           # tâches masquées jusqu'à leur date de début (`--wait`)
             options += ["--status=todo", "--waiting"]
+        elif statut in ("blocked", "ready"):  # à faire qui attendent une dépendance (`--after`), ou qui n'en attendent aucune
+            options += ["--status=todo", f"--{statut}"]
         if request.args.get("q", "").strip():
             options.append(f"--search={request.args['q'].strip()}")
         if request.args.get("tag", "").strip():
@@ -514,7 +538,15 @@ def enregistrer(app, moteur, token):
     @app.get("/tasks/<id_>")
     def detail(id_):
         tache = moteur.json(["show"], projet_actif(), positionnels=[identifiant(id_)])
-        return render_template("detail.html", t=tache, etag=etag_de(tache))
+        # dépendances (4.43.0) : titres de celles dont elle dépend, tâches qu'elle bloque, et candidates pour en ajouter
+        toutes = moteur.json(["list"], projet_actif(), ["--limit=0", "--with-waiting"])
+        par_id = {t["id"]: t for t in toutes if isinstance(t, dict)}
+        apres = [par_id.get(d, {"id": d, "titre": d[:8], "statut": "?"}) for d in (tache.get("apres") or [])]
+        bloque = [t for t in par_id.values() if tache["id"] in (t.get("apres") or []) and t.get("statut") == "A FAIRE"]
+        candidates = sorted((t for t in par_id.values() if t.get("statut") == "A FAIRE" and t["id"] != tache["id"]
+                             and t["id"] not in (tache.get("apres") or [])), key=lambda t: t["titre"].lower())
+        return render_template("detail.html", t=tache, etag=etag_de(tache), apres=apres, bloque=bloque, candidates=candidates,
+                               max_piece=reglages.obtenir("attachments", "max_size"))
 
     @app.get("/tasks/<id_>/history")
     def page_historique(id_):
@@ -581,6 +613,70 @@ def enregistrer(app, moteur, token):
         resultat = moteur.json(["view", "run"], projet_actif(), fin=[nom, "--format=json"])
         liste = resultat if isinstance(resultat, list) and all(isinstance(x, dict) and "titre" in x for x in resultat) else None
         return render_template("vue.html", nom=nom, taches=liste, brut=None if liste is not None else resultat)
+
+    # ------------------------------------------------------------------ gérer les vues (4.43.0)
+    # Les vues sont des préférences (views.json, à côté de la base) : `undo` ne les couvre pas, d'où les confirmations.
+    @app.get("/views")
+    def page_vues():
+        return render_template("vues.html", vues=moteur.json(["view", "list"], projet_actif()).get("vues", []))
+
+    @app.post("/views")
+    def form_enregistrer_vue():
+        """Enregistre les filtres de la liste (`status`, `q`, `tag`, `prio`, `sort`) comme vue : `view save NOM list …`."""
+        f = request.form
+        nom = f.get("nom", "").strip()
+        if not _RE_VUE.match(nom):
+            flash("Nom de vue : lettres, chiffres, - et _ seulement.", "danger")
+            return retour(url_for("accueil"))
+        statut = f.get("status", "todo")
+        args = ["list"]
+        if statut in ("todo", "done"):         # « all » : sans --status
+            args.append(f"--status={statut}")
+        elif statut == "waiting":
+            args += ["--status=todo", "--waiting"]
+        elif statut in ("blocked", "ready"):
+            args += ["--status=todo", f"--{statut}"]
+        for champ, option in (("q", "--search"), ("tag", "--tag")):
+            if f.get(champ, "").strip():
+                args.append(f"{option}={f[champ].strip()}")
+        if f.get("prio") in _PRIORITES:
+            args.append(f"--prio={f['prio']}")
+        if f.get("sort", "").strip():
+            args.append(f"--sort={f['sort'].strip()}")
+        options = ["--replace"] if f.get("remplacer") else []
+        try:
+            ecrire(["view", "save"], options, [nom, *args])
+        except ErreurApi as e:
+            flash(e.message + (" Cochez « Remplacer » pour l'écraser." if "existe" in e.message else ""), "danger")
+            return retour(url_for("accueil"))
+        flash(f"Vue « {nom} » enregistrée.", "success")
+        return redirect(url_for("page_vue", nom=nom))
+
+    @app.post("/views/<nom>/rename")
+    def form_renommer_vue(nom):
+        nouveau = request.form.get("nouveau", "").strip()
+        if not _RE_VUE.match(nom) or not _RE_VUE.match(nouveau):
+            flash("Nom de vue : lettres, chiffres, - et _ seulement.", "danger")
+            return redirect(url_for("page_vues"))
+        try:
+            ecrire(["view", "rename"], [], [nom, nouveau])
+        except ErreurApi as e:
+            flash(e.message, "danger")
+            return redirect(url_for("page_vues"))
+        flash(f"Vue « {nom} » renommée en « {nouveau} ».", "success")
+        return redirect(url_for("page_vues"))
+
+    @app.post("/views/<nom>/delete")
+    def form_supprimer_vue(nom):
+        if not _RE_VUE.match(nom):
+            raise ErreurApi(404, "not_found", "Vue inconnue.")
+        try:
+            ecrire(["view", "remove"], [], [nom])
+        except ErreurApi as e:
+            flash(e.message, "danger")
+            return redirect(url_for("page_vues"))
+        flash(f"Vue « {nom} » supprimée.", "success")
+        return redirect(url_for("page_vues"))
 
     # ------------------------------------------------------------------ archive
     def tache_archivee(id_):
@@ -720,6 +816,70 @@ def enregistrer(app, moteur, token):
             return retour(url_for("detail", id_=id_))
         return tenter("note", lambda: ecrire(["task", "edit"], options_modification({"note": texte}) + ["-y"], [id_]),
                       url_for("detail", id_=id_))
+
+    # ------------------------------------------------------------------ pièces jointes (4.43.0)
+    @app.post("/tasks/<id_>/attachments")
+    def form_joindre(id_):
+        """Téléverse un fichier et le joint par `attachment add` (copie dans le stockage de la tâche)."""
+        id_ = identifiant(id_)
+        defaut = url_for("detail", id_=id_) + "#pieces"
+        fichier = request.files.get("fichier")
+        nom = os.path.basename((fichier.filename or "").replace("\\", "/")).strip() if fichier else ""
+        if not nom or nom in (".", ".."):
+            flash("Choisissez un fichier.", "info")
+            return retour(defaut)
+        commentaire = request.form.get("commentaire", "").strip()[:200]
+        with tempfile.TemporaryDirectory(prefix="todo-televersement-") as dossier:
+            chemin = os.path.join(dossier, nom)
+            fichier.save(chemin)
+            options = [f"--comment={commentaire}"] if commentaire else []
+            return tenter("attach_add", lambda: ecrire(["attachment", "add"], options, [id_, chemin]), defaut)
+
+    @app.get("/tasks/<id_>/attachments/<int:numero>")
+    def telecharger_piece(id_, numero):
+        """Télécharge la pièce n° `numero` : `attachment save` dans un dossier temporaire, puis envoi en pièce jointe
+        (jamais affichée dans la page : un HTML ou un SVG joint ne s'exécute pas sous l'origine du site)."""
+        id_ = identifiant(id_)
+        tache = moteur.json(["show"], projet_actif(), positionnels=[id_])
+        pieces = tache.get("pieces_jointes") or []
+        if not 1 <= numero <= len(pieces):
+            raise ErreurApi(404, "not_found", "Pièce jointe introuvable.")
+        with tempfile.TemporaryDirectory(prefix="todo-telechargement-") as dossier:
+            moteur.json(["attachment", "save"], projet_actif(), [f"--to={dossier}", "--force"], positionnels=[id_, str(numero)])
+            noms = os.listdir(dossier)
+            if len(noms) != 1:
+                raise ErreurApi(500, "internal", "Pièce jointe illisible.")
+            with open(os.path.join(dossier, noms[0]), "rb") as entree:
+                contenu = entree.read()
+        reponse = make_response(contenu)
+        reponse.headers["Content-Type"] = "application/octet-stream"
+        reponse.headers["Content-Disposition"] = _disposition(pieces[numero - 1].get("nom") or noms[0])
+        reponse.headers["X-Content-Type-Options"] = "nosniff"
+        return reponse
+
+    @app.post("/tasks/<id_>/attachments/<int:numero>/remove")
+    def form_retirer_piece(id_, numero):
+        id_ = identifiant(id_)
+        return tenter("attach_remove", lambda: ecrire(["attachment", "remove"], [], [id_, str(numero)]),
+                      url_for("detail", id_=id_) + "#pieces")
+
+    # ------------------------------------------------------------------ dépendances (4.43.0)
+    @app.post("/tasks/<id_>/after")
+    def form_dependance(id_):
+        """Ajoute ou retire une tâche à faire d'abord : `task edit --after` (qui remplace la liste entière)."""
+        id_ = identifiant(id_)
+        defaut = url_for("detail", id_=id_) + "#dependances"
+        geste, cible = request.form.get("geste", ""), request.form.get("cible", "").strip()
+        if geste not in ("add", "remove") or not cible:
+            flash("Choisissez une tâche." if geste == "add" else "Action inconnue.", "info")
+            return retour(defaut)
+        cible = identifiant(cible)
+        actuelles = moteur.json(["show"], projet_actif(), positionnels=[id_]).get("apres") or []
+        nouvelles = [d for d in actuelles if d != cible] + ([cible] if geste == "add" and cible not in actuelles else [])
+        if nouvelles == actuelles:
+            flash("Rien à faire (déjà dans cet état ?).", "info")
+            return retour(defaut)
+        return tenter("after", lambda: ecrire(["task", "edit"], [f"--after={','.join(nouvelles)}", "-y"], [id_]), defaut)
 
     @app.post("/tasks/<id_>/delete")
     def form_supprimer(id_):
