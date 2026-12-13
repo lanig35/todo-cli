@@ -58,7 +58,7 @@ def charger():
         return {}
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise ErreurVue("views_file_invalid", f"fichier des vues illisible : {chemin()} ({e}). Corrigez-le ou supprimez-le ; "
-                                               "il n'est pas modifié.", fichier=chemin())
+                                               "il n'est pas modifié.", fichier=chemin()) from None
 
 
 def _ecrire(vues):
@@ -77,7 +77,7 @@ def _ecrire(vues):
             os.remove(tmp)
         except OSError:
             pass
-        raise ErreurVue("views_write_error", f"impossible d'écrire {chemin()} : {e.strerror or e}", fichier=chemin())
+        raise ErreurVue("views_write_error", f"impossible d'écrire {chemin()} : {e.strerror or e}", fichier=chemin()) from None
 
 
 def noms_pour_completion(projet=None):

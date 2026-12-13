@@ -255,7 +255,7 @@ def _pieces(brutes, archivees, projet):
                 constats.append(constat("avertissement", "attachment_modified", f"pièce {numero} « {p['nom']} » : {detail}", projet, projet, t["id"], t["titre"]))
             elif etat == "en_corbeille":
                 constats.append(constat("info", "attachment_in_trash", f"pièce {numero} « {p['nom']} » : {detail}", projet, projet, t["id"], t["titre"]))
-    for id_, nom, chemin in pieces_jointes._orphelins(taches):
+    for id_, _nom, chemin in pieces_jointes._orphelins(taches):
         constats.append(constat("avertissement", "attachment_orphan", f"fichier {chemin} : aucune pièce ne le référence (`attachment gc`, ou à supprimer à la main)", projet, projet, id_, None))
     return constats
 

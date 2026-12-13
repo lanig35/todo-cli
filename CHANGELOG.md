@@ -3,6 +3,35 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.46.0] - 2026-12-13
+
+**Python 3.13 minimum ; vérification du code par ruff ; comparaison MQTT / RabbitMQ.**
+
+### Modifié
+
+- **Python 3.13 ou plus est requis** (`requires-python = ">=3.13"`, avant `>=3.11`). Seule la 3.13 était testée par l'intégration
+  continue ; la 3.11 n'est plus prise en charge.
+- Les erreurs traduites en message pour l'utilisateur (arguments de la ligne de commande, relève IMAP, vues enregistrées, courriel
+  refusé) ne portent plus l'exception d'origine en contexte (`raise … from None`) : même message, trace plus courte en cas d'erreur
+  non rattrapée.
+
+### Ajouté
+
+- **ruff** : configuration dans `pyproject.toml` (`[tool.ruff]`, règles E, F, B et UP ; lignes larges, plusieurs instructions par
+  ligne, lambdas nommées, noms `l`/`O`/`I` et `zip()` sans `strict=` écartés ; dans les tests, fixtures importées tolérées), ruff dans
+  l'extra `dev`, job `ruff` dans l'intégration continue (constats affichés sur les lignes de la PR). README : section « Tests ».
+- **`docs/mqtt-vs-amqp.md`** : comparaison des connecteurs MQTT et RabbitMQ (modèles, fonctions de todo de chaque côté, perte,
+  doublons, refus, durée de vie, droits, code et tests, lequel choisir selon l'usage, essai côte à côte). Liens depuis le README,
+  `docs/mqtt.md` et `docs/amqp.md`.
+
+### Corrigé
+
+- `todo amqp watch` avec plusieurs motifs `-k` : la fonction passée pour lier la file recevait le motif par la variable de boucle
+  (B023) ; elle le reçoit désormais en argument. Sans effet constaté (la fonction est appelée tout de suite), mais fragile.
+- Code mort retiré : imports inutiles, variables jamais lues (`nb_modifiees` dans `task edit`, `resultats` dans `sync --pull`),
+  variables de boucle inutilisées renommées, `f`-strings sans champ, imports en milieu de fichier dans `tests/test_hooks.py`.
+  Syntaxe modernisée (`X | None`, `tuple[…]`, `TimeoutError` au lieu de `socket.timeout`, `datetime.UTC`).
+
 ## [4.45.0] - 2026-12-13
 
 **Aperçu de la saisie rapide : CLI, API et interface web.**
@@ -1850,6 +1879,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.46.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.46.0
 [4.45.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.45.0
 [4.44.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.44.1
 [4.44.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.44.0

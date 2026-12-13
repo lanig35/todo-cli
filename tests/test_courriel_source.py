@@ -1,6 +1,6 @@
 """Champ `source` : l'origine d'un courriel reçu (expéditeur, adresse, date d'envoi, Message-ID), hors de la description."""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import pytest
 
@@ -35,7 +35,7 @@ def test_source_date_sans_fuseau_gardee_telle_quelle(todo):
 
 def test_source_date_avec_fuseau_en_heure_locale(todo):
     t = recue(todo, extra={"Date": "Sat, 05 Dec 2026 14:02:00 +0000"})
-    attendu = datetime(2026, 12, 5, 14, 2, tzinfo=timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M")
+    attendu = datetime(2026, 12, 5, 14, 2, tzinfo=UTC).astimezone().strftime("%Y-%m-%d %H:%M")
     assert t["source"]["date"] == attendu
 
 

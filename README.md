@@ -50,7 +50,7 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 
 ## Installation
 
-Python 3.11 ou plus est requis (développé avec Python 3.13). Aucune dépendance obligatoire.
+Python 3.13 ou plus est requis. Aucune dépendance obligatoire.
 
 **Avec pipx (recommandé)** : la commande `todo` est installée dans un environnement isolé.
 
@@ -1047,6 +1047,9 @@ todo amqp ai-worker --name gpu-1          # [ai] via = amqp : un worker IA (clé
 
 Préparation de RabbitMQ (vhost, utilisateur, droits, pare-feu Windows), topologie expliquée et tests avec un vrai broker :
 [`docs/amqp.md`](docs/amqp.md).
+
+MQTT ou RabbitMQ ? Ce que fait chaque connecteur, les mêmes problèmes résolus de deux façons, et lequel choisir selon l'usage :
+[`docs/mqtt-vs-amqp.md`](docs/mqtt-vs-amqp.md).
 
 ### API REST
 
@@ -2915,16 +2918,21 @@ python -m pytest -n auto              # suite complète en parallèle (≈ 1 700
 version. Le sous-ensemble `smoke` est défini dans `tests/conftest.py` : les fichiers courts en entier, les 3 premiers tests (cas
 nominaux) des autres, et quelques tests bout en bout. Pour trouver les tests lents : `python -m pytest --durations=20 -n auto`.
 
-Le fichier `pyproject.toml` décrit le paquet (nom, extras, commande `todo`) et la configuration de pytest.
+**Vérification statique** avec [ruff](https://docs.astral.sh/ruff/) (installé par l'extra `dev`) : `ruff check .` signale imports
+inutiles, variables jamais lues, exceptions mal enchaînées, syntaxe à moderniser… ; `ruff check --fix .` corrige ce qui peut l'être
+sans risque. Règles retenues (E, F, B, UP) et exceptions dans `pyproject.toml`, section `[tool.ruff]`. Le code n'est pas formaté par
+ruff (`ruff format` n'est pas utilisé).
+
+Le fichier `pyproject.toml` décrit le paquet (nom, extras, commande `todo`) et la configuration de pytest et de ruff.
 La version n'y est écrite nulle part : elle est lue dans `todo_cli/__init__.py`, comme `todo --version` et
 le CHANGELOG.
 
 ### Intégration continue
 
-Le workflow `.github/workflows/tests.yml` lance la suite sur Python 3.13 (Debian 13)
+Le workflow `.github/workflows/tests.yml` lance `ruff check` (job `ruff`) et la suite sur Python 3.13 (Debian 13)
 à chaque PR et à chaque push sur `main`. Un nouveau push sur une branche annule l'exécution précédente.
 Pour exiger un résultat vert avant la fusion : *Settings → Branches → Branch protection rules → Require
-status checks to pass* (cocher `pytest (Python 3.13)`).
+status checks to pass* (cocher `ruff` et `pytest (Python 3.13)`).
 
 ## Stockage
 

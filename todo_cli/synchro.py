@@ -45,7 +45,7 @@ VERSION_MINIMALE = (4, 5, 0)    # la référence doit connaître l'archive (GET 
 
 def fichier_etat(url, projet_distant):
     """Point de reprise du couple (serveur, projet distant) pour le projet local courant."""
-    empreinte = hashlib.sha1(f"{url.rstrip('/')}\n{projet_distant}".encode("utf-8")).hexdigest()[:10]
+    empreinte = hashlib.sha1(f"{url.rstrip('/')}\n{projet_distant}".encode()).hexdigest()[:10]
     return os.path.join(config.DB_DIR, f"sync_{empreinte}.json")
 
 
@@ -427,7 +427,7 @@ def tirer(url=None, projet_distant=None, complet=False, simuler=False):
             if bilan["resultats"].get(identifiant, {}).get("statut") == "supprimee":
                 nouvelle.pop(identifiant, None)
         _ecrire_etat(fichier, url_effective, projet_distant, dernier, nouvelle)
-    resultats = bilan.pop("resultats")
+    bilan.pop("resultats")                # détail par tâche, interne : pas dans le résumé renvoyé
     journal.noter(pulled=bilan["ajoutees"] + bilan["mises_a_jour"], deleted_by_sync=bilan["supprimees"],
                   overwritten=len(bilan["ecrasees"]) or None, merged=bilan["fusionnees"] or None,
                   full=lecture_complete or None, dry_run=simuler or None)

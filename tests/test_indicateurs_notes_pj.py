@@ -112,7 +112,7 @@ def test_tui_fiche_compte_les_pieces():
 
 # ---------------------------------------------------------------- TUI : bout en bout
 def test_tui_liste_recue_du_serveur_porte_les_compteurs(hote, fichiers):
-    t = _garnir(hote.todo, "Riche", 2, ("a.txt",), fichiers)
+    _garnir(hote.todo, "Riche", 2, ("a.txt",), fichiers)
     e = Etat(hote.client())
     e.charger()
     courante = e.courante()

@@ -1,8 +1,13 @@
 """Hooks : commande lancée après une modification (réglages [hooks])."""
+import http.server
 import json
 import os
-import sys
+import socket
 import stat
+import sys
+import threading
+import time
+from pathlib import Path
 
 import pytest
 
@@ -200,9 +205,6 @@ def test_hook_de_suppression_silencieux(hook):
 
 
 # ------------------------------------------------------------------ webhook HTTP
-import http.server
-import threading
-import time
 
 
 class Serveur:
@@ -376,9 +378,6 @@ def test_webhook_via_fichier_de_configuration(hook, serveur):
 
 
 # ------------------------------------------------------------------ exemple Redis (faux serveur RESP)
-import socket
-import sys
-from pathlib import Path
 
 REDIS_HOOK = Path(__file__).resolve().parent.parent / "examples" / "hooks" / "redis_hook.py"
 
@@ -460,7 +459,7 @@ def test_hook_apres_peut_appeler_todo(hook, tmp_path):
     """Régression : le verrou de la base était tenu pendant les hooks, un `todo` lancé par le hook attendait 10 s puis échouait."""
     from outils import SCRIPT
     sortie = tmp_path / "liste.log"
-    appel = script_appelant = tmp_path / "appelle_todo.sh"
+    appel = tmp_path / "appelle_todo.sh"
     appel.write_text(f'#!/bin/sh\n"{sys.executable}" -B "{SCRIPT}" list --format plain > {sortie}\n"{sys.executable}" -B "{SCRIPT}" add "Creee par le hook" >> {sortie}\n')
     appel.chmod(appel.stat().st_mode | stat.S_IEXEC)
     debut = time.time()

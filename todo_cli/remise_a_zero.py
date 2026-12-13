@@ -79,7 +79,7 @@ def reinitialiser_tout(garder_projets=False, oui=False):
         return True
 
     print(f" {couleurs.CLR_DEL}⚠️ DANGER :{couleurs.CLR_RESET} remise à zéro COMPLÈTE de {config.dossier()}")
-    for nom, a, b, c, syncs in effectifs:
+    for nom, a, b, c, _syncs in effectifs:
         print(f"    {nom:<20} {a} à faire, {b} terminée(s), {c} archivée(s)")
     print(f"    Déplacé dans {destination} : listes, archives, historique, journal des changements, sauvegardes, pièces jointes"
           + ("." if garder_projets else ", et les projets autres que 'default'."))

@@ -106,7 +106,12 @@ class Todo:
 
     def pty(self, *args, lignes=24, colonnes=80, env=None, stderr_vers=None, delai=20):
         """Exécute le programme avec un vrai terminal (TTY) comme sortie standard."""
-        import fcntl, pty, select, struct, termios, time
+        import fcntl
+        import pty
+        import select
+        import struct
+        import termios
+        import time
         maitre, esclave = pty.openpty()
         fcntl.ioctl(esclave, termios.TIOCSWINSZ, struct.pack("HHHH", lignes, colonnes, 0, 0))
         err = open(stderr_vers, "wb") if stderr_vers else esclave

@@ -119,7 +119,7 @@ def adresse_sure(cible, defaut="/"):
 
 
 def enregistrer(app, moteur, token):
-    from flask import flash, g, get_flashed_messages, make_response, redirect, render_template, request, session, url_for
+    from flask import flash, g, make_response, redirect, render_template, request, session, url_for
     from markupsafe import Markup
     from . import config
 

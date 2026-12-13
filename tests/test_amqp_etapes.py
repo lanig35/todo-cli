@@ -209,7 +209,7 @@ def test_rejects_id(todo, rabbit):
 
 def test_rejects_edit(todo, rabbit, tmp_path):
     rejet_json(todo, rabbit, '{"titre": "Vélo", "date_echeance": "jamais"}', "ccc-3")
-    editeur = f"sed -i s/jamais/demain/"
+    editeur = "sed -i s/jamais/demain/"
     r = todo("amqp", "rejects", "--id", "ccc", "--edit", env=rabbit.env(EDITOR=editeur, VISUAL=None))
     assert r.code == 0, r.texte
     assert "Message ccc-3 corrigé et republié sur todo.taches (clé « default ») ; l'original est retiré." in r.sortie

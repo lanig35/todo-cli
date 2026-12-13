@@ -195,7 +195,7 @@ def test_precedence_du_niveau(jr):
 ])
 def test_refus(jr, args, raison):
     jr("add", "Base")
-    r = jr(*args)
+    jr(*args)
     assert f"refus reason={raison}" in jr.derniere() or any(f"refus reason={raison}" in l for l in jr.lignes()[1:])
     assert all(l.startswith(("INFO", "WARNING")) for l in jr.lignes())
 
@@ -315,7 +315,7 @@ def faux_syslog(tmp_path):
         try:
             while True:
                 recus.append(serveur.recv(65536).decode("utf-8"))
-        except socket.timeout:
+        except TimeoutError:
             return recus
 
     yield chemin, lire

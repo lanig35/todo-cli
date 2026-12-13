@@ -9,6 +9,8 @@ Ce document décrit l'installation du broker, la configuration de todo et ce qui
 écrit à la main (`todo_cli/mqtt.py`, aucune dépendance) : la dernière partie détaille les paquets échangés, octet par octet, et
 `todo mqtt watch --hex` les montre en direct.
 
+Pour comparer avec le connecteur RabbitMQ (ce que chacun fait, et lequel choisir) : [`mqtt-vs-amqp.md`](mqtt-vs-amqp.md).
+
 ## Ce qui est publié
 
 Après chaque commande qui modifie quelque chose (`add`, `done`, `task start`, `undo`, `import`…), todo publie un message **retenu**

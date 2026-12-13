@@ -8,7 +8,7 @@ import shutil
 import sys
 from datetime import datetime
 from . import config
-from . import couleurs, garde, historique, journal, revision, tombes
+from . import couleurs, garde, journal, revision, tombes
 from .stockage import _charger_taches, _lire_archive, _lire_taches, _normaliser_tache
 
 
@@ -308,7 +308,7 @@ def annuler_derniere_action():
         numero, cible = "1", plus_recent
 
     phrases = (_resume_differences(actuel[0], cible[0]) + _resume_differences(actuel[1], cible[1], vers_la_liste=False))
-    print(f" ↩️  Annulation de la dernière modification : "
+    print(" ↩️  Annulation de la dernière modification : "
           + (" ; ".join(phrases) if phrases else "aucune différence visible dans les tâches") + ".")
     restaurer_base(numero, confirmer=False)
     print(f"    {couleurs.CLR_DIM}Relancez 'undo' pour rétablir ce qui vient d'être annulé.{couleurs.CLR_RESET}")
