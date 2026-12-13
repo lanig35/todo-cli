@@ -152,6 +152,14 @@ def test_etats_ouverts_sans_violation(navigateur, site, theme):
     page.click(".enregistrer-vue > summary")
     page.wait_for_selector(".enregistrer-vue[open] #v-nom")
     trouvees += violations(page, f"{theme} enregistrer la vue")
+    # aperçu de la saisie rapide (4.45.0) : pastilles sous le champ de capture, puis la zone de la boîte (liste)
+    page.fill("input[aria-label='Capture rapide']", "Appeler Paul demain !high #pro ~weekly 2020-01-01")
+    page.wait_for_selector("#apercu-capture .apercu-avertissement")
+    trouvees += violations(page, f"{theme} aperçu de la capture")
+    page.goto(site["url"] + "/inbox")
+    page.fill("#c-texte", "Appeler Paul demain !high\n  - relire\nIdée #blog\ndemain !low")
+    page.wait_for_selector("#apercu-boite ol")
+    trouvees += violations(page, f"{theme} aperçu de la boîte")
     assert not trouvees, "\n".join(trouvees)
 
 

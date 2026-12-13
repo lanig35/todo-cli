@@ -700,6 +700,75 @@
         }
       }
     },
+    "/parse": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tâches"
+        ],
+        "operationId": "parseQuickEntry",
+        "summary": "Aperçu de la saisie rapide",
+        "description": "Ce que `POST /tasks` (avec `saisie_rapide`) ou `POST /inbox` (`inbox=true`) comprendrait de `text` : titre, échéance, priorité, tags, récurrence, et des avertissements. Rien n'est créé ; ne lit pas la base. Autorisé au jeton de lecture.",
+        "parameters": [
+          {
+            "name": "text",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "description": "Titre en saisie rapide."
+          },
+          {
+            "name": "literal",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Rien n'est interprété (comme `saisie_rapide: false`)."
+          },
+          {
+            "name": "inbox",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Comme une capture dans la boîte : ajoute son tag."
+          },
+          {
+            "name": "keep",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Champs donnés à part, séparés par des virgules (`due`, `prio`, `tags`, `repeat`) : leurs marqueurs restent dans le titre."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Aperçu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApercuSaisie"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
     "/archive": {
       "get": {
         "security": [
@@ -4452,6 +4521,103 @@
                   "type": "string"
                 }
               }
+            }
+          }
+        }
+      },
+      "ApercuSaisie": {
+        "type": "object",
+        "description": "Ce que la saisie rapide comprendrait d'un titre (`todo task parse --format json`). Rien n'est créé.",
+        "properties": {
+          "texte": {
+            "type": "string"
+          },
+          "titre": {
+            "type": "string",
+            "description": "Titre qui serait enregistré."
+          },
+          "compris": {
+            "type": "boolean",
+            "description": "Au moins un marqueur reconnu."
+          },
+          "litteral": {
+            "type": "boolean"
+          },
+          "boite": {
+            "type": "boolean"
+          },
+          "echeance": {
+            "type": "string",
+            "nullable": true
+          },
+          "echeance_texte": {
+            "type": "string",
+            "nullable": true
+          },
+          "priorite": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "high",
+              "medium",
+              "low",
+              null
+            ]
+          },
+          "priorite_effective": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "priorite_libelle": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recurrence": {
+            "type": "string",
+            "nullable": true
+          },
+          "recurrence_libelle": {
+            "type": "string",
+            "nullable": true
+          },
+          "jetons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "texte": {
+                  "type": "string"
+                },
+                "nature": {
+                  "type": "string",
+                  "enum": [
+                    "titre",
+                    "echeance",
+                    "priorite",
+                    "tag",
+                    "recurrence"
+                  ]
+                },
+                "ignore": {
+                  "type": "boolean",
+                  "description": "Marqueur remplacé par le dernier de même nature."
+                }
+              }
+            }
+          },
+          "avertissements": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }

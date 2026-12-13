@@ -343,6 +343,11 @@ def _args_colonnes(p):
                         "(placé en tête s'il manque). Défaut : id,status,prio,due,tags,title,notes (ou [general] columns)")
 
 
+def _commande_parse(args):
+    from .saisie import commande_apercu
+    return commande_apercu(args.texte, args.literal, args.inbox, args.keep, args.format)
+
+
 def _ligne_changement(e):
     cible = e.get("id", "")[:8] or f"({e.get('command', '')})"
     titre = f"  {e['task']['titre']}" if e.get("task") else ""
@@ -846,6 +851,16 @@ def _args_reset(p):
     p.add_argument('-y', '--yes', action='store_true', help="Avec --full : ne pas demander la confirmation")
 
 
+def _args_parse(p):
+    p.add_argument('texte', nargs='+', help="Titre en saisie rapide, entre guillemets : 'Appeler Paul demain !high #pro' ; "
+                                         "plusieurs titres : un aperçu chacun (en JSON : une liste)")
+    p.add_argument('--literal', action='store_true', help="Comme `add --literal` : rien n'est extrait")
+    p.add_argument('--inbox', action='store_true', help="Comme `inbox add` : ajoute le tag de la boîte")
+    p.add_argument('--keep', metavar='CHAMPS', default='',
+                   help="Champs donnés à part (due,prio,tags,repeat) : leurs marqueurs restent dans le titre, comme avec `add --due` etc.")
+    p.add_argument('--format', choices=FORMATS, default=None, help='Format de sortie (voir `todo --help`)')
+
+
 def _args_status(p):
     p.add_argument('--format', choices=FORMATS, default=None, help='Format de sortie (voir `todo --help`)')
 
@@ -1270,6 +1285,7 @@ _ARCHIVE_DEFAUTS = dict(ids=[], anciennete=None, tags_archive=None, purge=False,
 _GROUPES = [
     ('task', "Créer, consulter et faire avancer les tâches", [
         ('add', 'add', _args_add, 'Créer une nouvelle tâche', {}),
+        ('parse', 'task_parse', _args_parse, "Montrer ce que la saisie rapide comprend d'un titre, sans rien créer", {}),
         ('list', 'list', _args_list, 'Afficher et filtrer les tâches', {}),
         ('show', 'show', _args_show, "Afficher le détail complet d'une tâche", {}),
         ('revert', 'revert', _args_revert, "Remettre une tâche dans une version antérieure (voir `task history`)", {}),
@@ -1535,7 +1551,7 @@ def _amqp_apres_projet(ancien=None, nouveau=None):
 
 
 # Commandes qui ne déclenchent pas l'archivage automatique (elles gèrent déjà l'archive ou l'historique)
-_SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'import', 'seed', 'project_rename', 'project_delete', 'attachment_gc', 'doctor', 'system_status',
+_SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'import', 'seed', 'project_rename', 'project_delete', 'attachment_gc', 'doctor', 'system_status', 'task_parse',
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
@@ -1546,7 +1562,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
 def _mode_verrou(args):
     """Verrou à prendre sur la base : None (rien), PARTAGE (lecture) ou EXCLUSIF (écriture)."""
     c = args.commande
-    if c == 'config' or c in ('serve', 'tui', 'inbox_triage', 'inbox_enrich') or c in ('project_current', 'project_list', 'project_create', 'project_use'):
+    if c == 'config' or c in ('serve', 'tui', 'inbox_triage', 'inbox_enrich', 'task_parse') or c in ('project_current', 'project_list', 'project_create', 'project_use'):
         return None
     if c in ('project_rename', 'project_delete'):
         return verrou.EXCLUSIF         # sur le projet visé (voir main)
@@ -2163,6 +2179,8 @@ def main():
         succes = vues.commande_renommer(args.ancien, args.nouveau, args.format)
     elif args.commande == 'view_remove':
         succes = vues.commande_supprimer(args.nom, args.format)
+    elif args.commande == 'task_parse':
+        succes = _commande_parse(args)
     elif args.commande == 'system_status':
         from .etat_systeme import commande_etat
         succes = commande_etat(args.format)

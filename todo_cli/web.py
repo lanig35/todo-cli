@@ -18,7 +18,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-from . import pieces_jointes, reglages, sources, web_dates, web_graphiques
+from . import boite, etapes, pieces_jointes, reglages, sources, web_dates, web_graphiques
 from .etat_systeme import hote_seul
 from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
@@ -77,6 +77,9 @@ def _depuis(secondes):
     if heures:
         return f"il y a {heures} h {minutes:02d} min"
     return f"il y a {minutes} min" if minutes else "il y a moins d'une minute"
+
+
+APERCU_LIGNES_MAX = 20     # aperçu de la zone de capture : les 20 premières tâches
 
 
 _RE_TELEVERSEMENT = re.compile(r"^/tasks/[^/]+/attachments$")
@@ -609,6 +612,39 @@ def enregistrer(app, moteur, token):
         jours = request.args.get("days", "7")
         jours = int(jours) if jours.isdigit() and 1 <= int(jours) <= 60 else 7
         return render_template("agenda.html", ag=moteur.json(["agenda"], projet_actif(), [f"--days={jours}"]), jours=jours)
+
+    # ------------------------------------------------------------------ aperçu de la saisie rapide (4.45.0)
+    @app.get("/quick-entry/preview")
+    def apercu_saisie():
+        """Fragment HTML sous un champ de saisie : ce que todo comprendra (`todo task parse`), mis à jour pendant la frappe
+        par app.js. Modes : `tache` (nouvelle tâche ; `rapide` = case cochée, `garder` = champs remplis à part),
+        `capture` (une ligne pour la boîte), `lignes` (zone de capture de la boîte : une ligne = une tâche)."""
+        texte = request.args.get("texte", "")[:20000]
+        mode = request.args.get("mode", "tache")
+        if mode not in ("tache", "capture", "lignes"):
+            raise ErreurApi(400, "invalid_parameter", "mode : tache, capture ou lignes")
+        litteral = request.args.get("litteral") == "1"
+        rapide = mode != "tache" or request.args.get("rapide") == "1"
+        garder = [c for c in request.args.get("garder", "").split(",") if c in ("due", "prio", "tags", "repeat")] if mode == "tache" else []
+        if mode == "lignes":
+            items = boite.lire_lignes(texte)
+        else:
+            items = [{"titre": texte.strip(), "description": ""}] if texte.strip() else []
+        reste = max(0, len(items) - APERCU_LIGNES_MAX)
+        items = items[:APERCU_LIGNES_MAX]
+        apercus = []
+        if items and not litteral:
+            resultat = app.extensions["todo_apercu_saisie"]([i["titre"] for i in items], False, mode != "tache", garder)
+            apercus = resultat if isinstance(resultat, list) else [resultat]
+        avec_etapes = mode == "lignes" and reglages.obtenir("inbox", "steps")
+        for a, i in zip(apercus, items):
+            # comme `inbox add` : sous une tâche, une ligne `- texte` est une étape ([inbox] steps), le reste la description
+            a["description"], a["etapes"] = etapes.extraire_puces(i["description"]) if avec_etapes else (i["description"], [])
+            a["trop_long"] = mode != "tache" and len(a["titre"]) > boite.TITRE_MAX
+        reponse = make_response(render_template("_apercu_saisie.html", apercus=apercus, mode=mode, rapide=rapide,
+                                                litteral=litteral, reste=reste, titre_max=boite.TITRE_MAX))
+        reponse.headers["Content-Type"] = "text/html; charset=utf-8"
+        return reponse
 
     # ------------------------------------------------------------------ système (4.44.0)
     def code_en_ligne(texte):
