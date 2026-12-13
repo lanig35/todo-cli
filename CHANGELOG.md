@@ -3,6 +3,24 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.42.0] - 2026-12-13
+
+**Interface web : choix d'affichage, et graphiques dans les statistiques.**
+
+### Ajouté
+
+- **Réglages `[web] theme`** (`auto`, `light`, `dark` ; `TODO_WEB_THEME`) **et `[web] density`** (`compact`, `comfortable` ;
+  `TODO_WEB_DENSITY`). Le thème imposé est posé dès le serveur (`data-bs-theme` sur `<html>`, sans éclair de la mauvaise couleur) et
+  `app.js` ne suit le système qu'en `auto`. La densité `comfortable` (classe `densite-comfortable` du `<body>`) reprend les tailles d'avant
+  l'affichage dense : texte à 17 px, lignes de 63 px, boutons d'action de 36 px, plus d'espace. Valeur inconnue : le défaut.
+- **Deux graphiques SVG dans les statistiques** (`todo_cli/web_graphiques.py`), dessinés par le serveur, sans bibliothèque ni JavaScript,
+  sur les 12 dernières semaines : tâches terminées par semaine (colonnes, moyenne des semaines complètes en pointillé, semaine en cours en
+  plus clair) et tâches en retard en fin de semaine (ligne sur un voile léger). Calculés à partir de la liste (masquées comprises) et de
+  l'archive. Accessibles : `role="img"` avec titre et résumé, infobulle native par semaine, tableau « Voir les données ». Couleurs par
+  classes CSS (pas d'attribut `style`, interdit par la CSP), contraste d'au moins 3:1 en clair et en sombre. Les chiffres restent.
+- Tests : `tests/test_web_graphiques.py` (séries, graduations, SVG, page, réglages) ; un passage axe-core en thème sombre imposé et densité
+  confortable dans `tests/test_accessibilite.py`.
+
 ## [4.41.0] - 2026-12-13
 
 **Interface web : l'agenda en un seul tableau.**
@@ -1741,6 +1759,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.42.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.42.0
 [4.41.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.41.0
 [4.40.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.40.0
 [4.39.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.39.0

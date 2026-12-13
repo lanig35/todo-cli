@@ -1,7 +1,7 @@
 // Interface web todo-cli : aucun script en ligne (CSP). Chargé dans <head> pour poser le thème avant l'affichage ;
 // tout ce qui touche à la page attend DOMContentLoaded.
 //
-// - Thème clair/sombre selon le système.
+// - Thème clair/sombre : imposé par [web] theme (data-theme sur <html>), sinon celui du système.
 // - Formulaires : envoi automatique (data-autosubmit), confirmation (data-confirm).
 // - Actions sans rechargement : un formulaire POST est envoyé par fetch, puis la barre de menu, le contenu et les
 //   messages sont remplacés par ceux de la page renvoyée (même code côté serveur que sans script). Le défilement est
@@ -19,7 +19,12 @@
 (function () {
   "use strict";
   var sombre = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
-  function theme() { document.documentElement.setAttribute("data-bs-theme", sombre && sombre.matches ? "dark" : "light"); }
+  // [web] theme : light ou dark imposent le thème ; auto (ou rien) suit le système, y compris quand il change
+  function theme() {
+    var choix = document.documentElement.getAttribute("data-theme");
+    var sombreActif = choix === "dark" || (choix !== "light" && !!(sombre && sombre.matches));
+    document.documentElement.setAttribute("data-bs-theme", sombreActif ? "dark" : "light");
+  }
   theme();
   if (sombre && sombre.addEventListener) sombre.addEventListener("change", theme);
 
