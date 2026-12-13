@@ -35,7 +35,8 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - MQTT 5 : l'état de chaque projet (compteurs, prochaine tâche, tâche en cours) en messages retenus, les modifications et les alertes d'échéance en QoS 1 avec durée de vie et file d'attente, sur un broker (Mosquitto…), par un client MQTT écrit à la main, sans dépendance (`[mqtt] host`, `todo mqtt`)
 - RabbitMQ (AMQP 0-9-1), connecteur optionnel avec `pika` : une file quorum par projet, où tout programme peut déposer des tâches (texte ou JSON) que `todo amqp consume` range dans la boîte de réception, avec rejets motivés et limite de livraisons (`[amqp] enabled`, `todo amqp`)
 - Interface texte `todo tui` (curses), cliente de l'API : utilisable en SSH
-- Interface web (Flask + Jinja + Bootstrap) servie par `todo serve`, à côté de l'API
+- Interface web (Flask + Jinja + Bootstrap) servie par `todo serve`, à côté de l'API : thème clair et sombre accessible (vérifié par
+  axe-core), actions sans rechargement avec bouton « Annuler », actions groupées, raccourcis clavier, dates lisibles, sans besoin d'Internet
 - API REST (Flask, optionnelle) : `todo serve` pour gérer les tâches à distance, avec jeton obligatoire et `ETag` / `If-Match` ; description OpenAPI et page Swagger UI (`/api/v1/docs`)
 - Pièces jointes : fichiers copiés (dans un dossier au choix, `[attachments] dir`) ou simples liens (`--link`), avec vérification (`attachment check`), corbeille et `undo`
 - Suivi du temps : instant de démarrage (`task start`, plusieurs tâches en cours à la fois), délai jusqu'à la fin, rapports `active` et `cycle`
@@ -1132,7 +1133,7 @@ Le même `todo serve` sert, à la racine, une interface web (Flask + Jinja + Boo
 connecte avec le **jeton du serveur** (celui de l'API). Elle offre : la liste des tâches (recherche, tag, statut, priorité, tri),
 l'ajout (case « saisie rapide » pour `Appeler Paul demain !high #pro`), la fiche d'une tâche (modifier, notes, reporter,
 déplacer vers un autre projet, démarrer, terminer, supprimer), un tableau kanban (À faire / En cours / Terminé), l'agenda (7, 14 ou 30 jours), les statistiques, les vues
-enregistrées (menu « Vues ») et le changement de projet (menu en haut à droite). Un **champ de capture** (« 📥 Capturer… ») est en haut de la
+enregistrées (menu « Vues ») et le changement de projet (menu en haut à droite). Un **champ de capture** (« Capturer une idée… ») est en haut de la
 liste, et la page **Boîte** (menu, avec le nombre de tâches à trier) offre une zone de saisie en lot (une ligne = une tâche, une ligne indentée =
 description ; case « texte tel quel » pour désactiver la saisie rapide) et la liste des captures, la plus ancienne d'abord, avec leur âge et un bouton
 « ✓ Trié » (retire le tag, voir *Capture rapide*). L'affichage suit le thème clair ou sombre du
@@ -1193,8 +1194,8 @@ La date exacte reste en infobulle (« lundi 14 décembre 2026 ») et dans la bal
 
 **Tableau (kanban).** Le menu **Tableau** (`/board`) présente les tâches du projet affiché en trois colonnes : **À faire**, **En cours**
 (tâches démarrées par `task start`, avec la date de démarrage) et **Terminé** (terminées depuis `[web] board_done_days` jours, 7 par défaut, et
-pas encore archivées). Chaque carte montre le titre (lien vers la fiche), la priorité, l'échéance (en rouge si elle est dépassée), 🔒 si la tâche
-est bloquée, la progression des étapes, la récurrence et les tags ; dans une colonne, l'ordre est celui de `todo next` (retards, priorité,
+pas encore archivées). Chaque carte montre le titre (lien vers la fiche), la priorité, l'échéance (« en retard de 3 j » surligné si elle est dépassée),
+« bloquée » si la tâche attend une autre, la progression des étapes, la récurrence et les tags ; dans une colonne, l'ordre est celui de `todo next` (retards, priorité,
 échéance). Les boutons des cartes font passer d'une colonne à l'autre : **▶** démarrer (`task start`), **⏸** remettre à faire (`task unstart` :
 l'heure de démarrage est effacée), **✓** terminer (`done` ; une tâche récurrente laisse sa suivante dans « À faire »), **↺** rouvrir
 (`task undone` : retour dans « À faire »). Ce sont de simples formulaires : le tableau fonctionne **sans JavaScript**, au clavier et sur le
@@ -1228,8 +1229,8 @@ pour les autres formulaires ; `[steps] auto_done` et `[steps] on_done` s'appliqu
 
 **Historique.** Le bouton « 🕘 Historique » de la fiche ouvre `/tasks/ID/history` : les versions de la tâche (la plus récente, l'état actuel, en
 premier ; numéro, date, machine, commande, champs modifiés). « Comparer » montre, champ par champ, la version choisie et l'état actuel ;
-« Restaurer cette version » (avec confirmation) lance `task revert` : une écriture ordinaire, annulable par `todo undo`, refusée si la tâche
-a été modifiée ailleurs entre-temps (ETag), comme les autres formulaires.
+« Restaurer cette version » lance `task revert` : une écriture ordinaire, sans confirmation puisque le message qui suit propose **Annuler**
+(c'est `todo undo`), refusée si la tâche a été modifiée ailleurs entre-temps (ETag), comme les autres formulaires.
 
 Comme l'API, l'interface ne touche pas à la base : chaque action lance le CLI (hooks, journal, verrous et `todo undo` inclus ;
 un hook « avant » qui refuse s'affiche comme un message d'erreur). Une fiche modifiée ailleurs entre l'ouverture du formulaire
