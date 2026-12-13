@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, bouton, priorite, echeance, quand, instant with context %}
+{% from '_macros.html' import csrf, bouton, priorite, echeance, quand, instant, icone with context %}
 {% block titre %}{{ t.titre }}{% endblock %}
 {% block contenu %}
 {% set suivant = url_for('detail', id_=t.id) %}
@@ -11,13 +11,13 @@
   <h1 class="h3 mb-0{% if t.statut != 'A FAIRE' %} text-decoration-line-through text-body-secondary{% endif %}">{{ t.titre }}</h1>
   <div class="d-flex flex-wrap gap-1">
     {% if t.statut == 'A FAIRE' %}
-      {{ bouton('done', t, 'Terminer', 'btn-success', suivant, '✓ Terminer') }}
-      {% if not t.demarree %}{{ bouton('start', t, 'Démarrer', 'btn-outline-primary', suivant, '▶ Démarrer') }}
-      {% else %}{{ bouton('unstart', t, 'Arrêter (annuler le démarrage)', 'btn-outline-secondary', suivant, '■ Arrêter') }}{% endif %}
+      {{ bouton('done', t, 'Terminer', 'btn-success', suivant, 'Terminer', 'coche') }}
+      {% if not t.demarree %}{{ bouton('start', t, 'Démarrer', 'btn-outline-primary', suivant, 'Démarrer', 'lecture') }}
+      {% else %}{{ bouton('unstart', t, 'Arrêter (annuler le démarrage)', 'btn-outline-secondary', suivant, 'Arrêter', 'arret') }}{% endif %}
     {% else %}
-      {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', suivant, '↺ Rouvrir') }}
+      {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', suivant, 'Rouvrir', 'rouvrir') }}
     {% endif %}
-    <a class="btn btn-outline-secondary" href="{{ url_for('page_historique', id_=t.id) }}" data-raccourci="H">🕘 Historique</a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('page_historique', id_=t.id) }}" data-raccourci="H">{{ icone('horloge') }} Historique</a>
     <form method="post" action="{{ url_for('form_supprimer', id_=t.id) }}" class="d-inline"{% if not annulation %} data-confirm="Supprimer cette tâche ? (annulable avec « todo undo »)"{% endif %}>
       {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
       <button class="btn btn-outline-danger" data-raccourci="x">Supprimer</button>
@@ -100,27 +100,27 @@
       <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='undone' if e.fait else 'done') }}" class="d-inline">
         {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
         <button class="btn btn-sm {{ 'btn-success' if e.fait else 'btn-outline-secondary' }}" title="{{ 'Décocher' if e.fait else 'Cocher' }}"
-                aria-label="{{ 'Décocher' if e.fait else 'Cocher' }} l'étape {{ n }}">{{ '☑' if e.fait else '☐' }}</button>
+                aria-label="{{ 'Décocher' if e.fait else 'Cocher' }} l'étape {{ n }}">{{ icone('case-cochee' if e.fait else 'case') }}</button>
       </form>
       <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='edit') }}" class="d-flex flex-grow-1 gap-1">
         {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
         <input class="form-control form-control-sm{% if e.fait %} text-decoration-line-through text-body-secondary{% endif %}" name="texte" value="{{ e.texte }}" maxlength="200" aria-label="Texte de l'étape {{ n }}" required>
-        <button class="btn btn-sm btn-outline-primary" title="Enregistrer le texte" aria-label="Enregistrer l'étape {{ n }}">✎</button>
+        <button class="btn btn-sm btn-outline-primary" title="Enregistrer le texte" aria-label="Enregistrer l'étape {{ n }}">{{ icone('crayon') }}</button>
       </form>
       <div class="d-flex gap-1">
         {% if not loop.first %}
         <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='move') }}" class="d-inline">
           {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}"><input type="hidden" name="to" value="{{ n - 1 }}">
-          <button class="btn btn-sm btn-outline-secondary" title="Monter" aria-label="Monter l'étape {{ n }}">↑</button></form>
+          <button class="btn btn-sm btn-outline-secondary" title="Monter" aria-label="Monter l'étape {{ n }}">{{ icone('haut') }}</button></form>
         {% endif %}
         {% if not loop.last %}
         <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='move') }}" class="d-inline">
           {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}"><input type="hidden" name="to" value="{{ n + 1 }}">
-          <button class="btn btn-sm btn-outline-secondary" title="Descendre" aria-label="Descendre l'étape {{ n }}">↓</button></form>
+          <button class="btn btn-sm btn-outline-secondary" title="Descendre" aria-label="Descendre l'étape {{ n }}">{{ icone('bas') }}</button></form>
         {% endif %}
         <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='remove') }}" class="d-inline">
           {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
-          <button class="btn btn-sm btn-outline-danger" title="Supprimer" aria-label="Supprimer l'étape {{ n }}">✕</button></form>
+          <button class="btn btn-sm btn-outline-danger" title="Supprimer" aria-label="Supprimer l'étape {{ n }}">{{ icone('croix') }}</button></form>
       </div>
     </li>
     {% else %}<li class="list-group-item text-body-secondary">Aucune étape.</li>{% endfor %}

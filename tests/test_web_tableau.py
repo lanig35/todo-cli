@@ -54,7 +54,7 @@ def test_carte_details(web):
     web.todo("step", "add", t["id"], "Deux")
     carte = colonne(tableau(web), "todo")
     assert "haute" in carte and jour(-1) in carte and "text-danger" in carte
-    assert "☑ 0/2" in carte and 'href="/board?tag=maison"' in carte
+    assert '<svg class="icone" aria-hidden="true" focusable="false"><use href="#i-case-cochee"></use></svg> 0/2' in carte and 'href="/board?tag=maison"' in carte
 
 
 def test_masquees_absentes(web):

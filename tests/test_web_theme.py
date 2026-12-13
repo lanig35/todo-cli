@@ -117,3 +117,20 @@ def test_filtres_sur_une_ligne(web):
     page = web.get("/").text
     assert '<div class="col-md"><input class="form-control" type="search" name="q"' in page
     assert 'col-12 col-md-auto' in page
+
+
+# ---------------------------------------------------------------- icônes SVG (4.40.0)
+def test_icones_svg_et_plus_d_emoji(web):
+    import glob
+    from outils import RACINE
+    une(web, "Avec récurrence", repeat="weekly")
+    page = web.get("/").text
+    assert page.count('<symbol id="i-') >= 20                      # le jeu d'icônes, une fois par page
+    assert '<use href="#i-recurrence"></use>' in page and '<use href="#i-logo"></use>' in page
+    assert re.search(r'<svg class="icone" aria-hidden="true" focusable="false"><use href="#i-coche"></use></svg>', page)
+    symboles = set(re.findall(r'<symbol id="i-([\w-]+)"', page))
+    for gabarit in glob.glob(str(RACINE / "todo_cli" / "templates" / "*.html")):
+        texte = open(gabarit, encoding="utf-8").read()
+        assert not re.search(r"[\U0001F300-\U0001FAFF☀-➿⬀-⯿■-◿]", texte), gabarit   # plus d'emoji ni de pictogramme
+        for nom in re.findall(r"icone\('([\w-]+)'", texte):
+            assert nom in symboles, (gabarit, nom)                 # chaque icône utilisée existe

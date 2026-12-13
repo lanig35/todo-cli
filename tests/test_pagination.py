@@ -14,7 +14,8 @@ def _creer(todo, n):
 
 
 def _titres(page):
-    return re.findall(r"Tâche \d{3}", re.sub(r"<(nav|form)\b.*?</\1>", "", page, flags=re.S))
+    # le texte des liens seulement : depuis 4.38.0, la case à cocher de chaque ligne répète le titre dans son aria-label
+    return re.findall(r">(Tâche \d{3})<", re.sub(r"<(nav|form)\b.*?</\1>", "", page, flags=re.S))
 
 
 # ---------------------------------------------------------------- CLI

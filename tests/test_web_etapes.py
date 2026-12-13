@@ -51,8 +51,9 @@ def test_liste_montre_la_progression(web):
     une(web, "Sans")
     web.todo("step", "done", t["id"], "1", "2")
     page = web.get("/").text
-    assert "☑ 2/3" in page
-    assert page.count("☑ ") == 1                                  # la tâche sans étape n'a pas de badge
+    # 4.40.0 : icône SVG à la place de ☑
+    assert '<svg class="icone" aria-hidden="true" focusable="false"><use href="#i-case-cochee"></use></svg> 2/3' in page
+    assert page.count('title="Étapes cochées"') == 1               # la tâche sans étape n'a pas de badge
 
 
 def test_cocher_et_decocher(web):

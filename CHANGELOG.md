@@ -3,6 +3,28 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.40.0] - 2026-12-13
+
+**Interface web : icônes SVG à la place des emojis.**
+
+### Modifié
+
+- **Jeu d'icônes dessiné pour todo-cli** (`templates/_icones.html`, sprite SVG en ligne, une copie par page hors de `<main>`) : 24 icônes
+  au trait de 2 px (coche, lecture, pause, arrêt, rouvrir, récurrence, synchro, alerte, boîte, note, trombone, calendrier, cadenas,
+  dossier, horloge, crayon, flèches, croix, cases, masquée, restaurer) et le logo de l'onglet repris dans la barre de menu. Macro
+  `icone(nom, libelle=None)` : décorative par défaut (`aria-hidden`), image nommée avec un libellé.
+- Tous les emojis et pictogrammes des gabarits (✅ 📥 📝 📎 📅 🔒 📁 🕘 💤 🔄 ⚠️ ✓ ▶ ⏸ ■ ↺ ↻ ↩ ☑ ☐ ✎ ↑ ↓ ✕) sont remplacés : même rendu
+  partout, couleur du texte (pastels, thème sombre, survol), plus d'annonce parasite des lecteurs d'écran (« plateau de réception »…).
+  Les flèches typographiques du texte (« 13 déc. → 26 déc. », « Suivant → ») restent du texte.
+- Macro `bouton` : paramètre `ic` (icône) à côté du texte visible.
+- Un test vérifie qu'aucun gabarit ne contient plus d'emoji et que chaque icône utilisée existe.
+
+### Corrigé
+
+- Tests : trois tests de `test_pagination.py` échouaient depuis 4.38.0 (la case à cocher de chaque ligne répète le titre de la tâche
+  dans son `aria-label`, et le test comptait les titres dans tout le HTML) ; ils lisent maintenant le texte des liens. Ces tests ne font pas
+  partie de `-m smoke` : l'intégration continue ne l'avait pas vu.
+
 ## [4.39.0] - 2026-12-13
 
 **Interface web : raccourcis clavier, et accessibilité vérifiée par axe-core.**
@@ -1705,6 +1727,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.40.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.40.0
 [4.39.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.39.0
 [4.38.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.38.0
 [4.37.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.37.0

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf %}
+{% from '_macros.html' import csrf, icone %}
 {% block titre %}Synchronisation{% endblock %}
 {% block contenu %}
 <h1 class="h3 mb-3">Synchronisation <small class="text-body-secondary fs-6">{{ nav().courant }}</small></h1>
@@ -13,7 +13,7 @@
 </div>
 {% else %}
 {% if synchro.ancienne %}
-<div class="alert alert-warning" role="alert">⚠️ Dernière synchronisation {% if synchro.depuis %}il y a {{ synchro.depuis }}{% else %}à une date inconnue{% endif %} : plus ancienne que le seuil d'alerte ([sync] stale_after).</div>
+<div class="alert alert-warning" role="alert">{{ icone('alerte') }} Dernière synchronisation {% if synchro.depuis %}il y a {{ synchro.depuis }}{% else %}à une date inconnue{% endif %} : plus ancienne que le seuil d'alerte ([sync] stale_after).</div>
 {% endif %}
 <div class="card shadow-sm"><div class="card-body p-2 p-md-3">
 <div class="table-responsive">
@@ -28,7 +28,7 @@
     <td class="text-end">
       <form method="post" action="{{ url_for('form_synchroniser') }}" class="d-inline" data-busy="Synchronisation en cours…">
         {{ csrf() }}<input type="hidden" name="url" value="{{ lien.url }}">
-        <button class="btn btn-sm btn-primary">🔄 Synchroniser maintenant</button>
+        <button class="btn btn-sm btn-primary">{{ icone('synchro') }} Synchroniser maintenant</button>
       </form>
     </td>
   </tr>
@@ -38,7 +38,7 @@
 </div>
 {% if synchro.liens|length > 1 %}
 <form method="post" action="{{ url_for('form_synchroniser') }}" class="mt-3" data-busy="Synchronisation en cours…">
-  {{ csrf() }}<button class="btn btn-outline-primary btn-sm">🔄 Tout synchroniser</button>
+  {{ csrf() }}<button class="btn btn-outline-primary btn-sm">{{ icone('synchro') }} Tout synchroniser</button>
 </form>
 {% endif %}
 </div></div>
