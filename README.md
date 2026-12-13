@@ -1152,6 +1152,14 @@ remplacés : la page reste à la même hauteur, et le focus revient sur la ligne
 Le serveur répond exactement comme sans script ; en cas de problème, le formulaire repart de façon classique. Sans JavaScript, tout
 fonctionne comme avant, page par page.
 
+**Actions groupées.** Dans la liste, l'agenda, les vues et la boîte, chaque tâche a une case à cocher (avant son titre) ; une case
+« tout cocher » en tête de chaque tableau (avec JavaScript), et Maj+clic coche toute une plage. Dès qu'une tâche est cochée, une barre
+apparaît au-dessus du tableau : **Terminer**, **Démarrer**, **Supprimer** (dans la boîte : **Triées**, **Terminer**, **Supprimer**), et sous
+« Plus d'actions » : **reporter** à une date (`demain`, `+3d`…), changer la **priorité**, **ajouter** ou **retirer** un tag, **déplacer** vers un
+autre projet. Toutes les tâches cochées passent par **une seule commande** du CLI (`todo done ID ID…`, `task edit --add-tag`…), donc une seule
+sauvegarde : le bouton **Annuler** du message revient sur tout le lot d'un coup (sauf le déplacement, qui demande confirmation). Entrée dans un
+champ de la barre déclenche son bouton. 500 tâches au plus par envoi. Sans JavaScript, la barre est toujours visible et tout fonctionne.
+
 **Dates lisibles.** Les échéances s'écrivent « aujourd'hui », « demain », « hier », le jour de la semaine qui vient (« jeudi ») ou qui
 s'achève (« jeudi dernier »), sinon « 24 déc. » (avec l'année si ce n'est pas l'année en cours) ; un retard se lit « en retard de 3 j »
 (« depuis hier », « depuis le 12 oct. » au-delà de 60 jours). Les moments (création, démarrage, fin) donnent l'heure : « hier à 21:12 ».

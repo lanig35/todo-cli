@@ -242,6 +242,32 @@ a.badge.text-bg-light:hover { background: var(--brume) !important; color: var(--
 .text-warning-emphasis { color: var(--citron-texte) !important; }
 .text-success { color: var(--menthe-texte) !important; }
 
+/* ---------- Actions groupées ----------
+   Barre au-dessus du tableau, collée en haut de l'écran pendant le défilement ; les cases sont dans la cellule du titre
+   (pas de colonne en plus, la disposition sur téléphone ne change pas). */
+.lot { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem;
+  margin: -.25rem -.25rem .5rem; padding: .45rem .6rem; border-radius: .75rem; background: var(--lilas); color: var(--lilas-texte); }
+.lot.d-none { display: none !important; }
+.lot-compte { font-weight: 700; margin-right: .25rem; }
+.lot .btn-outline-secondary, .lot .btn-outline-danger { background: var(--feuille); }
+.lot-plus { display: contents; }
+.lot-plus > summary { list-style: none; color: var(--lilas-texte); text-decoration: underline; text-underline-offset: 3px; }
+.lot-plus > summary::-webkit-details-marker { display: none; }
+.lot-plus[open] > summary { font-weight: 700; }
+.lot-champs { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .4rem .75rem; padding-top: .25rem; }
+.lot-champs .input-group { width: auto; flex-wrap: nowrap; }
+.lot-champs .input-group-text { background: transparent; border-color: transparent; color: var(--lilas-texte); font-weight: 600; padding-left: 0; }
+.lot-champs .form-control { width: 11rem; }
+.lot-case, .lot-tout { margin: 0 .45rem 0 0; vertical-align: -.15em; cursor: pointer; }
+.form-check-input { border-color: var(--encre-douce); }
+.form-check-input:checked, .form-check-input[type="checkbox"]:indeterminate { background-color: var(--lilas-texte); border-color: var(--lilas-texte); }
+/* en sombre, le lilas clair laisserait la coche blanche illisible : un violet moyen, bordé de lilas */
+[data-bs-theme="dark"] .form-check-input:checked,
+[data-bs-theme="dark"] .form-check-input[type="checkbox"]:indeterminate { background-color: #6450d6; border-color: #cdc4ff; }
+tr:has(.lot-case:checked) > * { background: color-mix(in srgb, var(--lilas) 55%, transparent); }
+@media (pointer: coarse) { .lot-case, .lot-tout { width: 1.4em; height: 1.4em; } }
+@media (max-width: 767.98px) { .lot { margin-inline: 0; } .lot-champs .form-control { width: 8.5rem; } }
+
 /* ---------- Messages (bas de l'écran) ----------
    Ils ne décalent pas la page ; « Annuler » / « Rétablir » y sont des boutons à part entière. */
 .messages { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 1080;

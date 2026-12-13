@@ -9,6 +9,9 @@
 // - Messages en bas de l'écran : disparaissent seuls (data-duree, en secondes ; 0 = jamais), pas tant que la souris ou
 //   le focus clavier est dessus.
 // - Flux d'événements (SSE) : signale qu'une autre interface a modifié les tâches ; on propose d'actualiser.
+// - Actions groupées : la barre (form#lot) n'apparaît qu'une fois une tâche cochée et dit combien ; « tout cocher » par
+//   tableau ; Maj+clic coche une plage ; Entrée dans un champ de la barre déclenche son bouton (data-entree) ; un
+//   bouton peut porter sa propre confirmation (data-confirm).
 (function () {
   "use strict";
   var sombre = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
@@ -60,18 +63,70 @@
     });
   }
 
+  // ---------------------------------------------------------------- actions groupées
+  var derniereCase = null;
+  function cases(racine) { return Array.prototype.slice.call((racine || document).querySelectorAll("input.lot-case")); }
+
+  function majLot() {
+    var barre = document.getElementById("lot");
+    if (!barre) return;
+    var n = cases().filter(function (c) { return c.checked; }).length;
+    barre.classList.toggle("d-none", n === 0);
+    var compte = document.getElementById("lot-compte");
+    if (compte) compte.textContent = n + (n > 1 ? " tâches cochées :" : " tâche cochée :");
+    Array.prototype.forEach.call(document.querySelectorAll("[data-lot-tout]"), function (tout) {
+      var dans = cases(tout.closest("table")), cochees = dans.filter(function (c) { return c.checked; }).length;
+      tout.checked = dans.length > 0 && cochees === dans.length;
+      tout.indeterminate = cochees > 0 && cochees < dans.length;
+    });
+  }
+
+  document.addEventListener("click", function (e) {
+    var c = e.target;
+    if (!c.classList || !c.classList.contains("lot-case")) return;
+    if (e.shiftKey && derniereCase && derniereCase !== c && document.contains(derniereCase)) {
+      var toutes = cases(), a = toutes.indexOf(derniereCase), b = toutes.indexOf(c);
+      toutes.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(function (x) { x.checked = c.checked; });
+    }
+    derniereCase = c;
+    majLot();
+  });
+
+  document.addEventListener("change", function (e) {
+    if (e.target.hasAttribute && e.target.hasAttribute("data-lot-tout")) {
+      cases(e.target.closest("table")).forEach(function (c) { c.checked = e.target.checked; });
+    }
+    if (e.target.classList && (e.target.classList.contains("lot-case") || e.target.hasAttribute("data-lot-tout"))) majLot();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    var champ = e.target;
+    if (e.key !== "Enter" || !champ.getAttribute || !champ.getAttribute("data-entree") || !champ.form) return;
+    e.preventDefault();
+    var bouton = champ.form.querySelector('button[name="action"][value="' + champ.getAttribute("data-entree") + '"]');
+    if (bouton && champ.form.requestSubmit) champ.form.requestSubmit(bouton); else if (bouton) bouton.click();
+  });
+
   function preparer() {
     Array.prototype.forEach.call(document.querySelectorAll("#messages .message"), programmer);
+    Array.prototype.forEach.call(document.querySelectorAll("[data-lot-tout]"), function (t) { t.hidden = false; });
+    derniereCase = null;
+    majLot();
     ecouter();
   }
 
   // ---------------------------------------------------------------- actions sans rechargement
   function sansAncre(url) { return url.split("#")[0]; }
 
-  function envoiClassique(form) {
+  // repli : envoi ordinaire, avec le bouton cliqué (sans lui, le serveur ne saurait pas quelle action faire)
+  function envoiClassique(form, bouton) {
     form.setAttribute("data-classique", "");
-    HTMLFormElement.prototype.submit.call(form);
+    if (bouton && form.requestSubmit) form.requestSubmit(bouton);
+    else HTMLFormElement.prototype.submit.call(form);
   }
+
+  // attributs lus par getAttribute : un champ nommé « action » ou « method » masquerait form.action / form.method
+  function adresse(form) { return new URL(form.getAttribute("action") || window.location.href, window.location.href); }
 
   function focaliser(element) {
     if (!element) return;
@@ -116,28 +171,30 @@
 
   document.addEventListener("submit", function (e) {
     var form = e.target;
-    var message = form.getAttribute("data-confirm");
+    var message = (e.submitter && e.submitter.getAttribute("data-confirm")) || form.getAttribute("data-confirm");
     if (message && !window.confirm(message)) { e.preventDefault(); return; }
     if (e.defaultPrevented || !window.fetch || !window.DOMParser || form.hasAttribute("data-classique")) return;
-    if ((form.getAttribute("method") || "get").toLowerCase() !== "post" || form.target) return;
+    if ((form.getAttribute("method") || "get").toLowerCase() !== "post" || form.getAttribute("target")) return;
     if (form.querySelector("input[type=file]")) return;
-    var action = new URL(form.action, window.location.href);
+    var action = adresse(form);
     if (action.origin !== window.location.origin || /^\/(login|logout)$/.test(action.pathname)) return;
 
     e.preventDefault();
     var donnees = new FormData(form);
     if (e.submitter && e.submitter.name) donnees.append(e.submitter.name, e.submitter.value);
+    // les cases rattachées par l'attribut `form` sont déjà dans FormData(form) ; rien à ajouter
     var ligne = form.closest(LIGNES);
     var contexte = {
       rang: ligne ? Array.prototype.indexOf.call(document.querySelectorAll(LIGNES), ligne) : -1,
-      depuisMessage: !!form.closest("#messages")
+      depuisMessage: !!form.closest("#messages") || form.id === "lot"
     };
     var boutons = form.querySelectorAll("button, input[type=submit]");
     Array.prototype.forEach.call(boutons, function (b) { b.disabled = true; });
     form.setAttribute("aria-busy", "true");
     if (source) { source.close(); source = null; }       // notre propre modification ne doit pas allumer « Actualiser »
 
-    window.fetch(form.action, { method: "POST", body: donnees, credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
+    var bouton = e.submitter || null;
+    window.fetch(action.href, { method: "POST", body: donnees, credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
       .then(function (r) {
         if (!r.ok) throw new Error(String(r.status));
         return r.text().then(function (texte) { return { url: r.url, texte: texte }; });
@@ -147,7 +204,8 @@
       })
       .catch(function () {
         Array.prototype.forEach.call(boutons, function (b) { b.disabled = false; });
-        envoiClassique(form);
+        form.removeAttribute("aria-busy");
+        envoiClassique(form, bouton);
       });
   });
 

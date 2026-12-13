@@ -33,17 +33,70 @@
 {%- else -%}<span class="text-body-secondary" aria-label="Pas d'échéance">—</span>{%- endif -%}
 {% endmacro %}
 
-{% macro tableau(taches, suivant, actions=True) %}
+{# Barre des actions groupées : un seul formulaire (id « lot ») par page ; les cases à cocher des tableaux s'y rattachent
+   par l'attribut `form`. Sans JavaScript elle est toujours visible ; avec, elle n'apparaît qu'une fois une tâche cochée.
+   `boutons` : actions principales, dans l'ordre ; le reste est sous « Plus d'actions ». #}
+{% macro barre_lot(suivant, boutons=('done', 'start', 'remove'), plus=True) %}
+{% set libelles = {'done': '✓ Terminer', 'start': '▶ Démarrer', 'remove': 'Supprimer', 'clear': '✓ Triées', 'undone': '↺ Rouvrir'} %}
+<form id="lot" method="post" action="{{ url_for('form_lot') }}" class="lot" aria-label="Actions sur les tâches cochées">
+  {{ csrf() }}<input type="hidden" name="next" value="{{ suivant }}">
+  {# Entrée dans un champ sans bouton désigné : n'exécute rien (le serveur demande de choisir) #}
+  <button type="submit" name="action" value="" class="d-none" tabindex="-1" aria-hidden="true"></button>
+  <span class="lot-compte" id="lot-compte">Pour les tâches cochées :</span>
+  {% for b in boutons %}
+  <button class="btn btn-sm {{ 'btn-outline-danger' if b == 'remove' else 'btn-outline-secondary' }}" name="action" value="{{ b }}"
+    {%- if b == 'remove' and not annulation %} data-confirm="Supprimer les tâches cochées ?"{% endif %}>{{ libelles[b] }}</button>
+  {% endfor %}
+  {% if plus %}
+  <details class="lot-plus">
+    <summary class="btn btn-sm btn-link">Plus d'actions</summary>
+    <div class="lot-champs">
+      <div class="input-group input-group-sm"><label class="input-group-text" for="lot-date">Reporter au</label>
+        <input class="form-control" id="lot-date" name="date" placeholder="demain, +3d, 2026-12-20" data-entree="postpone">
+        <button class="btn btn-outline-secondary" name="action" value="postpone">Reporter</button></div>
+      <div class="input-group input-group-sm"><label class="input-group-text" for="lot-prio">Priorité</label>
+        <select class="form-select" id="lot-prio" name="prio">
+          <option value="">—</option><option value="high">haute</option><option value="medium">moyenne</option><option value="low">basse</option>
+        </select>
+        <button class="btn btn-outline-secondary" name="action" value="prio">Appliquer</button></div>
+      <div class="input-group input-group-sm"><label class="input-group-text" for="lot-tag">Tag</label>
+        <input class="form-control" id="lot-tag" name="tag" placeholder="pro, urgent" data-entree="add_tag">
+        <button class="btn btn-outline-secondary" name="action" value="add_tag">Ajouter</button>
+        <button class="btn btn-outline-secondary" name="action" value="remove_tag">Retirer</button></div>
+      {% set autres = nav().projets|rejectattr('projet', 'equalto', nav().courant)|list %}
+      {% if autres %}
+      <div class="input-group input-group-sm"><label class="input-group-text" for="lot-projet">Vers le projet</label>
+        <select class="form-select" id="lot-projet" name="projet">
+          <option value="">—</option>{% for p in autres %}<option value="{{ p.projet }}">{{ p.projet }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-outline-secondary" name="action" value="move" data-confirm="Déplacer les tâches cochées vers ce projet ? (pas d'annulation possible depuis le web)">Déplacer</button></div>
+      {% endif %}
+    </div>
+  </details>
+  {% endif %}
+</form>
+{% endmacro %}
+
+{% macro case(t) -%}
+<input type="checkbox" class="form-check-input lot-case" name="ids" value="{{ t.id }}" form="lot" aria-label="Cocher « {{ t.titre }} »">
+{%- endmacro %}
+
+{% macro case_tout() -%}
+<input type="checkbox" class="form-check-input lot-tout" data-lot-tout hidden aria-label="Tout cocher dans ce tableau">
+{%- endmacro %}
+
+{% macro tableau(taches, suivant, actions=True, selection=False) %}
 {% if not taches %}
 <p class="text-body-secondary my-4">Aucune tâche.</p>
 {% else %}
 <div class="table-responsive">
 <table class="table table-hover align-middle liste">
-  <thead><tr><th>Tâche</th><th>Priorité</th><th>Échéance</th><th>Tags</th>{% if actions %}<th class="text-end">Actions</th>{% endif %}</tr></thead>
+  <thead><tr><th>{% if selection %}{{ case_tout() }} {% endif %}Tâche</th><th>Priorité</th><th>Échéance</th><th>Tags</th>{% if actions %}<th class="text-end">Actions</th>{% endif %}</tr></thead>
   <tbody>
   {% for t in taches %}
   <tr{% if t.statut != 'A FAIRE' %} class="text-body-secondary"{% endif %}>
     <td>
+      {% if selection %}{{ case(t) }}{% endif %}
       <a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none{% if t.statut != 'A FAIRE' %} text-decoration-line-through{% endif %}">{{ t.titre }}</a>
       {% if t.demarree %}<span class="badge text-bg-primary ms-1" title="Démarrée {{ t.demarree|moment }}">en cours</span>{% endif %}
       {% if t.statut == 'A FAIRE' and t.date_debut and t.date_debut > aujourdhui %}<span class="badge text-bg-light border ms-1" title="Masquée jusqu'au {{ t.date_debut|date_longue }}">💤 {{ t.date_debut|date_relative }}</span>{% endif %}

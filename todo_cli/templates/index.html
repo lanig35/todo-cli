@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, tableau with context %}
+{% from '_macros.html' import csrf, tableau, barre_lot with context %}
 {% block contenu %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h1 class="h3 mb-0">{{ nav().courant }} <small class="text-body-secondary fs-6">{{ pagination.total }} tâche{{ 's' if pagination.total > 1 }}{% if pagination.pages > 1 %} · {{ pagination.premiere }}–{{ pagination.derniere }}{% endif %}</small></h1>
@@ -88,7 +88,7 @@
     <a class="btn btn-link btn-sm" href="{{ url_for('accueil') }}">Réinitialiser</a></div>
 </form>
 
-<div class="card shadow-sm"><div class="card-body p-2 p-md-3">{{ tableau(taches, chemin) }}</div></div>
+<div class="card shadow-sm"><div class="card-body p-2 p-md-3">{% if taches %}{{ barre_lot(chemin) }}{% endif %}{{ tableau(taches, chemin, selection=True) }}</div></div>
 {% if pagination.pages > 1 %}
 <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Pagination">
   {% if pagination.page > 1 %}<a class="btn btn-outline-secondary btn-sm" rel="prev" href="{{ url_for('accueil', page=pagination.page - 1, **pagination.params) }}">← Précédent</a>
