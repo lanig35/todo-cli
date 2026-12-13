@@ -3,6 +3,18 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.44.1] - 2026-12-13
+
+**TUI : correction d'un plantage à la saisie.**
+
+### Corrigé
+
+- **`todo tui` plantait avec `_curses.error: no input`** quand on laissait passer plus de 400 ms avant de taper dans une saisie
+  (`a`, `i`, `/`, `p`, `e`…), une confirmation (`x`, « Terminer quand même ? ») ou un menu (`P`, `m`). Depuis 3.34.0, l'écran se réveille
+  toutes les 400 ms pour suivre les changements faits ailleurs ; ce délai s'appliquait aussi à ces attentes, et la fin du délai sans
+  touche n'y était pas traitée. Elles attendent désormais la touche sans limite (`Ecran.lire_touche`) et se redessinent si le terminal
+  change de taille. Test de non-régression dans un pseudo-terminal, avec une pause d'une seconde avant chaque touche.
+
 ## [4.44.0] - 2026-12-13
 
 **État du système : commande, API et page web « Système ».**
@@ -1813,6 +1825,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.44.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.44.1
 [4.44.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.44.0
 [4.43.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.43.0
 [4.42.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.42.0

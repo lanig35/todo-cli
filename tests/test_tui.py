@@ -381,3 +381,35 @@ def test_tui_dans_un_pseudo_terminal(hote):
         assert t.code_de_sortie() == 0
     finally:
         t.fermer()
+
+
+def test_tui_attendre_avant_de_taper(hote):
+    """Régression (3.34.0 → 4.44.0) : la boucle se réveille toutes les 400 ms ; une saisie, une confirmation ou un menu qui
+    attendaient plus longtemps une touche faisaient planter la TUI (`_curses.error: no input`)."""
+    une(hote.todo, "À supprimer")
+    hote.todo("project", "create", "autre")
+    env = {**hote.todo.env, "TODO_CLIENT_TOKEN": JETON}
+    t = Terminal(env, hote.url)
+    pause = 1.0                                             # bien plus que le délai de l'écran (400 ms)
+    try:
+        assert t.attendre("À supprimer")
+        time.sleep(0.8)                                     # fin du chargement : pendant l'attente, la TUI ignore le clavier
+        t.envoyer("a")
+        assert t.attendre("Nouvelle tâche :")
+        time.sleep(pause)
+        t.envoyer("Tapée lentement\r")
+        assert t.attendre("Tâche ajoutée.")
+        t.envoyer("x")
+        assert t.attendre("(o/N)")
+        time.sleep(pause)
+        t.envoyer("n")
+        t.envoyer("P")
+        assert t.attendre("Entrée valider")
+        time.sleep(pause)
+        t.envoyer("\x1b")
+        t.envoyer("q")
+        assert t.code_de_sortie() == 0
+    finally:
+        t.fermer()
+    titres = {x["titre"] for x in hote.todo("list", "--format", "json").json()}
+    assert {"Tapée lentement", "À supprimer"} <= titres

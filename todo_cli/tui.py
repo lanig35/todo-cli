@@ -377,6 +377,15 @@ class Ecran:
             self.segments(y, 1, ligne_tache(t, w - 2, aujourdhui), curses.A_REVERSE if choisi else 0)
 
     # ------------------------------------------------------------------ saisie
+    def lire_touche(self):
+        """Attend une touche. L'écran a un délai (`delai_ecran`) pour suivre les changements faits ailleurs : sans touche dans
+        ce délai, `get_wch()` lève `curses.error` (« no input »). Ici, on attend l'utilisateur : on redemande, sans fin."""
+        while True:
+            try:
+                return self.scr.get_wch()
+            except curses.error:
+                continue
+
     def saisir(self, invite, initial=""):
         """Ligne de saisie en bas de l'écran (édition au curseur, Entrée valide, Échap annule) -> texte | None."""
         texte, pos = list(initial), len(initial)
@@ -391,9 +400,11 @@ class Ecran:
                 self.scr.move(h - 2, min(1 + largeur(invite) + largeur("".join(texte[debut:pos])), w - 1))
                 self.scr.refresh()
                 try:
-                    c = self.scr.get_wch()
+                    c = self.lire_touche()
                 except KeyboardInterrupt:
                     return None
+                if c == curses.KEY_RESIZE:
+                    continue
                 if c in ("\n", "\r", curses.KEY_ENTER):
                     return "".join(texte)
                 if c == "\x1b":
@@ -424,7 +435,10 @@ class Ecran:
     def confirmer(self, question):
         self.etat.dire(question + " (o/N)", "info")
         self.dessiner()
-        c = self.scr.get_wch()
+        c = self.lire_touche()
+        while c == curses.KEY_RESIZE:
+            self.dessiner()
+            c = self.lire_touche()
         self.etat.message = ("", "")
         return isinstance(c, str) and c.lower() in ("o", "y")
 
@@ -443,7 +457,7 @@ class Ecran:
                 self.ecrire(1 + k, 2, o, curses.A_REVERSE if haut + k == i else 0)
             self.ecrire(h - 1, 0, " ↑↓ choisir · Entrée valider · Échap annuler", self.styles["dim"])
             self.scr.refresh()
-            c = self.scr.get_wch()
+            c = self.lire_touche()
             if c in (curses.KEY_UP, "k"):
                 i = max(0, i - 1)
             elif c in (curses.KEY_DOWN, "j"):
