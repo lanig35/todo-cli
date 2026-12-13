@@ -11,13 +11,25 @@
 <span class="badge prio prio-{{ p }} text-bg-{{ {'high': 'danger', 'medium': 'secondary', 'low': 'info'}.get(p, 'secondary') }}">{{ {'high': 'haute', 'medium': 'moyenne', 'low': 'basse'}.get(p, p) }}</span>
 {% endmacro %}
 
+{# Dates lisibles (web_dates.py) : le texte dit « demain », « jeudi », « 24 déc. » ; la date exacte est dans `datetime`
+   et en infobulle. #}
+{% macro quand(v, classe="date") -%}
+{%- if v -%}<time class="{{ classe }}" datetime="{{ v[:10] }}" title="{{ v|date_longue }}">{{ v|date_relative }}</time>
+{%- else -%}<span class="text-body-secondary">—</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro instant(v) -%}
+{%- if v -%}<time class="date" datetime="{{ v|replace(' ', 'T') }}" title="{{ v|date_longue }}">{{ v|moment }}</time>
+{%- else -%}<span class="text-body-secondary">—</span>{%- endif -%}
+{%- endmacro %}
+
 {% macro echeance(t) %}
 {%- if t.date_echeance -%}
   {%- if t.statut == 'A FAIRE' and t.date_echeance < aujourdhui -%}
-  <span class="echeance-retard text-danger">{{ t.date_echeance }} <span class="fw-normal">en retard</span></span>
+  <span class="echeance-retard text-danger"><time datetime="{{ t.date_echeance }}" title="{{ t.date_echeance|date_longue }}">en retard <span class="fw-normal">{{ t.date_echeance|date_retard }}</span></time></span>
   {%- elif t.statut == 'A FAIRE' and t.date_echeance == aujourdhui -%}
-  <span class="echeance-jour text-warning-emphasis">aujourd'hui</span>
-  {%- else -%}<span class="date">{{ t.date_echeance }}</span>{%- endif -%}
+  <span class="echeance-jour text-warning-emphasis"><time datetime="{{ t.date_echeance }}" title="{{ t.date_echeance|date_longue }}">aujourd'hui</time></span>
+  {%- else -%}{{ quand(t.date_echeance) }}{%- endif -%}
 {%- else -%}<span class="text-body-secondary" aria-label="Pas d'échéance">—</span>{%- endif -%}
 {% endmacro %}
 
@@ -33,8 +45,8 @@
   <tr{% if t.statut != 'A FAIRE' %} class="text-body-secondary"{% endif %}>
     <td>
       <a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none{% if t.statut != 'A FAIRE' %} text-decoration-line-through{% endif %}">{{ t.titre }}</a>
-      {% if t.demarree %}<span class="badge text-bg-primary ms-1" title="Démarrée {{ t.demarree }}">en cours</span>{% endif %}
-      {% if t.statut == 'A FAIRE' and t.date_debut and t.date_debut > aujourdhui %}<span class="badge text-bg-light border ms-1" title="Masquée jusqu'au {{ t.date_debut }}">💤 {{ t.date_debut }}</span>{% endif %}
+      {% if t.demarree %}<span class="badge text-bg-primary ms-1" title="Démarrée {{ t.demarree|moment }}">en cours</span>{% endif %}
+      {% if t.statut == 'A FAIRE' and t.date_debut and t.date_debut > aujourdhui %}<span class="badge text-bg-light border ms-1" title="Masquée jusqu'au {{ t.date_debut|date_longue }}">💤 {{ t.date_debut|date_relative }}</span>{% endif %}
       {% if t.bloquee_par %}<span class="badge text-bg-warning ms-1" title="Bloquée par {{ t.bloquee_par|length }} tâche(s)">bloquée</span>{% endif %}
       {% if t.etapes %}<a href="{{ url_for('detail', id_=t.id) }}#etapes" class="badge text-bg-light border ms-1 text-decoration-none" title="Étapes cochées">☑ {{ t.etapes|selectattr('fait')|list|length }}/{{ t.etapes|length }}</a>{% endif %}
       {% if t.notes %}<a href="{{ url_for('detail', id_=t.id) }}#notes" class="badge text-bg-light border ms-1 text-decoration-none" title="{{ t.notes|length }} note{{ 's' if t.notes|length > 1 }}" aria-label="{{ t.notes|length }} note{{ 's' if t.notes|length > 1 }}">📝 {{ t.notes|length }}</a>{% endif %}

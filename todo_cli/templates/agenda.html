@@ -3,7 +3,7 @@
 {% block titre %}Agenda{% endblock %}
 {% block contenu %}
 <div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h3 mb-0">Agenda <small class="text-body-secondary fs-6">{{ ag.debut }} → {{ ag.fin }}</small></h1>
+  <h1 class="h3 mb-0">Agenda <small class="text-body-secondary fs-6"><time datetime="{{ ag.debut }}">{{ ag.debut|date_courte }}</time> → <time datetime="{{ ag.fin }}">{{ ag.fin|date_courte }}</time></small></h1>
   <div class="btn-group" role="group" aria-label="Durée">
     {% for n in (7, 14, 30) %}<a class="btn btn-sm btn-outline-secondary{% if n == jours %} active{% endif %}" href="{{ url_for('page_agenda', days=n) }}">{{ n }} j</a>{% endfor %}
   </div>
@@ -13,7 +13,7 @@
   <div class="card-body p-2 p-md-3">{{ tableau(ag.en_retard, chemin) }}</div></div>
 {% endif %}
 {% for j in ag.jours if j.taches %}
-<div class="card shadow-sm mb-3"><div class="card-header fw-semibold">{{ j.date }}{% if j.date == aujourdhui %} <span class="badge text-bg-primary">aujourd'hui</span>{% endif %}</div>
+<div class="card shadow-sm mb-3"><div class="card-header fw-semibold"><time datetime="{{ j.date }}" title="{{ j.date|date_longue }}">{{ j.date|date_longue|replace(' ' ~ j.date[:4], '') }}</time>{% if j.date == aujourdhui %} <span class="badge text-bg-primary">aujourd'hui</span>{% elif j.date|date_relative == 'demain' %} <span class="badge text-bg-light border">demain</span>{% endif %}</div>
   <div class="card-body p-2 p-md-3">{{ tableau(j.taches, chemin) }}</div></div>
 {% else %}
 {% if not ag.en_retard %}<p class="text-body-secondary">Rien de prévu sur cette période.</p>{% endif %}

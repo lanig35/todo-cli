@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, bouton, priorite, echeance with context %}
+{% from '_macros.html' import csrf, bouton, priorite, echeance, quand, instant with context %}
 {% block titre %}{{ t.titre }}{% endblock %}
 {% block contenu %}
 {% set suivant = url_for('detail', id_=t.id) %}
@@ -18,7 +18,7 @@
       {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', suivant, '↺ Rouvrir') }}
     {% endif %}
     <a class="btn btn-outline-secondary" href="{{ url_for('page_historique', id_=t.id) }}">🕘 Historique</a>
-    <form method="post" action="{{ url_for('form_supprimer', id_=t.id) }}" class="d-inline" data-confirm="Supprimer cette tâche ? (annulable avec « todo undo »)">
+    <form method="post" action="{{ url_for('form_supprimer', id_=t.id) }}" class="d-inline"{% if not annulation %} data-confirm="Supprimer cette tâche ? (annulable avec « todo undo »)"{% endif %}>
       {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
       <button class="btn btn-outline-danger">Supprimer</button>
     </form>
@@ -57,11 +57,11 @@
       <li class="list-group-item d-flex justify-content-between">Statut<span>{{ 'terminée' if t.statut != 'A FAIRE' else 'à faire' }}</span></li>
       <li class="list-group-item d-flex justify-content-between">Priorité<span>{{ priorite(t.priorite) }}</span></li>
       <li class="list-group-item d-flex justify-content-between">Échéance<span>{{ echeance(t) }}</span></li>
-      {% if t.date_debut %}<li class="list-group-item d-flex justify-content-between">Masquée jusqu'au<span>{{ t.date_debut }}</span></li>{% endif %}
-      <li class="list-group-item d-flex justify-content-between">Créée<span>{{ t.date_creation }}</span></li>
+      {% if t.date_debut %}<li class="list-group-item d-flex justify-content-between">Masquée jusqu'au<span>{{ quand(t.date_debut) }}</span></li>{% endif %}
+      <li class="list-group-item d-flex justify-content-between">Créée<span>{{ instant(t.date_creation) }}</span></li>
       {% if t.source %}<li class="list-group-item">Source<div class="small text-body-secondary text-break">{{ source_libelle(t.source) }}</div></li>{% endif %}
-      {% if t.demarree %}<li class="list-group-item d-flex justify-content-between">Démarrée<span>{{ t.demarree }}</span></li>{% endif %}
-      {% if t.date_terminee %}<li class="list-group-item d-flex justify-content-between">Terminée<span>{{ t.date_terminee }}</span></li>{% endif %}
+      {% if t.demarree %}<li class="list-group-item d-flex justify-content-between">Démarrée<span>{{ instant(t.demarree) }}</span></li>{% endif %}
+      {% if t.date_terminee %}<li class="list-group-item d-flex justify-content-between">Terminée<span>{{ instant(t.date_terminee) }}</span></li>{% endif %}
       {% if t.bloquee_par %}<li class="list-group-item">Bloquée par :
         {% for b in t.bloquee_par %}<a href="{{ url_for('detail', id_=b) }}"><code>{{ b[:8] }}</code></a> {% endfor %}</li>{% endif %}
       {% if t.suivante %}<li class="list-group-item">Occurrence suivante : <a href="{{ url_for('detail', id_=t.suivante) }}"><code>{{ t.suivante[:8] }}</code></a></li>{% endif %}

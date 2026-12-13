@@ -36,7 +36,7 @@
         <tr><td>{{ champ }}</td><td class="text-break">{{ avant }}</td><td class="text-break">{{ apres }}</td></tr>
         {% endfor %}</tbody></table>
       <form method="post" action="{{ url_for('form_revenir', id_=t.id) }}"
-            data-confirm="Restaurer la version {{ comparaison.n }} ? L'état actuel reste dans l'historique et « todo undo » annule la restauration.">
+            {% if not annulation %}data-confirm="Restaurer la version {{ comparaison.n }} ? L'état actuel reste dans l'historique et « todo undo » annule la restauration."{% endif %}>
         {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}"><input type="hidden" name="to" value="{{ comparaison.n }}">
         <button class="btn btn-primary">Restaurer cette version</button>
       </form>

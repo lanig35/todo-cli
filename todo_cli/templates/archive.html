@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, priorite %}
+{% from '_macros.html' import csrf, priorite, quand %}
 {% block titre %}Archive{% endblock %}
 {% block contenu %}
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -34,8 +34,8 @@
     <td><a href="{{ url_for('detail_archive', id_=t.id) }}" class="text-decoration-none">{{ t.titre }}</a>
       {% if t.notes %}<span class="badge text-bg-light border ms-1" title="{{ t.notes|length }} note{{ 's' if t.notes|length > 1 }}">📝 {{ t.notes|length }}</span>{% endif %}</td>
     <td>{{ priorite(t.priorite) }}</td>
-    <td class="date" data-label="Terminée">{{ (t.date_terminee or '—')[:10] }}</td>
-    <td class="date" data-label="Archivée">{{ (t.date_archivage or '—')[:10] }}</td>
+    <td data-label="Terminée">{{ quand(t.date_terminee) }}</td>
+    <td data-label="Archivée">{{ quand(t.date_archivage) }}</td>
     <td>{% for tag in t.tags %}<a class="badge text-bg-light border text-decoration-none" href="{{ url_for('page_archive', tag=tag) }}">{{ tag }}</a> {% endfor %}</td>
     <td class="text-end text-nowrap">
       <form method="post" action="{{ url_for('form_restaurer', id_=t.id) }}" class="d-inline">

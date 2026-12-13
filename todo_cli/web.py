@@ -16,7 +16,7 @@ import secrets
 import time
 from urllib.parse import quote
 
-from . import sources
+from . import reglages, sources, web_dates
 from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
 _TRIS = ("alpha", "status", "priority", "due")
@@ -29,6 +29,10 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
              "step_undone": "Étape décochée.", "step_edit": "Étape modifiée.", "step_move": "Étape déplacée.",
              "step_remove": "Étape supprimée.", "restore": "Tâche remise dans la liste.",
              "purge": "Tâche supprimée définitivement de l'archive.", "revert": "Version restaurée."}
+# Actions qu'on peut annuler depuis le message qui les confirme (bouton « Annuler », POST /undo) : toutes les écritures
+# d'un seul projet. Pas `move` (deux projets touchés, `undo` n'en rétablirait qu'un) ni `purge` (présentée comme définitive).
+_ANNULABLES = {"done", "undone", "start", "unstart", "postpone", "delete", "edit", "add", "note", "clear", "restore",
+               "revert", "capture", "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove"}
 _GESTES_ETAPE = {"done": "step_done", "undone": "step_undone", "edit": "step_edit", "move": "step_move", "remove": "step_remove"}
 _CSP = ("default-src 'none'; style-src 'self' https://cdn.jsdelivr.net; script-src 'self' https://cdn.jsdelivr.net; "
         "img-src 'self' data:; font-src https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; "
@@ -56,10 +60,11 @@ def adresse_sure(cible, defaut="/"):
 
 
 def enregistrer(app, moteur, token):
-    from flask import flash, get_flashed_messages, make_response, redirect, render_template, request, session, url_for
+    from flask import flash, g, get_flashed_messages, make_response, redirect, render_template, request, session, url_for
     from . import config
 
     app.secret_key = hmac.new(token.encode(), b"todo-web-session", hashlib.sha256).digest()
+    web_dates.enregistrer(app)
     app.config.update(SESSION_COOKIE_NAME="todo_session", SESSION_COOKIE_SAMESITE="Lax",
                       PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=12))
     cache = {}                                           # navigation (projets, vues) : 10 s, vidé à chaque écriture
@@ -122,7 +127,36 @@ def enregistrer(app, moteur, token):
     @app.context_processor
     def contexte():
         return {"csrf_token": jeton_csrf, "nav": navigation, "aujourdhui": datetime.date.today().isoformat(),
+                "annulation": annulation_possible(),
                 "source_libelle": sources.libelle, "connecte": bool(session.get("ok")), "chemin": request.full_path.rstrip("?"), "version": __import__("todo_cli").__version__}
+
+    # ------------------------------------------------------------------ annulation (« Annuler » dans le message)
+    def annulation_possible():
+        """Le bouton « Annuler » suppose le journal des changements (`[changes] enabled`) : sans lui, rien ne garantit
+        que la dernière modification est bien celle qu'on annule, et les confirmations restent."""
+        return bool(reglages.obtenir("changes", "enabled"))
+
+    def derniere_seq():
+        """Numéro de la dernière entrée du journal des changements du projet actif, ou None s'il ne se lit pas."""
+        try:
+            r = moteur.json(["changes"], projet_actif(), ["--since=now"])
+        except ErreurApi:
+            return None
+        return r.get("last_seq") if isinstance(r, dict) else None
+
+    def noter_annulable():
+        """Appelée sous le verrou d'écriture, juste après une écriture réussie : retient où en est le journal, pour
+        que « Annuler » vérifie plus tard que rien d'autre n'a changé depuis (autre onglet, CLI, TUI, synchronisation)."""
+        if g.get("annulable") and annulation_possible():
+            g.seq_apres = derniere_seq()
+
+    def offrir_annulation(message, retablir=False):
+        """Message de succès avec un bouton « Annuler » (ou « Rétablir » après une annulation)."""
+        if g.get("seq_apres") is None:
+            flash(message, "success")
+            return
+        session["annulable"] = {"projet": projet_actif(), "seq": g.seq_apres, "retablir": retablir}
+        flash(message, "retablir" if retablir else "annulable")
 
     def ecrire(mots, options=(), positionnels=(), id_=None, etag=None, entree=None):
         """Écriture sous le verrou du serveur ; `etag` (champ caché du formulaire) refuse une tâche modifiée entre-temps."""
@@ -132,6 +166,7 @@ def enregistrer(app, moteur, token):
                     raise ErreurApi(412, "precondition_failed",
                                     "La tâche a été modifiée depuis l'ouverture du formulaire : relisez-la avant de réessayer.")
             resultat = moteur.ecrire(mots, projet_actif(), list(options), list(positionnels), entree=entree)
+            noter_annulable()
         cache.clear()
         return resultat
 
@@ -139,6 +174,8 @@ def enregistrer(app, moteur, token):
         """Écriture par une commande sans sortie JSON (archive) : le code de sortie décide ; le message d'erreur est la dernière ligne utile."""
         with moteur.ecriture:
             code, sortie, erreur = moteur.lancer(mots, projet_actif(), list(options), fin=list(ids))
+            if code == 0:
+                noter_annulable()
         cache.clear()
         if code != 0:
             lignes = [ligne.strip() for ligne in (erreur or sortie).splitlines() if ligne.strip()]
@@ -165,7 +202,8 @@ def enregistrer(app, moteur, token):
         return redirect(adresse_sure(request.form.get("next"), defaut))
 
     def tenter(action, fonction, defaut):
-        """Exécute une écriture : message de succès ou d'erreur, puis redirection."""
+        """Exécute une écriture : message de succès ou d'erreur (avec « Annuler » si l'action s'y prête), puis redirection."""
+        g.annulable = action in _ANNULABLES
         try:
             resultat = fonction()
         except ErreurApi as e:
@@ -174,7 +212,7 @@ def enregistrer(app, moteur, token):
         if isinstance(resultat, dict) and resultat.get("count") == 0:
             flash("Rien à faire (déjà dans cet état ?).", "info")
         else:
-            flash(_MESSAGES[action], "success")
+            offrir_annulation(_MESSAGES[action])
         return retour(defaut)
 
     def tranche(mots, options, page):
@@ -554,6 +592,38 @@ def enregistrer(app, moteur, token):
         id_ = identifiant(id_)
         return tenter("purge", lambda: ecrire_texte(["archive", "purge"], ["-y"], [id_]), url_for("page_archive"))
 
+    @app.post("/undo")
+    def form_annuler():
+        """Bouton « Annuler » (ou « Rétablir ») du message qui suit une action : `todo undo`, seulement si la dernière
+        modification du projet est toujours celle que ce navigateur vient de faire. Un second appel rétablit."""
+        offre = session.get("annulable")
+        defaut = url_for("accueil")
+        # le formulaire porte le numéro de l'offre : un double clic, ou un ancien message resté ouvert dans un autre
+        # onglet, ne peut pas annuler puis rétablir dans la foulée
+        if (not offre or offre.get("projet") != projet_actif() or str(offre.get("seq")) != request.form.get("seq")
+                or not annulation_possible()):
+            flash("Plus rien à annuler ici.", "info")
+            return retour(defaut)
+        session.pop("annulable")
+        with moteur.ecriture:
+            if derniere_seq() != offre.get("seq"):
+                flash("Impossible d'annuler : la liste a été modifiée depuis (autre onglet, CLI, TUI ou synchronisation). "
+                      "L'historique de la tâche permet encore de revenir à une version précédente.", "danger")
+                return retour(defaut)
+            # `undo` n'a pas de sortie JSON : un `fin` non vide évite le --format=json ajouté d'office
+            code, sortie, erreur = moteur.lancer(["undo"], projet_actif(), [], [], fin=["--color=never"])
+            if code == 0:
+                g.annulable = True
+                noter_annulable()
+        cache.clear()
+        if code != 0:
+            lignes = [ligne.strip() for ligne in (erreur or sortie).splitlines() if ligne.strip()]
+            flash(lignes[-1] if lignes else "L'annulation a échoué.", "danger")
+            return retour(defaut)
+        retabli = offre.get("retablir")
+        offrir_annulation("Action rétablie." if retabli else "Action annulée.", retablir=not retabli)
+        return retour(defaut)
+
     # ------------------------------------------------------------------ écriture
     @app.post("/tasks")
     def form_ajouter():
@@ -578,6 +648,7 @@ def enregistrer(app, moteur, token):
     def form_capturer():
         """Capture : une ligne = une tâche à trier (saisie rapide, sauf case « tel quel »)."""
         corps = {"texte": request.form.get("texte", ""), "saisie_rapide": not request.form.get("litteral")}
+        g.annulable = True
         try:
             texte, options = options_capture(corps)
             resultat = ecrire(["inbox", "add"], options, entree=texte)
@@ -585,8 +656,10 @@ def enregistrer(app, moteur, token):
             flash("Rien à capturer : saisissez un texte." if e.code == "empty_title" else e.message, "danger")
             return retour(url_for("page_boite"))
         n = resultat.get("count", 0) if isinstance(resultat, dict) else 0
-        flash(f"{n} tâche{'s' if n > 1 else ''} ajoutée{'s' if n > 1 else ''} à la boîte." if n else "Rien à ajouter (doublon ?).",
-              "success" if n else "info")
+        if n:
+            offrir_annulation(f"{n} tâche{'s' if n > 1 else ''} ajoutée{'s' if n > 1 else ''} à la boîte.")
+        else:
+            flash("Rien à ajouter (doublon ?).", "info")
         return retour(url_for("page_boite"))
 
     @app.post("/inbox/<id_>/clear")
@@ -626,6 +699,7 @@ def enregistrer(app, moteur, token):
     def tenter_etape(geste, id_, faire):
         """Écriture d'étape : mêmes messages que `tenter`, plus l'avis « tâche terminée » (`[steps] auto_done`)."""
         defaut = url_for("detail", id_=id_) + "#etapes"
+        g.annulable = True
         try:
             resultat = faire()
         except ErreurApi as e:
@@ -634,9 +708,10 @@ def enregistrer(app, moteur, token):
         if isinstance(resultat, dict) and (resultat.get("count") == 0 or resultat.get("changees") == []):    # déjà cochée / décochée
             flash("Rien à faire (déjà dans cet état ?).", "info")
         else:
-            flash(_MESSAGES[_GESTES_ETAPE.get(geste, "step_add")], "success")
+            message = _MESSAGES[_GESTES_ETAPE.get(geste, "step_add")]
             if isinstance(resultat, dict) and resultat.get("terminee"):
-                flash("Toutes les étapes sont cochées : la tâche est terminée.", "success")
+                message += " Toutes les étapes sont cochées : la tâche est terminée."
+            offrir_annulation(message)
         return retour(defaut)
 
     @app.post("/tasks/<id_>/steps")

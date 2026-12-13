@@ -1138,6 +1138,26 @@ description ; case « texte tel quel » pour désactiver la saisie rapide) et la
 « ✓ Trié » (retire le tag, voir *Capture rapide*). L'affichage suit le thème clair ou sombre du
 système et s'adapte au téléphone.
 
+**Annuler plutôt que confirmer.** Après une action (terminer, démarrer, reporter, supprimer, modifier, cocher une étape, capturer…), un
+message s'affiche en bas de l'écran avec un bouton **Annuler** ; une fois l'action annulée, **Rétablir** la refait. C'est `todo undo`,
+avec une garde : l'annulation n'a lieu que si la dernière modification du projet est toujours celle qu'on vient de faire (d'après le journal
+des changements). Si une autre interface (autre onglet, CLI, TUI, synchronisation) a modifié le projet entre-temps, elle est refusée, et
+l'historique de la tâche reste le moyen de revenir en arrière. Suppression et restauration d'une version ne demandent donc plus de
+confirmation ; le déplacement vers un autre projet et la suppression définitive dans l'archive la gardent, ainsi que tout, si le journal des
+changements est coupé (`[changes] enabled = false`). Les messages s'effacent seuls (8 s, 15 s s'ils proposent d'annuler ; jamais pour une
+erreur), sauf tant que la souris ou le focus clavier est dessus.
+
+**Sans rechargement.** Avec JavaScript, les formulaires sont envoyés en arrière-plan et seuls le menu, le contenu et les messages sont
+remplacés : la page reste à la même hauteur, et le focus revient sur la ligne où l'on était (sur la suivante si la tâche a quitté la liste).
+Le serveur répond exactement comme sans script ; en cas de problème, le formulaire repart de façon classique. Sans JavaScript, tout
+fonctionne comme avant, page par page.
+
+**Dates lisibles.** Les échéances s'écrivent « aujourd'hui », « demain », « hier », le jour de la semaine qui vient (« jeudi ») ou qui
+s'achève (« jeudi dernier »), sinon « 24 déc. » (avec l'année si ce n'est pas l'année en cours) ; un retard se lit « en retard de 3 j »
+(« depuis hier », « depuis le 12 oct. » au-delà de 60 jours). Les moments (création, démarrage, fin) donnent l'heure : « hier à 21:12 ».
+La date exacte reste en infobulle (« lundi 14 décembre 2026 ») et dans la balise `<time datetime>` ; les champs de saisie gardent le format
+`AAAA-MM-JJ`.
+
 **Tableau (kanban).** Le menu **Tableau** (`/board`) présente les tâches du projet affiché en trois colonnes : **À faire**, **En cours**
 (tâches démarrées par `task start`, avec la date de démarrage) et **Terminé** (terminées depuis `[web] board_done_days` jours, 7 par défaut, et
 pas encore archivées). Chaque carte montre le titre (lien vers la fiche), la priorité, l'échéance (en rouge si elle est dépassée), 🔒 si la tâche

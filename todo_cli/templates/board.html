@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import bouton, priorite, echeance with context %}
+{% from '_macros.html' import bouton, priorite, echeance, instant with context %}
 {% block titre %}Tableau{% endblock %}
 {% block contenu %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -41,9 +41,9 @@
               {{ priorite(t.priorite) }}
               {% if t.date_echeance %}<span title="Échéance">📅 {{ echeance(t) }}</span>{% endif %}
               {% if t.bloquee_par %}<span class="badge text-bg-warning" title="Bloquée par {{ t.bloquee_par|length }} tâche(s)">🔒 bloquée</span>{% endif %}
-              {% if c.cle == 'doing' %}<span class="text-body-secondary" title="Démarrée">▶ depuis le {{ t.demarree }}</span>{% endif %}
+              {% if c.cle == 'doing' %}<span class="text-body-secondary">▶ démarrée {{ instant(t.demarree) }}</span>{% endif %}
             {% else %}
-              <span class="text-body-secondary">✓ {{ t.date_terminee }}</span>
+              <span class="text-body-secondary">✓ terminée {{ instant(t.date_terminee) }}</span>
             {% endif %}
             {% if t.etapes %}<span class="badge text-bg-light border" title="Étapes cochées">☑ {{ t.etapes|selectattr('fait')|list|length }}/{{ t.etapes|length }}</span>{% endif %}
             {% if t.recurrence %}<span class="badge text-bg-light border" title="Récurrence">↻ {{ t.recurrence }}</span>{% endif %}
