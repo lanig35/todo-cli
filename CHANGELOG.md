@@ -3,6 +3,29 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.43.0] - 2026-12-13
+
+**Interface web : pièces jointes, dépendances et vues enregistrées.**
+
+### Ajouté
+
+- **Pièces jointes dans la fiche** : joindre un fichier avec un commentaire (`attachment add`, formulaire `multipart`), le télécharger
+  (`attachment save` dans un dossier temporaire, puis envoi en `application/octet-stream` avec `Content-Disposition: attachment`, nom en
+  UTF-8 selon la RFC 6266, et `X-Content-Type-Options: nosniff` : un HTML ou un SVG joint ne s'exécute jamais sous l'origine du site), le
+  retirer (`attachment remove`). Ajout et retrait sont annulables (le fichier retiré est repris dans la corbeille). Tailles en français
+  (« 12,1 Ko »). La section est toujours présente, même sans pièce jointe, pour en joindre une.
+- **Limite de taille propre au téléversement** : `POST /tasks/<id>/attachments` accepte `[attachments] max_size` Mo (+ 64 Ko pour le reste
+  du formulaire) au lieu de `[server] max_body`, qui reste la limite de tout le reste (Flask ≥ 3.1 : `request.max_content_length`).
+- **Dépendances dans la fiche** : carte « À faire après » (état de chaque tâche attendue, « Retirer », liste « Attendre aussi… » des tâches
+  à faire), et « Elle bloque » (tâches à faire qui l'attendent). Une seule commande `task edit --after` (qui remplace la liste) par geste ;
+  annulable. Le « Bloquée par » de la colonne de droite disparaît (même information, mieux présentée).
+- **Filtres « Bloquées » et « Prêtes »** dans la liste (`list --blocked` / `--ready`).
+- **Vues enregistrées depuis le web** : « Enregistrer ces filtres comme vue » sous les filtres de la liste (`view save NOM list …`, case
+  « Remplacer »), page `/views` « Gérer les vues… » (menu « Vues » ; commande de chaque vue, renommer, supprimer), lien « Renommer ou
+  supprimer » sur la page d'une vue.
+- Tests : `tests/test_web_fiche.py` ; axe-core passe aussi la fiche avec dépendance et pièce jointe, `/views`, une vue, le filtre
+  « Bloquées » et le panneau « Enregistrer la vue » ouvert.
+
 ## [4.42.0] - 2026-12-13
 
 **Interface web : choix d'affichage, et graphiques dans les statistiques.**
@@ -1759,6 +1782,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.43.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.43.0
 [4.42.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.42.0
 [4.41.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.41.0
 [4.40.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.40.0

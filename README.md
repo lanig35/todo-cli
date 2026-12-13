@@ -1132,7 +1132,7 @@ processus** (les écritures sont sérialisées par un verrou de processus), par 
 Le même `todo serve` sert, à la racine, une interface web (Flask + Jinja + Bootstrap 5) : `http://127.0.0.1:8765/`. On s'y
 connecte avec le **jeton du serveur** (celui de l'API). Elle offre : la liste des tâches (recherche, tag, statut, priorité, tri),
 l'ajout (case « saisie rapide » pour `Appeler Paul demain !high #pro`), la fiche d'une tâche (modifier, notes, reporter,
-déplacer vers un autre projet, démarrer, terminer, supprimer), un tableau kanban (À faire / En cours / Terminé), l'agenda (7, 14 ou 30 jours), les statistiques, les vues
+déplacer vers un autre projet, démarrer, terminer, supprimer, pièces jointes, dépendances), un tableau kanban (À faire / En cours / Terminé), l'agenda (7, 14 ou 30 jours), les statistiques, les vues
 enregistrées (menu « Vues ») et le changement de projet (menu en haut à droite). Un **champ de capture** (« Capturer une idée… ») est en haut de la
 liste, et la page **Boîte** (menu, avec le nombre de tâches à trier) offre une zone de saisie en lot (une ligne = une tâche, une ligne indentée =
 description ; case « texte tel quel » pour désactiver la saisie rapide) et la liste des captures, la plus ancienne d'abord, avec leur âge et un bouton
@@ -1177,6 +1177,19 @@ semaines, la semaine en cours comprise :
 
 Ils sont dessinés en SVG par le serveur (`todo_cli/web_graphiques.py`), sans bibliothèque ni JavaScript, à partir de la liste et de
 l'archive. Une infobulle donne la valeur de chaque semaine, et « Voir les données » ouvre le tableau des valeurs.
+
+**Pièces jointes, dépendances, vues (fiche complète).** La fiche d'une tâche offre ce que le CLI permet déjà :
+- **Pièces jointes** : joindre un fichier (avec un commentaire facultatif ; c'est `todo attachment add`, la copie du fichier est gardée
+  dans le stockage), le télécharger en cliquant sur son nom, le retirer (le fichier va à la corbeille des pièces jointes, donc **Annuler**
+  le remet). Taille maximale : `[attachments] max_size` (10 Mo par défaut), au lieu de `[server] max_body` qui limite le reste du site. Un
+  fichier téléchargé est toujours envoyé en pièce jointe (`application/octet-stream`, `nosniff`), jamais affiché dans la page : une page
+  HTML ou une image SVG jointe ne peut pas s'exécuter dans le site.
+- **À faire après** : les tâches à finir d'abord (`task edit --after`), avec leur état (« en attente » ou « faite »), un bouton pour en
+  retirer une et une liste pour en ajouter une ; plus bas, « Elle bloque » liste les tâches qui l'attendent. Dans la liste, le filtre de
+  statut a deux choix de plus : **Bloquées** (`list --blocked`) et **Prêtes** (`list --ready`, rien ne les bloque).
+- **Vues** : sous les filtres de la liste, « Enregistrer ces filtres comme vue » donne un nom aux filtres choisis (`todo view save NOM
+  list …`, case « Remplacer » pour écraser une vue du même nom). La page **Gérer les vues…** (menu « Vues ») les liste avec leur commande,
+  et permet de les renommer ou de les supprimer. Les vues sont des préférences : **Annuler** ne les concerne pas.
 
 **Agenda.** Un seul tableau pour toute la période : les tâches en retard en tête, puis un groupe par jour (« lundi 14 décembre »,
 avec « aujourd'hui » ou « demain » et le nombre de tâches), aux colonnes alignées d'un jour à l'autre. Pas de colonne Échéance, puisque le

@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block titre %}Vues enregistrées{% endblock %}
+{% block contenu %}
+<h1 class="h3 mb-2">Vues enregistrées</h1>
+<p class="text-body-secondary">Une vue est une liste filtrée à laquelle on a donné un nom. Pour en créer une, choisissez des filtres sur la
+  <a href="{{ url_for('accueil') }}">liste des tâches</a> puis « Enregistrer ces filtres comme vue ». Les vues sont des préférences du projet :
+  « Annuler » ne les rétablit pas.</p>
+{% if vues %}
+<div class="card shadow-sm"><ul class="list-group list-group-flush">
+  {% for v in vues %}
+  <li class="list-group-item" id="vue-{{ v.vue }}">
+    <div class="d-flex flex-wrap align-items-baseline gap-2">
+      <a class="fw-semibold" href="{{ url_for('page_vue', nom=v.vue) }}">{{ v.vue }}</a>
+      <code class="small text-body-secondary text-break">todo {{ v.args|join(' ') }}</code>
+    </div>
+    <div class="d-flex flex-wrap gap-2 mt-2">
+      <form method="post" action="{{ url_for('form_renommer_vue', nom=v.vue) }}" class="input-group input-group-sm renommer-vue">
+        {{ csrf() }}
+        <label class="visually-hidden" for="r-{{ loop.index }}">Nouveau nom pour {{ v.vue }}</label>
+        <input class="form-control" id="r-{{ loop.index }}" name="nouveau" required maxlength="64" pattern="[A-Za-z0-9_.\-]+" placeholder="nouveau nom">
+        <button class="btn btn-outline-secondary text-nowrap">Renommer</button>
+      </form>
+      <form method="post" action="{{ url_for('form_supprimer_vue', nom=v.vue) }}" data-confirm="Supprimer la vue « {{ v.vue }} » ?">
+        {{ csrf() }}<button class="btn btn-outline-danger btn-sm" aria-label="Supprimer la vue {{ v.vue }}">Supprimer</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ul></div>
+{% else %}<p>Aucune vue enregistrée pour ce projet.</p>{% endif %}
+{% endblock %}

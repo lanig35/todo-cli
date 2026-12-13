@@ -44,9 +44,11 @@
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_synchro') }}"{{ courant('page_synchro') }}>Synchro{% if n.synchro and n.synchro.ancienne %} <span class="badge text-bg-warning" title="Synchronisation ancienne">!</span>{% endif %}</a></li>
         {% if n.vues %}
         <li class="nav-item dropdown">
-          <a class="nav-link dropdown-toggle{% if request.endpoint == 'page_vue' %} active{% endif %}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Vues</a>
+          <a class="nav-link dropdown-toggle{% if request.endpoint in ('page_vue', 'page_vues') %} active{% endif %}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Vues</a>
           <ul class="dropdown-menu">
             {% for v in n.vues %}<li><a class="dropdown-item" href="{{ url_for('page_vue', nom=v.vue) }}"{% if request.endpoint == 'page_vue' and request.view_args.nom == v.vue %} aria-current="page"{% endif %}>{{ v.vue }}</a></li>{% endfor %}
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="{{ url_for('page_vues') }}"{% if request.endpoint == 'page_vues' %} aria-current="page"{% endif %}>Gérer les vues…</a></li>
           </ul>
         </li>
         {% endif %}
