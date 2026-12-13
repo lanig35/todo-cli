@@ -1160,6 +1160,21 @@ autre projet. Toutes les tâches cochées passent par **une seule commande** du 
 sauvegarde : le bouton **Annuler** du message revient sur tout le lot d'un coup (sauf le déplacement, qui demande confirmation). Entrée dans un
 champ de la barre déclenche son bouton. 500 tâches au plus par envoi. Sans JavaScript, la barre est toujours visible et tout fonctionne.
 
+**Raccourcis clavier.** Comme dans la TUI : <kbd>j</kbd> / <kbd>k</kbd> passent d'une tâche à l'autre (<kbd>Entrée</kbd> ouvre la
+fiche), <kbd>Espace</kbd> coche la tâche (actions groupées), <kbd>d</kbd> termine ou rouvre, <kbd>s</kbd> démarre ou arrête, <kbd>v</kbd> la marque
+comme triée dans la boîte ; sur la fiche, <kbd>e</kbd> modifie le titre, <kbd>n</kbd> ajoute une note, <kbd>p</kbd> reporte, <kbd>x</kbd> supprime
+(annulable), <kbd>H</kbd> ouvre l'historique, <kbd>h</kbd> revient à la liste ; partout, <kbd>/</kbd> recherche, <kbd>t</kbd> filtre par tag,
+<kbd>a</kbd> ajoute une tâche, <kbd>i</kbd> capture une idée, <kbd>L</kbd> <kbd>I</kbd> <kbd>b</kbd> <kbd>g</kbd> <kbd>S</kbd> ouvrent les tâches, la
+boîte, le tableau, l'agenda et les statistiques. <kbd>?</kbd> (ou le lien du pied de page) affiche l'aide, où l'on peut **couper les raccourcis à
+une touche** (choix gardé dans le navigateur). Ils ne s'appliquent jamais pendant une saisie (<kbd>Échap</kbd> quitte le champ) ni avec Ctrl, Alt
+ou ⌘, et les éléments concernés annoncent leur touche aux lecteurs d'écran (`aria-keyshortcuts`).
+
+**Accessibilité vérifiée.** `pytest -m accessibilite` passe chaque page (en thème clair et sombre, plus la barre des actions groupées, un
+message et l'aide ouverts) à [axe-core](https://github.com/dequelabs/axe-core), règles WCAG 2.0 à 2.2 niveaux A et AA, dans Chromium, et
+vérifie les raccourcis. Il faut Playwright (`pip install -e ".[a11y]"`, puis `python -m playwright install chromium`) et axe-core
+(`npm pack axe-core`, puis `TODO_TEST_AXE=…/package/axe.min.js`) ; sans eux, ces tests sont ignorés. L'intégration continue les lance dans un job à
+part.
+
 **Dates lisibles.** Les échéances s'écrivent « aujourd'hui », « demain », « hier », le jour de la semaine qui vient (« jeudi ») ou qui
 s'achève (« jeudi dernier »), sinon « 24 déc. » (avec l'année si ce n'est pas l'année en cours) ; un retard se lit « en retard de 3 j »
 (« depuis hier », « depuis le 12 oct. » au-delà de 60 jours). Les moments (création, démarrage, fin) donnent l'heure : « hier à 21:12 ».

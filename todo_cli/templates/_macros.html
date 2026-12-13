@@ -1,9 +1,11 @@
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
 
 {% macro bouton(action, t, libelle, classe, suivant, etiquette="") %}
+{# raccourcis clavier (app.js) : d termine ou rouvre, s démarre ou arrête — la tâche de la ligne courante, ou celle de la fiche #}
+{% set touche = {'done': 'd', 'undone': 'd', 'start': 's', 'unstart': 's'}.get(action) %}
 <form method="post" action="{{ url_for('form_agir', id_=t.id, action=action) }}" class="d-inline">
   {{ csrf() }}<input type="hidden" name="next" value="{{ suivant }}">
-  <button class="btn btn-sm {{ classe }}" title="{{ libelle }}" aria-label="{{ libelle }}">{{ etiquette or libelle }}</button>
+  <button class="btn btn-sm {{ classe }}" title="{{ libelle }}" aria-label="{{ libelle }}"{% if touche %} data-raccourci="{{ touche }}"{% endif %}>{{ etiquette or libelle }}</button>
 </form>
 {% endmacro %}
 

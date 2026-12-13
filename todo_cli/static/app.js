@@ -12,6 +12,10 @@
 // - Actions groupées : la barre (form#lot) n'apparaît qu'une fois une tâche cochée et dit combien ; « tout cocher » par
 //   tableau ; Maj+clic coche une plage ; Entrée dans un champ de la barre déclenche son bouton (data-entree) ; un
 //   bouton peut porter sa propre confirmation (data-confirm).
+// - Raccourcis clavier (comme la TUI) : j/k ligne suivante/précédente, Espace coche, et les touches posées dans les
+//   gabarits (data-raccourci) : un bouton ou un lien est activé, un champ reçoit le focus. Pour d, s, v… c'est celui de la
+//   ligne courante d'abord. Jamais pendant une saisie ni avec Ctrl, Alt ou ⌘ ; « ? » ouvre l'aide, où on peut les couper
+//   (WCAG 2.1.4, choix gardé dans le navigateur).
 (function () {
   "use strict";
   var sombre = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
@@ -107,7 +111,106 @@
     if (bouton && champ.form.requestSubmit) champ.form.requestSubmit(bouton); else if (bouton) bouton.click();
   });
 
+  // ---------------------------------------------------------------- raccourcis clavier
+  var CLE_RACCOURCIS = "todo.raccourcis";
+  function raccourcisActifs() {
+    try { return window.localStorage.getItem(CLE_RACCOURCIS) !== "non"; } catch (e) { return true; }
+  }
+  function memoriserRaccourcis(actifs) {
+    try { window.localStorage.setItem(CLE_RACCOURCIS, actifs ? "oui" : "non"); } catch (e) { /* stockage indisponible */ }
+  }
+
+  function enSaisie(el) {
+    return el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.type !== "checkbox" && el.type !== "radio";
+  }
+  function visible(el) { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); }
+  function lignesTaches() {
+    return Array.prototype.filter.call(document.querySelectorAll("main tbody tr, main .carte"), function (l) {
+      return l.querySelector("a[href]") && visible(l);
+    });
+  }
+  function ligneCourante() {
+    var el = document.activeElement;
+    return el && el.closest ? el.closest("main tbody tr, main .carte") : null;
+  }
+
+  function aller(sens) {
+    var lignes = lignesTaches();
+    if (!lignes.length) return;
+    var i = lignes.indexOf(ligneCourante());
+    var j = i < 0 ? (sens > 0 ? 0 : lignes.length - 1) : Math.max(0, Math.min(lignes.length - 1, i + sens));
+    var lien = lignes[j].querySelector("a[href]");
+    lien.focus();
+    lignes[j].scrollIntoView({ block: "nearest" });
+  }
+
+  function cible(touche) {
+    var ligne = ligneCourante();
+    var candidats = Array.prototype.filter.call(document.querySelectorAll('[data-raccourci="' + touche + '"]'), function (el) {
+      var sa = el.closest("main tbody tr, main .carte");
+      return (!sa || sa === ligne) && visible(el);
+    });
+    // dans une ligne : celui de la ligne courante ; sinon le premier hors des lignes
+    return candidats.filter(function (el) { return ligne && ligne.contains(el); })[0]
+      || candidats.filter(function (el) { return !el.closest("main tbody tr, main .carte"); })[0] || null;
+  }
+
+  function activer(el) {
+    if (enSaisie(el)) {
+      el.focus();
+      if (el.select && el.type !== "search") el.select();
+      return;
+    }
+    el.click();
+    var puis = el.getAttribute("data-raccourci-puis");
+    if (puis) window.setTimeout(function () { var champ = document.querySelector(puis); if (champ) champ.focus(); }, 350);
+  }
+
+  function aide() {
+    var d = document.getElementById("aide-clavier");
+    if (!d || !d.showModal || d.open) return;
+    var interrupteur = document.getElementById("raccourcis-actifs");
+    if (interrupteur) interrupteur.checked = raccourcisActifs();
+    d.showModal();
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    var el = document.activeElement;
+    if (e.key === "Escape" && enSaisie(el)) { el.blur(); return; }
+    if (enSaisie(el) || document.querySelector("dialog[open]") || !raccourcisActifs()) return;
+    var touche = e.key;
+    if (touche === "?") { e.preventDefault(); aide(); return; }
+    if (touche === "j" || touche === "k") { e.preventDefault(); aller(touche === "j" ? 1 : -1); return; }
+    if (touche === " ") {
+      var ligne = ligneCourante(), c = ligne && ligne.querySelector("input.lot-case");
+      if (c) { e.preventDefault(); c.click(); }
+      return;
+    }
+    if (touche.length !== 1) return;
+    var t = cible(touche);
+    if (t) { e.preventDefault(); activer(t); }
+  });
+
+  document.addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest("#ouvrir-aide-clavier")) aide();
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target.id === "raccourcis-actifs") { memoriserRaccourcis(e.target.checked); preparerRaccourcis(); }
+  });
+
+  function preparerRaccourcis() {
+    var actifs = raccourcisActifs();
+    var bouton = document.getElementById("ouvrir-aide-clavier");
+    if (bouton) bouton.hidden = false;
+    // aria-keyshortcuts : les lecteurs d'écran annoncent la touche (retiré si les raccourcis sont coupés)
+    Array.prototype.forEach.call(document.querySelectorAll("[data-raccourci]"), function (el) {
+      if (actifs) el.setAttribute("aria-keyshortcuts", el.getAttribute("data-raccourci")); else el.removeAttribute("aria-keyshortcuts");
+    });
+  }
+
   function preparer() {
+    preparerRaccourcis();
     Array.prototype.forEach.call(document.querySelectorAll("#messages .message"), programmer);
     Array.prototype.forEach.call(document.querySelectorAll("[data-lot-tout]"), function (t) { t.hidden = false; });
     derniereCase = null;

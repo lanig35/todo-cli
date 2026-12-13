@@ -3,6 +3,31 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.39.0] - 2026-12-13
+
+**Interface web : raccourcis clavier, et accessibilité vérifiée par axe-core.**
+
+### Ajouté
+
+- **Raccourcis clavier**, alignés sur la TUI : `j` / `k` (tâche suivante, précédente ; la ligne courante est mise en évidence),
+  `Espace` (cocher), `d` (terminer, rouvrir), `s` (démarrer, arrêter), `v` (trié, dans la boîte) ; sur la fiche `e` (titre), `n` (note),
+  `p` (reporter), `x` (supprimer, annulable), `H` (historique), `h` (retour) ; partout `/` (rechercher), `t` (tag), `a` (nouvelle tâche),
+  `i` (capturer), `L` `I` `b` `g` `S` (tâches, boîte, tableau, agenda, statistiques), `?` (aide). Déclarés dans les gabarits
+  (`data-raccourci`) : pour une touche de ligne, c'est le bouton de la ligne courante qui est activé. Jamais pendant une saisie (`Échap` quitte
+  le champ) ni avec Ctrl, Alt ou ⌘.
+- **Aide des raccourcis** (`<dialog>`, touche `?` ou lien du pied de page), avec un interrupteur pour **couper les raccourcis à une touche**
+  (WCAG 2.1.4 ; choix gardé dans le navigateur). Les éléments annoncent leur touche (`aria-keyshortcuts`), retirée si les raccourcis sont coupés.
+- **Tests d'accessibilité** `tests/test_accessibilite.py` (marque `accessibilite`) : axe-core 4.14 (WCAG 2.0, 2.1, 2.2, A et AA) sur toutes
+  les pages, en thème clair et sombre, plus la page de connexion et les états ouverts (barre des actions groupées et « Plus d'actions »,
+  message avec « Annuler », aide) ; et les raccourcis (navigation, cocher, terminer, globaux, fiche, désactivation, saisie non interceptée).
+  Playwright + Chromium + axe-core (`TODO_TEST_AXE`), ignorés sinon ; extra `a11y` ; job `accessibilite` dans l'intégration continue.
+
+### Corrigé
+
+- Fiche : le bouton « ■ Arrêter » avait pour nom accessible « Annuler le démarrage », qui ne contient pas le texte visible (gênant avec la
+  commande vocale) ; c'est désormais « Arrêter (annuler le démarrage) ». Même chose pour « ✓ Trié » dans la boîte. C'était la seule
+  violation trouvée par axe-core.
+
 ## [4.38.0] - 2026-12-13
 
 **Interface web : actions groupées sur les tâches cochées.**
@@ -1680,6 +1705,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.39.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.39.0
 [4.38.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.38.0
 [4.37.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.37.0
 [4.36.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.36.0

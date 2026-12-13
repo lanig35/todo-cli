@@ -4,7 +4,7 @@
 {% block contenu %}
 {% set suivant = url_for('detail', id_=t.id) %}
 {% set faits = t.etapes|selectattr('fait')|list|length %}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ url_for('accueil') }}">Tâches</a></li>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ url_for('accueil') }}" data-raccourci="h">Tâches</a></li>
   <li class="breadcrumb-item active" aria-current="page">{{ t.id[:8] }}</li></ol></nav>
 
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
@@ -13,14 +13,14 @@
     {% if t.statut == 'A FAIRE' %}
       {{ bouton('done', t, 'Terminer', 'btn-success', suivant, '✓ Terminer') }}
       {% if not t.demarree %}{{ bouton('start', t, 'Démarrer', 'btn-outline-primary', suivant, '▶ Démarrer') }}
-      {% else %}{{ bouton('unstart', t, 'Annuler le démarrage', 'btn-outline-secondary', suivant, '■ Arrêter') }}{% endif %}
+      {% else %}{{ bouton('unstart', t, 'Arrêter (annuler le démarrage)', 'btn-outline-secondary', suivant, '■ Arrêter') }}{% endif %}
     {% else %}
       {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', suivant, '↺ Rouvrir') }}
     {% endif %}
-    <a class="btn btn-outline-secondary" href="{{ url_for('page_historique', id_=t.id) }}">🕘 Historique</a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('page_historique', id_=t.id) }}" data-raccourci="H">🕘 Historique</a>
     <form method="post" action="{{ url_for('form_supprimer', id_=t.id) }}" class="d-inline"{% if not annulation %} data-confirm="Supprimer cette tâche ? (annulable avec « todo undo »)"{% endif %}>
       {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
-      <button class="btn btn-outline-danger">Supprimer</button>
+      <button class="btn btn-outline-danger" data-raccourci="x">Supprimer</button>
     </form>
   </div>
 </div>
@@ -32,7 +32,7 @@
       <h2 class="h5">Modifier</h2>
       <div class="row g-3">
         <div class="col-12"><label class="form-label" for="e-titre">Titre</label>
-          <input class="form-control" id="e-titre" name="titre" value="{{ t.titre }}" required maxlength="500"></div>
+          <input class="form-control" id="e-titre" name="titre" value="{{ t.titre }}" required maxlength="500" data-raccourci="e"></div>
         <div class="col-md-4"><label class="form-label" for="e-prio">Priorité</label>
           <select class="form-select" id="e-prio" name="priorite">
             {% for v, l in (('high', 'haute'), ('medium', 'moyenne'), ('low', 'basse')) %}<option value="{{ v }}"{% if t.priorite == v %} selected{% endif %}>{{ l }}</option>{% endfor %}
@@ -72,7 +72,7 @@
       <form method="post" action="{{ url_for('form_agir', id_=t.id, action='postpone') }}" class="row g-2 mb-3">
         {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
         <label class="form-label mb-0" for="p-to">Reporter</label>
-        <div class="col"><input class="form-control" id="p-to" name="to" placeholder="+3d, lundi, 2026-12-01…" required></div>
+        <div class="col"><input class="form-control" id="p-to" name="to" placeholder="+3d, lundi, 2026-12-01…" required data-raccourci="p"></div>
         <div class="col-auto"><button class="btn btn-outline-secondary">Reporter</button></div>
       </form>
       {% set autres = nav().projets|rejectattr('projet', 'equalto', nav().courant)|list %}
@@ -144,7 +144,7 @@
   </ul>
   <form method="post" action="{{ url_for('noter', id_=t.id) }}" class="card-body border-top row g-2">
     {{ csrf() }}
-    <div class="col"><input class="form-control" name="note" placeholder="Ajouter une note…" aria-label="Note" required></div>
+    <div class="col"><input class="form-control" name="note" placeholder="Ajouter une note…" aria-label="Note" required data-raccourci="n"></div>
     <div class="col-auto"><button class="btn btn-outline-primary">Ajouter</button></div>
   </form>
 </div>
