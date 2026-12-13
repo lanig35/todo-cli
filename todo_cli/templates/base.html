@@ -31,11 +31,11 @@
     <div class="collapse navbar-collapse" id="menu">
       {% set n = nav() %}
       <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('accueil') }}"{{ courant('accueil') }}>Tâches</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_boite') }}"{{ courant('page_boite') }}>Boîte{% if n.a_trier %} <span class="badge text-bg-secondary">{{ n.a_trier }}</span>{% endif %}</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_tableau') }}"{{ courant('page_tableau') }}>Tableau</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_agenda') }}"{{ courant('page_agenda') }}>Agenda</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_stats') }}"{{ courant('page_stats') }}>Statistiques</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('accueil') }}"{{ courant('accueil') }} data-raccourci="L">Tâches</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_boite') }}"{{ courant('page_boite') }} data-raccourci="I">Boîte{% if n.a_trier %} <span class="badge text-bg-secondary">{{ n.a_trier }}</span>{% endif %}</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_tableau') }}"{{ courant('page_tableau') }} data-raccourci="b">Tableau</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_agenda') }}"{{ courant('page_agenda') }} data-raccourci="g">Agenda</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('page_stats') }}"{{ courant('page_stats') }} data-raccourci="S">Statistiques</a></li>
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_archive') }}"{{ courant('page_archive') }}>Archive</a></li>
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_projets') }}"{{ courant('page_projets') }}>Projets</a></li>
         <li class="nav-item"><a class="nav-link" href="{{ url_for('page_synchro') }}"{{ courant('page_synchro') }}>Synchro{% if n.synchro and n.synchro.ancienne %} <span class="badge text-bg-warning" title="Synchronisation ancienne">!</span>{% endif %}</a></li>
@@ -81,7 +81,48 @@
     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fermer le message"></button></div>
   {% endfor %}
   </div>
-<footer class="container text-body-secondary small pb-4">todo-cli {{ version }}</footer>
+<footer class="container text-body-secondary small pb-4 d-flex flex-wrap gap-3 align-items-center">
+  <span>todo-cli {{ version }}</span>
+  {% if connecte %}<button type="button" class="btn btn-link btn-sm p-0 text-body-secondary" id="ouvrir-aide-clavier" hidden>Raccourcis clavier <kbd>?</kbd></button>{% endif %}
+</footer>
+{% if connecte %}
+{# Aide des raccourcis (app.js l'ouvre avec « ? » ou le bouton du pied de page). Les raccourcis à une touche se coupent ici
+   (WCAG 2.1.4) ; le choix est gardé dans le navigateur. #}
+<dialog id="aide-clavier" class="aide-clavier" aria-labelledby="aide-clavier-titre">
+  <h2 class="h5" id="aide-clavier-titre">Raccourcis clavier</h2>
+  <div class="form-check form-switch mb-3">
+    <input class="form-check-input" type="checkbox" role="switch" id="raccourcis-actifs" checked>
+    <label class="form-check-label" for="raccourcis-actifs">Raccourcis à une touche activés</label>
+  </div>
+  <div class="aide-colonnes">
+    <section><h3 class="h6">Dans une liste</h3><dl>
+      <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>tâche suivante, précédente</dd>
+      <dt><kbd>Entrée</kbd></dt><dd>ouvrir la fiche</dd>
+      <dt><kbd>Espace</kbd></dt><dd>cocher, décocher (actions groupées)</dd>
+      <dt><kbd>d</kbd></dt><dd>terminer, rouvrir</dd>
+      <dt><kbd>s</kbd></dt><dd>démarrer, arrêter</dd>
+      <dt><kbd>v</kbd></dt><dd>« c'est trié » (boîte)</dd>
+    </dl></section>
+    <section><h3 class="h6">Sur la fiche</h3><dl>
+      <dt><kbd>d</kbd> <kbd>s</kbd></dt><dd>terminer, démarrer</dd>
+      <dt><kbd>e</kbd></dt><dd>modifier le titre</dd>
+      <dt><kbd>n</kbd></dt><dd>ajouter une note</dd>
+      <dt><kbd>p</kbd></dt><dd>reporter</dd>
+      <dt><kbd>x</kbd></dt><dd>supprimer (annulable)</dd>
+      <dt><kbd>H</kbd></dt><dd>historique</dd>
+      <dt><kbd>h</kbd></dt><dd>retour à la liste</dd>
+    </dl></section>
+    <section><h3 class="h6">Partout</h3><dl>
+      <dt><kbd>/</kbd> <kbd>t</kbd></dt><dd>rechercher, filtrer par tag</dd>
+      <dt><kbd>a</kbd> <kbd>i</kbd></dt><dd>nouvelle tâche, capturer une idée</dd>
+      <dt><kbd>L</kbd> <kbd>I</kbd> <kbd>b</kbd> <kbd>g</kbd> <kbd>S</kbd></dt><dd>tâches, boîte, tableau, agenda, statistiques</dd>
+      <dt><kbd>Échap</kbd></dt><dd>quitter un champ</dd>
+      <dt><kbd>?</kbd></dt><dd>cette aide</dd>
+    </dl></section>
+  </div>
+  <form method="dialog" class="text-end"><button class="btn btn-primary btn-sm">Fermer</button></form>
+</dialog>
+{% endif %}
 <script src="{{ url_for('static', filename='vendor/bootstrap-5.3.3/bootstrap.bundle.min.js') }}"></script>
 </body>
 </html>
