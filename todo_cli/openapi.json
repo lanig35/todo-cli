@@ -91,6 +91,138 @@
         }
       }
     },
+    "/system": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Système"
+        ],
+        "operationId": "systemStatus",
+        "summary": "État du système",
+        "description": "Version, stockage, projets, sauvegardes, journal des changements, files du webhook et de MQTT, connecteurs, synchronisation (`todo admin status`), et l'état de ce serveur. Autorisé au jeton de lecture.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "État.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatSysteme"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
+    "/system/doctor": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Système"
+        ],
+        "operationId": "systemDoctor",
+        "summary": "Diagnostic",
+        "description": "`todo admin doctor` en lecture seule (jamais `--fix`). Répond 200 même quand le diagnostic trouve des erreurs (`ok` à false). Autorisé au jeton de lecture.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "attachments",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Vérifier aussi les pièces jointes (empreintes : peut être long). Par défaut : non."
+          },
+          {
+            "name": "all_projects",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Tous les projets."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Diagnostic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Diagnostic"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      }
+    },
+    "/system/config": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Système"
+        ],
+        "operationId": "systemConfig",
+        "summary": "Réglages effectifs",
+        "description": "Chaque réglage, sa valeur effective et son origine (`todo config show`), secrets masqués. **Jeton complet seulement** : 403 `full_token_required` avec le jeton de lecture.",
+        "responses": {
+          "200": {
+            "description": "Réglages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reglages"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "description": "Jeton de lecture : les réglages demandent le jeton complet (code `full_token_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects": {
       "get": {
         "security": [
@@ -3881,6 +4013,443 @@
                     }
                   },
                   "description": "Par champ modifié : valeur avant et après."
+                }
+              }
+            }
+          }
+        }
+      },
+      "EtatSysteme": {
+        "type": "object",
+        "description": "État du système (`todo admin status --format json`) et du serveur. Lecture seule, sans secret.",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "python": {
+            "type": "string"
+          },
+          "plateforme": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string",
+            "description": "Identifiant de la machine pour la synchronisation."
+          },
+          "stockage": {
+            "type": "object",
+            "properties": {
+              "dossier": {
+                "type": "string"
+              },
+              "libre": {
+                "type": "integer",
+                "nullable": true
+              },
+              "total": {
+                "type": "integer",
+                "nullable": true
+              }
+            }
+          },
+          "configuration": {
+            "type": "object",
+            "properties": {
+              "fichier": {
+                "type": "string"
+              },
+              "existe": {
+                "type": "boolean"
+              },
+              "origine": {
+                "type": "string"
+              }
+            }
+          },
+          "projet": {
+            "type": "string",
+            "description": "Projet sur lequel portent sauvegardes, journal, files et synchronisation."
+          },
+          "projets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "projet": {
+                  "type": "string"
+                },
+                "courant": {
+                  "type": "boolean"
+                },
+                "taches": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "archive": {
+                  "type": "integer"
+                },
+                "taille": {
+                  "type": "integer",
+                  "description": "Octets."
+                },
+                "derniere_sequence": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "sauvegardes": {
+            "type": "object",
+            "properties": {
+              "gardees": {
+                "type": "integer"
+              },
+              "liste": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "numero": {
+                      "type": "integer",
+                      "description": "1 = la plus récente (`todo admin restore N`)."
+                    },
+                    "nom": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "taches": {
+                      "type": "integer",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "journal": {
+            "type": "object",
+            "properties": {
+              "actif": {
+                "type": "boolean"
+              },
+              "premiere_sequence": {
+                "type": "integer"
+              },
+              "derniere_sequence": {
+                "type": "integer"
+              },
+              "taille": {
+                "type": "integer"
+              },
+              "max_entrees": {
+                "type": "integer"
+              },
+              "derniers": {
+                "type": "array",
+                "description": "Les 10 dernières entrées, la plus récente en premier.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "seq": {
+                      "type": "integer"
+                    },
+                    "time": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "supprimee": {
+                      "type": "boolean",
+                      "description": "La tâche a quitté le projet."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "connecteurs": {
+            "type": "object",
+            "properties": {
+              "webhook": {
+                "type": "object",
+                "properties": {
+                  "configure": {
+                    "type": "boolean"
+                  },
+                  "adresse": {
+                    "type": "string",
+                    "description": "Schéma et hôte seulement."
+                  },
+                  "hooks_actifs": {
+                    "type": "boolean"
+                  },
+                  "file": {
+                    "type": "object",
+                    "properties": {
+                      "en_attente": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "echecs": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "prochain_essai": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "illisible": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              "mqtt": {
+                "type": "object",
+                "properties": {
+                  "configure": {
+                    "type": "boolean"
+                  },
+                  "actif": {
+                    "type": "boolean"
+                  },
+                  "serveur": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "object",
+                    "properties": {
+                      "en_attente": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "echecs": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "prochain_essai": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "illisible": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              "amqp": {
+                "type": "object",
+                "properties": {
+                  "actif": {
+                    "type": "boolean"
+                  },
+                  "serveur": {
+                    "type": "string",
+                    "description": "Sans mot de passe."
+                  }
+                }
+              },
+              "ia": {
+                "type": "object",
+                "properties": {
+                  "actif": {
+                    "type": "boolean"
+                  },
+                  "modele": {
+                    "type": "string"
+                  },
+                  "voie": {
+                    "type": "string"
+                  }
+                }
+              },
+              "imap": {
+                "type": "object",
+                "properties": {
+                  "configure": {
+                    "type": "boolean"
+                  },
+                  "serveur": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "synchro": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "projet_distant": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "derniere_sequence": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "derniere": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "illisible": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "rappels": {
+            "type": "object",
+            "properties": {
+              "desactives": {
+                "type": "boolean"
+              }
+            }
+          },
+          "serveur": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "demarre": {
+                "type": "string"
+              },
+              "depuis_secondes": {
+                "type": "integer"
+              },
+              "pid": {
+                "type": "integer"
+              },
+              "interface_web": {
+                "type": "boolean"
+              },
+              "jeton_lecture": {
+                "type": "boolean"
+              },
+              "proxy": {
+                "type": "boolean"
+              },
+              "delai": {
+                "type": "integer"
+              },
+              "taille_max": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "Diagnostic": {
+        "type": "object",
+        "description": "Résultat de `todo admin doctor --format json`.",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "stockage": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "bilan": {
+            "type": "object",
+            "properties": {
+              "erreurs": {
+                "type": "integer"
+              },
+              "avertissements": {
+                "type": "integer"
+              },
+              "infos": {
+                "type": "integer"
+              },
+              "reparables": {
+                "type": "integer"
+              }
+            }
+          },
+          "projets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "constats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "niveau": {
+                  "type": "string",
+                  "enum": [
+                    "erreur",
+                    "avertissement",
+                    "info"
+                  ]
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Reglages": {
+        "type": "object",
+        "description": "Résultat de `todo config show --format json` : secrets masqués, adresses sans mot de passe, webhook réduit à son hôte.",
+        "properties": {
+          "fichier": {
+            "type": "string"
+          },
+          "fichier_origine": {
+            "type": "string"
+          },
+          "fichier_existe": {
+            "type": "boolean"
+          },
+          "reglages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cle": {
+                  "type": "string",
+                  "description": "section.clé"
+                },
+                "valeur": {
+                  "description": "Valeur effective (texte, nombre ou booléen)."
+                },
+                "origine": {
+                  "type": "string"
+                },
+                "variable": {
+                  "type": "string"
                 }
               }
             }

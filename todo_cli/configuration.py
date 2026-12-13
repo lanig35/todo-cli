@@ -19,8 +19,9 @@ SECRETS = {("server", "token"), ("client", "token"), ("hooks", "webhook_token"),
 def _affichage(r, valeur):
     if (r.section, r.cle) in SECRETS and valeur:
         return "******** (masqué)"
-    if (r.section, r.cle) == ("amqp", "url") and valeur:
-        from .amqp import masquer_url
+    if r.cle.endswith("url") and valeur:
+        # toute adresse : sans son mot de passe (amqp.url, hooks.webhook_url, client.url… ; 4.44.0, avant : amqp.url seulement)
+        from .etat_systeme import masquer_url
         return masquer_url(valeur)
     if r.type == "bool":
         return "true" if valeur else "false"
@@ -41,7 +42,7 @@ def afficher_config(fmt="text"):
     if fmt == "json":
         print(json.dumps({
             "fichier": chemin, "fichier_origine": origine_chemin_config(), "fichier_existe": existe,
-            "reglages": [{"cle": cle, "valeur": _affichage(r, valeur) if (r.section, r.cle) in SECRETS | {("amqp", "url")} else valeur, "origine": origine, "variable": nom_variable(r.section, r.cle)}
+            "reglages": [{"cle": cle, "valeur": _affichage(r, valeur) if (r.section, r.cle) in SECRETS or (r.cle.endswith("url") and valeur) else valeur, "origine": origine, "variable": nom_variable(r.section, r.cle)}
                          for cle, valeur, origine, r in lignes],
             "rappels_coupes_par_commande": os.path.exists(config.REMIND_OFF),
         }, indent=2, ensure_ascii=False))

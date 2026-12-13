@@ -3,6 +3,37 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.44.0] - 2026-12-13
+
+**État du système : commande, API et page web « Système ».**
+
+### Ajouté
+
+- **`todo admin status`** (texte, `--format json`) : version, Python et plateforme, identifiant de machine, stockage et espace libre,
+  fichier de configuration, projets (tâches, archivées, place, dernière séquence), sauvegardes du projet, journal des changements
+  (état, séquences, taille, 10 dernières entrées), files d'attente du webhook et de MQTT (en attente, échecs, prochain essai),
+  connecteurs (MQTT, RabbitMQ, IA, relève IMAP), points de reprise de la synchronisation, rappels. **Lecture seule** (verrou partagé,
+  pas d'archivage automatique ; une file illisible est signalée, jamais mise de côté) et **sans secret** (adresses sans mot de passe,
+  webhook réduit à son hôte). Module `todo_cli/etat_systeme.py`.
+- **API** : `GET /api/v1/system` (`admin status` + l'état du serveur : version, lancement, processus, jeton de lecture configuré, proxy,
+  limites), `GET /api/v1/system/doctor` (`admin doctor` en lecture seule, `attachments`, `all_projects` ; 200 même si le diagnostic
+  trouve des erreurs), `GET /api/v1/system/config` (`config show`, **jeton complet seulement** : 403 `full_token_required` avec le jeton
+  de lecture). Décrites dans `openapi.json` (étiquette « Système »).
+- **Page web « Système »** (`/system`, menu) : diagnostic (constats avec lien vers la tâche, diagnostic complet avec les pièces jointes
+  sur demande), serveur, stockage (part du disque occupée), projets, sauvegardes, journal, connecteurs avec **Renvoyer maintenant** pour
+  les files du webhook et de MQTT (`POST /system/queues/<webhook|mqtt>/flush`), réglages modifiés puis tous, par section.
+- Tests : `tests/test_systeme.py` ; axe-core passe aussi `/system`.
+
+### Modifié
+
+- `config show` masque le mot de passe de **toutes** les adresses (`*.url` : `hooks.webhook_url`, `client.url`…), plus seulement
+  `amqp.url`.
+
+### Corrigé
+
+- Une sauvegarde illisible faisait planter `todo admin restore` (liste) sous Python 3.13 : `except (dbm.error, OSError)` lève
+  `TypeError`, `dbm.error` étant déjà un tuple. Elle est maintenant signalée « illisible ».
+
 ## [4.43.0] - 2026-12-13
 
 **Interface web : pièces jointes, dépendances et vues enregistrées.**
@@ -1782,6 +1813,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.44.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.44.0
 [4.43.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.43.0
 [4.42.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.42.0
 [4.41.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.41.0

@@ -404,6 +404,21 @@ main .mb-4 { margin-bottom: 1rem !important; }
 body.densite-comfortable { --bs-body-font-size: 1.0625rem; --bs-body-line-height: 1.55; }
 .densite-comfortable .navbar { padding-block: .75rem; margin-bottom: 1.5rem !important; }
 .densite-comfortable .navbar .nav-link { padding: .45rem .85rem !important; }
+/* 4.44.0 : dix entrées de menu (avec « Système ») ; entre 992 et 1199 px, le menu tient sur une ligne en resserrant les liens */
+@media (min-width: 992px) and (max-width: 1199.98px) {
+  .navbar .nav-link { padding: .3rem .42rem !important; }
+  .densite-comfortable .navbar .nav-link { padding: .45rem .3rem !important; }
+  .densite-comfortable .navbar-brand { margin-right: .5rem; }
+  .navbar .nav-link { font-size: .94em; }
+  .navbar .navbar-collapse > :not(.navbar-nav) { flex-shrink: 0; }
+}
+/* Page « Système » : tableaux de réglages et de connecteurs lisibles sur téléphone (pas de défilement horizontal) */
+@media (max-width: 575.98px) {
+  .page-systeme .table-responsive { overflow-x: visible; }
+  .page-systeme table.reglages, .page-systeme table.connecteurs { table-layout: fixed; width: 100%; }
+  .page-systeme table.connecteurs th:first-child { width: 36%; hyphens: auto; }
+  .page-systeme table.connecteurs thead th:nth-child(2) { width: 29%; }
+}
 .densite-comfortable h1, .densite-comfortable .h3 { font-size: 1.625rem; }
 .densite-comfortable main .mb-3 { margin-bottom: 1rem !important; }
 .densite-comfortable main .mb-4 { margin-bottom: 1.5rem !important; }

@@ -19,6 +19,7 @@ import time
 from urllib.parse import quote
 
 from . import pieces_jointes, reglages, sources, web_dates, web_graphiques
+from .etat_systeme import hote_seul
 from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
 _TRIS = ("alpha", "status", "priority", "due")
@@ -55,6 +56,29 @@ _ACTIONS_LOT = {
     "clear": (["inbox", "clear"], [], "marquée comme triée", "marquées comme triées"),
 }
 MAX_LOT = 500                                         # tâches cochées au plus par envoi
+# Types d'entrées du journal des changements, pour la page « Système » (le code brut s'affiche pour les autres)
+_LIBELLES_CHANGEMENTS = {
+    "add": "création", "edit": "modification", "done": "terminée", "reopen": "rouverte", "remove": "suppression",
+    "start": "démarrée", "stop": "arrêtée", "postpone": "reportée", "note": "note", "move": "déplacée", "deleted": "supprimée",
+    "archive": "archivée", "unarchive": "désarchivée", "attachment_add": "pièce jointe ajoutée", "attachment_remove": "pièce jointe retirée",
+    "step_add": "étape ajoutée", "step_done": "étape cochée", "step_undone": "étape décochée", "step_edit": "étape modifiée",
+    "step_move": "étape déplacée", "step_remove": "étape retirée", "undo": "annulation", "resync": "relecture complète",
+    "sync": "synchronisation", "restore": "restauration", "revert": "version restaurée", "import": "import",
+}
+
+
+def _depuis(secondes):
+    """« il y a 3 h 12 min » (durée depuis le lancement du serveur)."""
+    minutes, _ = divmod(int(secondes), 60)
+    heures, minutes = divmod(minutes, 60)
+    jours, heures = divmod(heures, 24)
+    if jours:
+        return f"il y a {jours} j {heures} h"
+    if heures:
+        return f"il y a {heures} h {minutes:02d} min"
+    return f"il y a {minutes} min" if minutes else "il y a moins d'une minute"
+
+
 _RE_TELEVERSEMENT = re.compile(r"^/tasks/[^/]+/attachments$")
 
 
@@ -585,6 +609,61 @@ def enregistrer(app, moteur, token):
         jours = request.args.get("days", "7")
         jours = int(jours) if jours.isdigit() and 1 <= int(jours) <= 60 else 7
         return render_template("agenda.html", ag=moteur.json(["agenda"], projet_actif(), [f"--days={jours}"]), jours=jours)
+
+    # ------------------------------------------------------------------ système (4.44.0)
+    def code_en_ligne(texte):
+        """Messages du CLI : `commande` devient <code>commande</code>, le reste est échappé."""
+        from markupsafe import escape
+        return Markup(re.sub(r"`([^`\n]+)`", r"<code>\1</code>", str(escape(texte or ""))))
+    app.add_template_filter(code_en_ligne, "code_en_ligne")
+
+    @app.get("/system")
+    def page_systeme():
+        """État du système (`admin status`), diagnostic (`admin doctor`, lecture seule) et réglages (`config show`)."""
+        projet = projet_actif()
+        etat = moteur.json(["admin", "status"], projet)
+        etat["serveur"] = app.extensions["todo_infos_serveur"]()
+        avec_pieces = request.args.get("pj") == "1"
+        code, sortie, erreur = moteur.lancer(["admin", "doctor"], projet, [] if avec_pieces else ["--no-attachments"])
+        try:
+            diagnostic = json.loads(sortie)
+        except ValueError:
+            diagnostic = {"echec": (erreur or sortie).strip().splitlines()[-1:] or ["Diagnostic impossible."]}
+        reglages_ = moteur.json(["config", "show"])
+        for r in reglages_.get("reglages", []):
+            if r.get("cle") == "hooks.webhook_url" and r.get("valeur"):
+                r["valeur"] = hote_seul(str(r["valeur"]))
+        modifies = [r for r in reglages_.get("reglages", []) if r.get("origine") != "défaut"]
+        sections = {}
+        for r in reglages_.get("reglages", []):
+            sections.setdefault(r["cle"].split(".", 1)[0], []).append(r)
+        return render_template("systeme.html", etat=etat, diag=diagnostic, avec_pieces=avec_pieces, fichier=reglages_,
+                               modifies=modifies, sections=sections, synchro=navigation()["synchro"],
+                               depuis=_depuis(etat["serveur"]["depuis_secondes"]), libelles_changements=_LIBELLES_CHANGEMENTS)
+
+    @app.post("/system/queues/<file>/flush")
+    def form_vider_file(file):
+        """« Renvoyer maintenant » une file d'attente : `hooks flush` (webhook) ou `mqtt flush`."""
+        if file not in ("webhook", "mqtt"):
+            raise ErreurApi(404, "not_found", "File inconnue.")
+        mots = ["hooks", "flush"] if file == "webhook" else ["mqtt", "flush"]
+        libelle = "du webhook" if file == "webhook" else "MQTT"
+        with moteur.ecriture:
+            code, sortie, erreur = moteur.lancer(mots, projet_actif(), delai=DELAI_SYNCHRO)
+        try:
+            objet = json.loads(sortie)
+        except ValueError:
+            objet = None
+        if code == 0 and isinstance(objet, dict):
+            if file == "webhook":
+                envoyes, restants = objet.get("sent", 0), objet.get("pending", 0)
+            else:
+                envoyes, restants = objet.get("acked", 0), objet.get("queued", 0)
+            flash(f"File {libelle} : {envoyes} envoyé(s), {restants} encore en attente.", "success" if not restants else "warning")
+        else:
+            lignes = [ligne.strip(" ❌").removeprefix("Erreur :").strip() for ligne in (erreur or sortie).splitlines() if ligne.strip()]
+            flash(f"File {libelle} : {lignes[-1] if lignes else 'échec du renvoi.'}", "danger")
+        return redirect(url_for("page_systeme") + "#connecteurs")
 
     @app.get("/stats")
     def page_stats():

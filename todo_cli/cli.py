@@ -846,6 +846,10 @@ def _args_reset(p):
     p.add_argument('-y', '--yes', action='store_true', help="Avec --full : ne pas demander la confirmation")
 
 
+def _args_status(p):
+    p.add_argument('--format', choices=FORMATS, default=None, help='Format de sortie (voir `todo --help`)')
+
+
 def _args_doctor(p):
     p.add_argument('--fix', action='store_true',
                    help="Répare ce qui peut l'être sans perte (valeurs invalides déjà ignorées, dépendances vers des tâches disparues…) : "
@@ -1396,6 +1400,7 @@ _GROUPES = [
         ('tui', 'tui', _args_tui, "Interface texte (curses), cliente de l'API : todo tui [--url URL] [-p PROJET]", {}),
     ]),
     ('admin', "Maintenance de la base", [
+        ('status', 'system_status', _args_status, "État du système : version, stockage, projets, sauvegardes, journal, connecteurs, synchronisation", {}),
         ('doctor', 'doctor', _args_doctor, "Diagnostic de la base, du stockage et de la configuration (--fix répare le réparable)", {}),
         ('undo', 'undo', _args_undo, "Annuler la dernière modification (un second 'undo' la rétablit)", {}),
         ('restore', 'restore', _args_restore, "Lister les sauvegardes ou restaurer l'une d'elles", {}),
@@ -1530,7 +1535,7 @@ def _amqp_apres_projet(ancien=None, nouveau=None):
 
 
 # Commandes qui ne déclenchent pas l'archivage automatique (elles gèrent déjà l'archive ou l'historique)
-_SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'import', 'seed', 'project_rename', 'project_delete', 'attachment_gc', 'doctor',
+_SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'import', 'seed', 'project_rename', 'project_delete', 'attachment_gc', 'doctor', 'system_status',
                         'view_save', 'view_rename', 'view_remove', 'hooks_queue', 'hooks_flush', 'hooks_clear',
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
@@ -1561,7 +1566,7 @@ def _mode_verrou(args):
     if c == 'history':
         return verrou.EXCLUSIF if args.purge else verrou.PARTAGE
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
-             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
+             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'system_status', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
         return verrou.PARTAGE
     if c in ('inbox_add', 'inbox_file', 'inbox_mail', 'inbox_fetch') and args.dry_run:
         return verrou.PARTAGE
@@ -2158,6 +2163,9 @@ def main():
         succes = vues.commande_renommer(args.ancien, args.nouveau, args.format)
     elif args.commande == 'view_remove':
         succes = vues.commande_supprimer(args.nom, args.format)
+    elif args.commande == 'system_status':
+        from .etat_systeme import commande_etat
+        succes = commande_etat(args.format)
     elif args.commande == 'doctor':
         if args.fix and args.tous_projets:
             journal.echec("invalid_combination")
