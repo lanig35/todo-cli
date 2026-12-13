@@ -3,6 +3,27 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.38.0] - 2026-12-13
+
+**Interface web : actions groupées sur les tâches cochées.**
+
+### Ajouté
+
+- **Cases à cocher** dans la liste, l'agenda, les vues enregistrées et la boîte (dans la cellule du titre : pas de colonne en plus, rien ne
+  change sur téléphone), rattachées à un formulaire unique par l'attribut `form`. « Tout cocher » par tableau (état intermédiaire
+  si une partie seulement est cochée) et Maj+clic pour une plage (avec JavaScript).
+- **Barre d'actions** au-dessus du tableau, collée en haut pendant le défilement, qui n'apparaît qu'une fois une tâche cochée et dit combien :
+  Terminer, Démarrer, Supprimer (boîte : Triées, Terminer, Supprimer) ; sous « Plus d'actions » : reporter (date), priorité, ajouter /
+  retirer un tag, déplacer vers un autre projet (avec confirmation). Entrée dans un champ déclenche son bouton (`data-entree`).
+- Route `POST /tasks/bulk` (`action`, `ids` répété) : **une seule commande du CLI** pour tout le lot (`done`, `task undone|start|unstart|
+  postpone|edit|move|remove`, `inbox clear`), donc une seule sauvegarde et un seul **Annuler** pour toutes les tâches (pas pour le
+  déplacement). Messages accordés (« 3 tâches terminées. »), tâches non modifiées signalées. 500 tâches au plus, identifiants dédoublonnés.
+
+### Corrigé
+
+- `app.js` : un formulaire dont un bouton s'appelle `action` masquait `form.action` (l'envoi partait vers `/[object RadioNodeList]`) ; les
+  attributs sont lus par `getAttribute`. Le repli sur l'envoi classique garde le bouton cliqué.
+
 ## [4.37.0] - 2026-12-13
 
 **Interface web : plus besoin d'Internet.**
@@ -1659,6 +1680,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.38.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.38.0
 [4.37.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.37.0
 [4.36.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.36.0
 [4.35.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.35.0

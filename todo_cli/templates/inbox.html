@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, priorite, echeance with context %}
+{% from '_macros.html' import csrf, priorite, echeance, barre_lot, case, case_tout with context %}
 {% block titre %}Boîte{% endblock %}
 {% block contenu %}
 <h1 class="h3 mb-3">📥 Boîte <small class="text-body-secondary fs-6">{{ taches|length }} à trier</small></h1>
@@ -20,13 +20,15 @@
 <p class="text-body-secondary my-4">Rien à trier : la boîte est vide.</p>
 {% else %}
 <div class="card shadow-sm"><div class="card-body p-2 p-md-3">
+{{ barre_lot(chemin, boutons=('clear', 'done', 'remove')) }}
 <div class="table-responsive">
 <table class="table table-hover align-middle mb-0 liste">
-  <thead><tr><th>Capture</th><th>Âge</th><th>Priorité</th><th>Échéance</th><th class="text-end">Actions</th></tr></thead>
+  <thead><tr><th>{{ case_tout() }} Capture</th><th>Âge</th><th>Priorité</th><th>Échéance</th><th class="text-end">Actions</th></tr></thead>
   <tbody>
   {% for t in taches %}
   <tr>
-    <td><a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none">{{ t.titre }}</a>
+    <td>{{ case(t) }}
+      <a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none">{{ t.titre }}</a>
       {% for tag in t.tags %}{% if tag != marque %}<span class="badge text-bg-light border ms-1">{{ tag }}</span>{% endif %}{% endfor %}</td>
     <td data-label="Âge" class="text-nowrap{% if t.age_jours >= 3 %} text-warning-emphasis fw-semibold{% endif %}">{{ t.age_jours }} j</td>
     <td>{{ priorite(t.priorite) }}</td>

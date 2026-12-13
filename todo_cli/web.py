@@ -33,6 +33,22 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
 # d'un seul projet. Pas `move` (deux projets touchés, `undo` n'en rétablirait qu'un) ni `purge` (présentée comme définitive).
 _ANNULABLES = {"done", "undone", "start", "unstart", "postpone", "delete", "edit", "add", "note", "clear", "restore",
                "revert", "capture", "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove"}
+# Actions groupées (cases à cocher des listes) : une seule commande pour toutes les tâches cochées, donc une seule
+# sauvegarde et un seul « Annuler ». Valeur : (commande, options fixes, accord au singulier, au pluriel).
+_ACTIONS_LOT = {
+    "done": (["done"], ["-y"], "terminée", "terminées"),
+    "undone": (["task", "undone"], ["-y"], "rouverte", "rouvertes"),
+    "start": (["task", "start"], ["-y"], "démarrée", "démarrées"),
+    "unstart": (["task", "unstart"], ["-y"], "remise à faire", "remises à faire"),
+    "postpone": (["task", "postpone"], ["-y"], "reportée", "reportées"),
+    "prio": (["task", "edit"], ["-y"], "modifiée", "modifiées"),
+    "add_tag": (["task", "edit"], ["-y"], "modifiée", "modifiées"),
+    "remove_tag": (["task", "edit"], ["-y"], "modifiée", "modifiées"),
+    "move": (["task", "move"], ["-y"], "déplacée", "déplacées"),
+    "remove": (["task", "remove"], ["-y"], "supprimée", "supprimées"),
+    "clear": (["inbox", "clear"], [], "marquée comme triée", "marquées comme triées"),
+}
+MAX_LOT = 500                                         # tâches cochées au plus par envoi
 _GESTES_ETAPE = {"done": "step_done", "undone": "step_undone", "edit": "step_edit", "move": "step_move", "remove": "step_remove"}
 # Tout vient du serveur lui-même (Bootstrap et polices dans static/vendor/ depuis 4.37.0) : aucune origine extérieure.
 _CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; "
@@ -747,6 +763,62 @@ def enregistrer(app, moteur, token):
                 return retour(url_for("detail", id_=id_) + "#etapes")
             options.append(f"--to={int(f['to'])}")
         return tenter_etape(geste, id_, lambda: ecrire(["step", geste], options, positionnels, id_, f.get("etag")))
+
+    @app.post("/tasks/bulk")
+    def form_lot():
+        """Action sur les tâches cochées (champ `ids`, répété) : une seule commande du CLI, annulable d'un coup (sauf
+        le déplacement vers un autre projet)."""
+        f = request.form
+        defaut = url_for("accueil")
+        action = f.get("action", "")
+        if action not in _ACTIONS_LOT:
+            flash("Choisissez une action avec ses boutons." if not action else "Action inconnue.", "info" if not action else "danger")
+            return retour(defaut)
+        ids = list(dict.fromkeys(i.strip() for i in f.getlist("ids") if i.strip()))
+        if not ids:
+            flash("Cochez au moins une tâche.", "info")
+            return retour(defaut)
+        if len(ids) > MAX_LOT:
+            flash(f"Trop de tâches cochées ({len(ids)}) : {MAX_LOT} au plus à la fois.", "danger")
+            return retour(defaut)
+        ids = [identifiant(i) for i in ids]
+        mots, options, singulier, pluriel = _ACTIONS_LOT[action]
+        options = list(options)
+        valeur = ""
+        if action == "postpone":
+            valeur = f.get("date", "").strip()
+            options.append(f"--to={valeur}")
+        elif action == "prio":
+            valeur = f.get("prio", "")
+            if valeur in _PRIORITES:
+                options.append(f"--prio={valeur}")
+        elif action in ("add_tag", "remove_tag"):
+            valeur = ",".join(_csv(f.get("tag")))
+            options.append(f"--{action.replace('_', '-')}={valeur}")
+        elif action == "move":
+            valeur = f.get("projet", "").strip()
+            if valeur:
+                options.append(f"--to={nom_projet(valeur)}")
+        if action in ("postpone", "prio", "add_tag", "remove_tag", "move") and not valeur or (action == "prio" and valeur not in _PRIORITES):
+            flash({"postpone": "Indiquez la nouvelle date.", "prio": "Choisissez une priorité.", "move": "Choisissez le projet.",
+                   }.get(action, "Indiquez le tag."), "info")
+            return retour(defaut)
+        g.annulable = action != "move"
+        try:
+            resultat = ecrire(mots, options, ids)
+        except ErreurApi as e:
+            flash(e.message, "danger")
+            return retour(defaut)
+        n = resultat.get("count", len(ids)) if isinstance(resultat, dict) else len(ids)
+        if not n:
+            flash("Rien à faire (déjà dans cet état ?).", "info")
+            return retour(defaut)
+        message = f"{n} tâche{'s' if n > 1 else ''} {pluriel if n > 1 else singulier}."
+        echecs = resultat.get("failed", 0) if isinstance(resultat, dict) else 0
+        if echecs:
+            message += f" {echecs} non modifiée{'s' if echecs > 1 else ''} (voir le journal)."
+        offrir_annulation(message)
+        return retour(defaut)
 
     @app.post("/tasks/<id_>/<action>")
     def form_agir(id_, action):
