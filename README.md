@@ -25,6 +25,8 @@ Les tâches sont stockées dans une base DBM locale, avec sauvegarde automatique
 - Configuration par fichier INI, variables d'environnement et options (`todo config`)
 - Capture rapide (`todo inbox`) : des tâches à trier arrivent par arguments, entrée standard, fichier (téléphone synchronisé), courriel ou boîte IMAP, avec un tag `inbox` ; complète la revue hebdomadaire
 - `admin doctor` : diagnostic de la base, du stockage et de la configuration, avec réparations sûres (`--fix`)
+- `admin status` : état du système en un coup d'œil (version, stockage et espace libre, projets, sauvegardes, journal des changements,
+  files du webhook et de MQTT, connecteurs, synchronisation), sans secret ; aussi `GET /api/v1/system` et la page web *Système*
 - `report review` : revue hebdomadaire en lecture seule, avec rappel (`reminder`) et envoi par cron
 - `remind` : rappel des tâches en retard (terminal, `cron`, invite du shell, courriel sur le téléphone avec msmtp)
 - `next` : la prochaine tâche à traiter ; `undo` : annuler la dernière modification
@@ -1035,7 +1037,7 @@ todo amqp ai-worker --name gpu-1          # [ai] via = amqp : un worker IA (clé
   `todo amqp ai-worker` ou `examples/amqp/ia_worker.py` appellent l'API avec leur clé ; `consume` valide et applique la
   proposition (`inbox enrich --apply`), en une modification annulable. Demande abandonnée après `[ai] amqp_ttl` secondes.
 - `project create`, `rename` et `delete` mettent à jour les files ; une file qui contient encore des messages est gardée.
-- `config show` masque le mot de passe, y compris dans l'URL ; `admin doctor` signale pika absent ou une URL invalide.
+- `config show` masque le mot de passe, y compris dans l'URL (depuis 4.44.0, dans toutes les adresses : `hooks.webhook_url`, `client.url`…) ; `admin doctor` signale pika absent ou une URL invalide.
 
 Préparation de RabbitMQ (vhost, utilisateur, droits, pare-feu Windows), topologie expliquée et tests avec un vrai broker :
 [`docs/amqp.md`](docs/amqp.md).
@@ -1085,6 +1087,9 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /inbox`, `POST /inbox/ID/clear` | tâches à trier (avec `age_jours`) ; « c'est trié » (`inbox clear`) |
 | `GET /next`, `/agenda`, `/stats` | `next`, `report agenda`, `report stats` (`n`, `tag`, `prio`, `days`, `from`, `all_projects`) |
 | `GET /views`, `/views/NOM` | vues enregistrées et leur exécution |
+| `GET /system` | état du système (`admin status`) et de ce serveur (`serveur` : version, lancement, processus, jeton de lecture configuré, proxy, limites) |
+| `GET /system/doctor` | diagnostic (`admin doctor`, jamais `--fix`) ; `attachments=true` vérifie aussi les pièces jointes, `all_projects=true` ; répond 200 même quand il trouve des erreurs (`ok` à false) |
+| `GET /system/config` | réglages effectifs et leur origine (`config show`, secrets masqués, webhook réduit à son hôte) ; **jeton complet seulement** (403 `full_token_required` avec le jeton de lecture) |
 
 `?project=NOM` (sur toutes les routes sauf `health`) choisit le projet, sinon c'est le projet courant. Les corps JSON reprennent
 les noms de champs de la sortie : `titre`, `description`, `priorite`, `date_echeance`, `date_debut`, `tags` (liste), `recurrence`, `apres`
@@ -1190,6 +1195,19 @@ l'archive. Une infobulle donne la valeur de chaque semaine, et « Voir les donn�
 - **Vues** : sous les filtres de la liste, « Enregistrer ces filtres comme vue » donne un nom aux filtres choisis (`todo view save NOM
   list …`, case « Remplacer » pour écraser une vue du même nom). La page **Gérer les vues…** (menu « Vues ») les liste avec leur commande,
   et permet de les renommer ou de les supprimer. Les vues sont des préférences : **Annuler** ne les concerne pas.
+
+**Système.** La page *Système* (menu) rassemble l'état de l'installation, en lecture seule :
+- **Diagnostic** (`todo admin doctor`) : « Aucun problème », ou chaque erreur et avertissement avec un lien vers la tâche concernée et la
+  commande de réparation quand elle existe (`todo admin doctor --fix`, qui reste en ligne de commande). Par défaut sans vérifier les pièces
+  jointes (calcul des empreintes) ; un lien relance le diagnostic complet.
+- **Serveur** (version, lancé depuis, processus, jeton de lecture, proxy, limites) et **stockage** (dossier, fichier de configuration,
+  espace libre et part du disque occupée, rappels).
+- **Projets** (tâches, archivées, place occupée, dernière séquence du journal), **sauvegardes** du projet affiché (restauration :
+  `todo admin restore N`), **journal des changements** (état et ses 10 dernières entrées).
+- **Connecteurs** : webhook (hôte seulement : le chemin porte souvent un jeton) et MQTT avec leur file d'attente et un bouton **Renvoyer
+  maintenant** quand des messages attendent (`hooks flush`, `mqtt flush`), RabbitMQ, IA, relève IMAP, et le nombre de liaisons de
+  synchronisation (détail sur la page *Synchro*).
+- **Réglages** : les réglages modifiés (ouverts), puis tous, par section, avec leur origine ; secrets masqués, adresses sans mot de passe.
 
 **Agenda.** Un seul tableau pour toute la période : les tâches en retard en tête, puis un groupe par jour (« lundi 14 décembre »,
 avec « aujourd'hui » ou « demain » et le nombre de tâches), aux colonnes alignées d'un jour à l'autre. Pas de colonne Échéance, puisque le
@@ -2848,6 +2866,7 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `deplacement.py` | `task move` : déplacement de tâches entre projets, dépendances et sauvegardes |
 | `projets.py` | groupe `project` : current, list, create, use, rename, delete (corbeille) |
 | `diagnostic.py` | `admin doctor` : diagnostic de la base, du stockage et de la configuration, réparations sûres |
+| `etat_systeme.py` | `admin status` : état du système (stockage, projets, sauvegardes, journal, files, connecteurs, synchronisation), sans secret ; `GET /system`, page *Système* |
 | `rapports.py` | rapports `report tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
 | `agenda.py` | vue agenda (tâches regroupées par jour) |
 | `formats.py` | formats de sortie (text, table, plain, json, choix automatique) et catalogue des colonnes `--columns` |

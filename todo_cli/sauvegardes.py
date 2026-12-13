@@ -107,7 +107,7 @@ def _infos_sauvegarde(nom):
     try:
         with dbm.open(os.path.join(config.BACKUP_DIR, nom, "todo_db"), 'r') as db:
             nb = len(db)
-    except (dbm.error, OSError):
+    except (*dbm.error, OSError):
         nb = None
     return date_txt, nb
 

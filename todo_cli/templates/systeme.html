@@ -1,0 +1,162 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import instant, csrf %}
+{% macro table_reglages(liste) %}
+<div class="table-responsive"><table class="table table-sm small mb-1 reglages">
+  <thead><tr><th scope="col">Réglage</th><th scope="col">Valeur</th><th scope="col">Origine</th></tr></thead>
+  <tbody>{% for r in liste %}<tr><th scope="row" class="fw-normal text-break"><code>{{ r.cle }}</code></th>
+    <td class="text-break">{% if r.valeur is sameas true %}true{% elif r.valeur is sameas false %}false{% elif r.valeur == '' %}<span class="text-body-secondary">(vide)</span>{% else %}{{ r.valeur }}{% endif %}</td>
+    <td class="text-body-secondary text-break">{{ r.origine }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endmacro %}
+{% block titre %}Système{% endblock %}
+{% block contenu %}<div class="page-systeme">
+{% set s = etat.serveur %}{% set k = etat.connecteurs %}
+<h1 class="h3 mb-1">Système</h1>
+<p class="text-body-secondary mb-3">todo-cli {{ etat.version }} sur Python {{ etat.python }}, serveur lancé {{ depuis }}.
+  Sauvegardes, journal et files portent sur le projet affiché, <strong>{{ etat.projet }}</strong>.</p>
+
+{# ---------------------------------------------------------------- diagnostic (admin doctor, lecture seule) #}
+<section class="card shadow-sm mb-3" id="diagnostic" aria-labelledby="titre-diagnostic">
+  <div class="card-header d-flex flex-wrap align-items-center gap-2">
+    <h2 class="h5 mb-0" id="titre-diagnostic">Diagnostic</h2>
+    {% if diag.echec %}<span class="badge text-bg-danger">Impossible</span>
+    {% elif diag.bilan.erreurs %}<span class="badge text-bg-danger">{{ diag.bilan.erreurs }} erreur{{ 's' if diag.bilan.erreurs > 1 }}</span>
+    {% endif %}
+    {% if diag.bilan and diag.bilan.avertissements %}<span class="badge text-bg-warning">{{ diag.bilan.avertissements }} avertissement{{ 's' if diag.bilan.avertissements > 1 }}</span>{% endif %}
+    {% if diag.bilan and not diag.bilan.erreurs and not diag.bilan.avertissements %}<span class="badge text-bg-success">Aucun problème</span>{% endif %}
+  </div>
+  {% if diag.echec %}
+  <div class="card-body"><p class="mb-0">{{ diag.echec|join(' ') }}</p></div>
+  {% elif diag.constats %}
+  <ul class="list-group list-group-flush">
+    {% for c in diag.constats %}
+    <li class="list-group-item">
+      <span class="badge {{ {'erreur': 'text-bg-danger', 'avertissement': 'text-bg-warning'}.get(c.niveau, 'text-bg-light border') }}">{{ c.niveau }}</span>
+      {{ c.message|code_en_ligne }}
+      {% if c.id and c.titre and (c.projet in (none, etat.projet)) %}— <a href="{{ url_for('detail', id_=c.id) }}">{{ c.titre }}</a>{% elif c.id %}— <code>{{ c.id[:24] }}</code>{% endif %}
+      <span class="d-block small text-body-secondary"><code>{{ c.code }}</code>{% if c.projet %}, projet {{ c.projet }}{% endif %}{% if c.reparable %} · réparable par <code>todo admin doctor --fix -p {{ c.projet or etat.projet }}</code>{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <div class="card-footer small text-body-secondary">
+    {% if avec_pieces %}Pièces jointes vérifiées (empreintes). <a href="{{ url_for('page_systeme') }}">Diagnostic rapide</a>
+    {% else %}Sans vérifier les pièces jointes. <a href="{{ url_for('page_systeme', pj=1) }}">Vérifier aussi les pièces jointes</a> (plus long avec de gros fichiers){% endif %}
+    · Les réparations se font en ligne de commande : <code>todo admin doctor --fix</code>.
+  </div>
+</section>
+
+<div class="row g-3 mb-3">
+  {# ---------------------------------------------------------------- serveur #}
+  <div class="col-lg-6"><section class="card shadow-sm h-100" aria-labelledby="titre-serveur"><div class="card-body">
+    <h2 class="h5" id="titre-serveur">Serveur</h2>
+    <dl class="row mb-0 small liste-systeme">
+      <dt class="col-sm-5">Version</dt><dd class="col-sm-7">todo-cli {{ s.version }}</dd>
+      <dt class="col-sm-5">Lancé</dt><dd class="col-sm-7">{{ instant(s.demarre) }} ({{ depuis }})</dd>
+      <dt class="col-sm-5">Processus</dt><dd class="col-sm-7">{{ s.pid }}</dd>
+      <dt class="col-sm-5">Plateforme</dt><dd class="col-sm-7 text-break">{{ etat.plateforme }}, Python {{ etat.python }}</dd>
+      <dt class="col-sm-5">Machine</dt><dd class="col-sm-7"><code>{{ etat.machine }}</code></dd>
+      <dt class="col-sm-5">Jeton de lecture</dt><dd class="col-sm-7">{{ 'configuré' if s.jeton_lecture else 'aucun' }}</dd>
+      <dt class="col-sm-5">Derrière un proxy</dt><dd class="col-sm-7">{{ 'oui (X-Forwarded-*)' if s.proxy else 'non' }}</dd>
+      <dt class="col-sm-5">Limites</dt><dd class="col-sm-7">{{ s.delai }} s par commande, requêtes de {{ taille_lisible(s.taille_max) }} au plus</dd>
+    </dl>
+  </div></section></div>
+  {# ---------------------------------------------------------------- stockage #}
+  <div class="col-lg-6"><section class="card shadow-sm h-100" aria-labelledby="titre-stockage"><div class="card-body">
+    <h2 class="h5" id="titre-stockage">Stockage</h2>
+    <dl class="row mb-2 small liste-systeme">
+      <dt class="col-sm-5">Dossier</dt><dd class="col-sm-7 text-break"><code>{{ etat.stockage.dossier }}</code></dd>
+      <dt class="col-sm-5">Configuration</dt><dd class="col-sm-7 text-break"><code>{{ etat.configuration.fichier }}</code>{% if not etat.configuration.existe %} (absent : valeurs par défaut){% endif %}</dd>
+      <dt class="col-sm-5">Espace libre</dt><dd class="col-sm-7">{% if etat.stockage.total %}{{ taille_lisible(etat.stockage.libre) }} sur {{ taille_lisible(etat.stockage.total) }}{% else %}inconnu{% endif %}</dd>
+      <dt class="col-sm-5">Rappels</dt><dd class="col-sm-7">{{ 'désactivés' if etat.rappels.desactives else 'actifs' }}</dd>
+    </dl>
+    {% if etat.stockage.total %}{% set occupe = (100 * (etat.stockage.total - etat.stockage.libre) / etat.stockage.total)|round|int %}
+    <label class="small d-block" for="disque">Disque occupé à {{ occupe }} %</label>
+    <progress class="w-100" id="disque" max="100" value="{{ occupe }}">{{ occupe }} %</progress>{% endif %}
+  </div></section></div>
+</div>
+
+{# ---------------------------------------------------------------- projets #}
+<section class="card shadow-sm mb-3" aria-labelledby="titre-projets">
+  <div class="card-header"><h2 class="h5 mb-0" id="titre-projets">Projets</h2></div>
+  <div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+    <thead><tr><th scope="col">Projet</th><th scope="col" class="text-end">Tâches</th><th scope="col" class="text-end">Archivées</th>
+      <th scope="col" class="text-end">Place</th><th scope="col" class="text-end">Dernière séquence</th></tr></thead>
+    <tbody>{% for p in etat.projets %}
+      <tr{% if p.courant %} aria-current="true"{% endif %}><th scope="row" class="fw-semibold">{{ p.projet }}{% if p.courant %} <span class="badge text-bg-light border">affiché</span>{% endif %}</th>
+        <td class="text-end">{{ p.taches if p.taches is not none else '?' }}</td><td class="text-end">{{ p.archive }}</td>
+        <td class="text-end">{{ taille_lisible(p.taille) }}</td><td class="text-end">{{ p.derniere_sequence }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+
+<div class="row g-3 mb-3">
+  {# ---------------------------------------------------------------- sauvegardes #}
+  <div class="col-lg-6"><section class="card shadow-sm h-100" aria-labelledby="titre-sauvegardes">
+    <div class="card-header"><h2 class="h5 mb-0" id="titre-sauvegardes">Sauvegardes <span class="small text-body-secondary fw-normal">{{ etat.sauvegardes.liste|length }} sur {{ etat.sauvegardes.gardees }} gardées</span></h2></div>
+    {% if etat.sauvegardes.liste %}
+    <table class="table table-sm mb-0"><thead><tr><th scope="col">N°</th><th scope="col">Faite</th><th scope="col" class="text-end">Tâches</th></tr></thead>
+      <tbody>{% for b in etat.sauvegardes.liste %}<tr><td>{{ b.numero }}</td><td>{{ instant(b.date) }}</td>
+        <td class="text-end">{{ b.taches if b.taches is not none else 'illisible' }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<div class="card-body small">Aucune sauvegarde pour ce projet.</div>{% endif %}
+    <div class="card-footer small text-body-secondary">Une sauvegarde est faite avant chaque modification. Restaurer : <code>todo admin restore N</code>.</div>
+  </section></div>
+  {# ---------------------------------------------------------------- journal des changements #}
+  <div class="col-lg-6"><section class="card shadow-sm h-100" aria-labelledby="titre-journal">
+    {% set j = etat.journal %}
+    <div class="card-header d-flex flex-wrap align-items-center gap-2"><h2 class="h5 mb-0" id="titre-journal">Journal des changements</h2>
+      {% if j.actif %}<span class="badge text-bg-success">actif</span>{% else %}<span class="badge text-bg-warning">coupé</span>{% endif %}</div>
+    <div class="card-body small pb-2">Séquences {{ j.premiere_sequence }} à {{ j.derniere_sequence }}, {{ taille_lisible(j.taille) }} ({{ j.max_entrees }} entrées gardées au plus).
+      {% if not j.actif %}Sans lui, l'annulation dans le web demande une confirmation et la synchronisation relit tout.{% endif %}</div>
+    {% if j.derniers %}
+    <table class="table table-sm mb-0"><caption class="visually-hidden">Dernières entrées du journal</caption>
+      <thead><tr><th scope="col">N°</th><th scope="col">Quand</th><th scope="col">Changement</th><th scope="col">Tâche</th></tr></thead>
+      <tbody>{% for e in j.derniers %}<tr><td>{{ e.seq }}</td><td>{{ instant(e.time) }}</td><td>{{ libelles_changements.get(e.type, e.type) }}</td>
+        <td>{% if e.id and not e.supprimee %}<a href="{{ url_for('detail', id_=e.id) }}"><code>{{ e.id[:8] }}</code></a>{% elif e.id %}<code>{{ e.id[:8] }}</code>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table>
+    {% endif %}
+  </section></div>
+</div>
+
+{# ---------------------------------------------------------------- connecteurs #}
+<section class="card shadow-sm mb-3" id="connecteurs" aria-labelledby="titre-connecteurs">
+  <div class="card-header"><h2 class="h5 mb-0" id="titre-connecteurs">Connecteurs</h2></div>
+  <div class="table-responsive"><table class="table table-sm mb-0 align-middle connecteurs">
+    <thead><tr><th scope="col">Connecteur</th><th scope="col">État</th><th scope="col">Détail</th></tr></thead>
+    <tbody>
+      {% for nom, libelle, c, conf in (('webhook', 'Webhook', k.webhook, k.webhook.configure), ('mqtt', 'MQTT', k.mqtt, k.mqtt.configure)) %}
+      <tr><th scope="row">{{ libelle }}</th>
+        <td>{% if not conf %}<span class="badge text-bg-light border">non configuré</span>
+            {% elif nom == 'mqtt' and not c.actif %}<span class="badge text-bg-warning">coupé</span>
+            {% elif c.file.illisible %}<span class="badge text-bg-danger">file illisible</span>
+            {% elif c.file.en_attente %}<span class="badge text-bg-warning">{{ c.file.en_attente }} en attente</span>
+            {% else %}<span class="badge text-bg-success">à jour</span>{% endif %}</td>
+        <td class="small text-break">{% if conf %}{{ c.adresse if nom == 'webhook' else c.serveur }}{% if c.file.echecs %} · {{ c.file.echecs }} échec{{ 's' if c.file.echecs > 1 }} de suite{% endif %}{% if c.file.prochain_essai %} · prochain essai {{ instant(c.file.prochain_essai) }}{% endif %}{% endif %}
+          {% if conf and c.file.en_attente %}<form method="post" action="{{ url_for('form_vider_file', file=nom) }}" class="mt-1">{{ csrf() }}<button class="btn btn-outline-primary btn-sm" aria-label="Renvoyer maintenant la file {{ libelle }}">Renvoyer maintenant</button></form>{% endif %}</td></tr>
+      {% endfor %}
+      <tr><th scope="row">RabbitMQ</th><td>{% if k.amqp.actif %}<span class="badge text-bg-success">actif</span>{% else %}<span class="badge text-bg-light border">inactif</span>{% endif %}</td>
+        <td class="small text-break">{{ k.amqp.serveur }}{% if k.amqp.actif %} · vérifier : <code>todo amqp status</code>{% endif %}</td></tr>
+      <tr><th scope="row">IA</th><td>{% if k.ia.actif %}<span class="badge text-bg-success">active</span>{% else %}<span class="badge text-bg-light border">inactive</span>{% endif %}</td>
+        <td class="small">{% if k.ia.actif %}{{ k.ia.modele }}, {{ 'par des workers RabbitMQ' if k.ia.voie == 'amqp' else 'appel direct' }}{% endif %}</td></tr>
+      <tr><th scope="row">Relève IMAP</th><td>{% if k.imap.configure %}<span class="badge text-bg-success">configurée</span>{% else %}<span class="badge text-bg-light border">non configurée</span>{% endif %}</td>
+        <td class="small text-break">{{ k.imap.serveur }}</td></tr>
+      <tr><th scope="row">Synchronisation</th>
+        <td>{% if synchro and synchro.liens %}<span class="badge {{ 'text-bg-warning' if synchro.ancienne else 'text-bg-success' }}">{{ synchro.liens|length }} liaison{{ 's' if synchro.liens|length > 1 }}</span>{% else %}<span class="badge text-bg-light border">aucune</span>{% endif %}</td>
+        <td class="small">Détail et lancement sur la page <a href="{{ url_for('page_synchro') }}">Synchro</a>.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+{# ---------------------------------------------------------------- réglages #}
+<section class="card shadow-sm mb-3" id="reglages" aria-labelledby="titre-reglages">
+  <div class="card-header"><h2 class="h5 mb-0" id="titre-reglages">Réglages</h2></div>
+  <div class="card-body small pb-0">Valeurs effectives et leur origine (<code>todo config show</code>) ; secrets masqués, adresses sans mot de passe.
+    Pour modifier : <code>todo config set section.clé valeur</code>, puis relancer <code>todo serve</code>.</div>
+  <details class="px-3 pt-2" open><summary class="small fw-semibold">Réglages modifiés ({{ modifies|length }})</summary>
+    {% if modifies %}{{ table_reglages(modifies) }}{% else %}<p class="small mt-2">Aucun : toutes les valeurs par défaut.</p>{% endif %}
+  </details>
+  <details class="px-3 pt-2 pb-3"><summary class="small fw-semibold">Tous les réglages ({{ fichier.reglages|length }})</summary>
+    {% for section, liste in sections.items() %}<h3 class="h6 mt-3 mb-1"><code>[{{ section }}]</code></h3>{{ table_reglages(liste) }}{% endfor %}
+  </details>
+</section>
+</div>
+{% endblock %}

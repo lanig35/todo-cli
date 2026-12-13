@@ -104,7 +104,7 @@ def violations(page, contexte):
 
 
 PAGES = ["/", "/board", "/agenda", "/agenda?days=30", "/inbox", "/stats", "/archive", "/projects", "/sync", "/views/inexistante",
-         "/views", "/views/urgent", "/?status=blocked"]
+         "/views", "/views/urgent", "/?status=blocked", "/system"]
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

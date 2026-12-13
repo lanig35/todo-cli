@@ -319,6 +319,7 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         app.config["SESSION_COOKIE_SECURE"] = True
     moteur = Moteur(delai)
     app.extensions["todo_moteur"] = moteur
+    demarrage = time.time()          # pour GET /system (depuis quand ce serveur tourne)
 
     def repondre(donnees, statut=200, etag=None, **entetes):
         r = make_response(jsonify(donnees), statut)
@@ -382,6 +383,7 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             return r
         if lecture and request.method not in _LECTURES:
             return repondre({"error": {"code": "read_only_token", "message": "ce jeton ne permet que la lecture ([server] read_token)"}}, 403)
+        request.environ["todo.lecture_seule"] = lecture
         via = request.headers.get("X-Todo-Via", "").strip().lower()
         if via:
             if not _RE_VIA.match(via):
@@ -645,6 +647,52 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             else:
                 time.sleep(PAS_SURVEILLANCE)
         return r
+
+    # ---- système (4.44.0) : état, diagnostic, réglages ; servent aussi la page « Système » de l'interface web ----
+    def infos_serveur():
+        return {"version": __version__, "demarre": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(demarrage)),
+                "depuis_secondes": int(time.time() - demarrage), "pid": os.getpid(), "interface_web": bool(web),
+                "jeton_lecture": bool(jeton_lecture), "proxy": bool(derriere_proxy), "delai": delai, "taille_max": taille_max}
+
+    app.extensions["todo_infos_serveur"] = infos_serveur   # aussi pour la page « Système » de l'interface web
+
+    @app.get(PREFIXE + "/system")
+    def systeme():
+        """`todo admin status` (projet demandé) et l'état de ce serveur."""
+        options_requete(request.args, (), ())
+        etat = moteur.json(["admin", "status"], projet_demande())
+        etat["serveur"] = infos_serveur()
+        return repondre(etat)
+
+    @app.get(PREFIXE + "/system/doctor")
+    def diagnostic():
+        """`todo admin doctor` en lecture seule (jamais --fix) ; sans vérifier les pièces jointes sauf `attachments=true`.
+
+        Le diagnostic sort avec le code 1 quand il trouve une erreur : c'est un résultat, pas un échec de la requête (200)."""
+        options = options_requete(request.args, (), ("attachments", "all_projects"))
+        avec_pieces = "--attachments" in options
+        options = [o for o in options if o != "--attachments"] + ([] if avec_pieces else ["--no-attachments"])
+        code, sortie, erreur = moteur.lancer(["admin", "doctor"], projet_demande(), options)
+        try:
+            return repondre(json.loads(sortie))
+        except ValueError:
+            statut, raison = classer_echec(code or 1, erreur or sortie)
+            raise ErreurApi(statut, raison, nettoyer(erreur or sortie)) from None
+
+    @app.get(PREFIXE + "/system/config")
+    def reglages_effectifs():
+        """`todo config show` : valeurs effectives et origine, secrets masqués. Réservé au jeton complet (403 avec le jeton de lecture) :
+        hôtes, chemins et choix de sécurité n'ont pas à être lus par un tableau de bord. L'adresse du webhook est réduite à son hôte,
+        son chemin portant souvent un jeton."""
+        options_requete(request.args, (), ())
+        if request.environ.get("todo.lecture_seule"):
+            raise ErreurApi(403, "full_token_required", "les réglages demandent le jeton complet ([server] token)")
+        from .etat_systeme import hote_seul
+        resultat = moteur.json(["config", "show"])
+        for r in resultat.get("reglages", []):
+            if r.get("cle") == "hooks.webhook_url" and r.get("valeur"):
+                r["valeur"] = hote_seul(str(r["valeur"]))
+        return repondre(resultat)
 
     @app.get(PREFIXE + "/agenda")
     def agenda():
