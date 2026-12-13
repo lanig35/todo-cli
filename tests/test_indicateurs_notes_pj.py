@@ -36,10 +36,11 @@ def test_web_liste_montre_les_nombres(web, fichiers):
     une_web(web, "Vide")
     page = web.get("/").text
     ligne = {t: re.search(rf"<tr[^>]*>(?:(?!</tr>).)*{t}(?:(?!</tr>).)*</tr>", page, re.S).group(0) for t in ("Riche", "Notes seules", "Pj seule", "Vide")}
-    assert "📝 2" in ligne["Riche"] and "📎 2" in ligne["Riche"]
-    assert "📝 1" in ligne["Notes seules"] and "📎" not in ligne["Notes seules"]
-    assert "📎 1" in ligne["Pj seule"] and "📝" not in ligne["Pj seule"]
-    assert "📝" not in ligne["Vide"] and "📎" not in ligne["Vide"]
+    note, pj = '<use href="#i-note"></use></svg>', '<use href="#i-trombone"></use></svg>'                 # icônes SVG depuis 4.40.0 (📝 et 📎 avant)
+    assert note + " 2" in ligne["Riche"] and pj + " 2" in ligne["Riche"]
+    assert note + " 1" in ligne["Notes seules"] and pj not in ligne["Notes seules"]
+    assert pj + " 1" in ligne["Pj seule"] and note not in ligne["Pj seule"]
+    assert note not in ligne["Vide"] and pj not in ligne["Vide"]
     assert 'title="2 notes"' in ligne["Riche"] and 'title="1 note"' in ligne["Notes seules"]
     assert 'title="2 pièces jointes"' in ligne["Riche"] and 'title="1 pièce jointe"' in ligne["Pj seule"]
 
@@ -65,13 +66,13 @@ def test_web_agenda_et_vues_montrent_aussi_les_indicateurs(web):
     t = une_web(web, "Demain")
     web.todo("task", "edit", t["id"], "--due", "today")
     web.todo("note", "add", t["id"], "x")
-    assert "📝 1" in web.get("/agenda").text
+    assert '<use href="#i-note"></use></svg> 1' in web.get("/agenda").text
 
 
 def test_web_note_ajoutee_depuis_la_fiche_met_a_jour_l_indicateur(web):
     t = une_web(web, "T")
     web.post(f"/tasks/{t['id']}/note", {"note": "bonjour", "etag": _etag(web, t)})
-    assert "📝 1" in web.get("/").text
+    assert '<use href="#i-note"></use></svg> 1' in web.get("/").text
 
 
 # ---------------------------------------------------------------- TUI : mise en page

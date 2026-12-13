@@ -19,6 +19,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Macro `bouton` : paramètre `ic` (icône) à côté du texte visible.
 - Un test vérifie qu'aucun gabarit ne contient plus d'emoji et que chaque icône utilisée existe.
 
+### Corrigé
+
+- Tests : trois tests de `test_pagination.py` échouaient depuis 4.38.0 (la case à cocher de chaque ligne répète le titre de la tâche
+  dans son `aria-label`, et le test comptait les titres dans tout le HTML) ; ils lisent maintenant le texte des liens. Ces tests ne font pas
+  partie de `-m smoke` : l'intégration continue ne l'avait pas vu.
+
 ## [4.39.0] - 2026-12-13
 
 **Interface web : raccourcis clavier, et accessibilité vérifiée par axe-core.**

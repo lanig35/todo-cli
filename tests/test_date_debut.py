@@ -262,7 +262,7 @@ def test_web(app, todo, monkeypatch):
     c.post("/tasks", data={"titre": "Visible", "csrf": csrf()})
     assert "Cachée" not in c.get("/").text
     page = c.get("/?status=waiting").text
-    assert "Cachée" in page and "Visible" not in page and "💤" in page
+    assert "Cachée" in page and "Visible" not in page and '<use href="#i-masquee">' in page   # 💤 avant 4.40.0
     id_ = ident(todo, "Cachée")
     fiche = c.get(f"/tasks/{id_}").text
     assert "Masquée jusqu&#39;au" in fiche or "Masquée jusqu'au" in fiche
