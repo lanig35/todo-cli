@@ -374,6 +374,57 @@ main .mb-4 { margin-bottom: 1rem !important; }
   td .btn-sm, .carte .btn-sm, .list-group-item .btn-sm { min-width: 2.25rem; min-height: 2.25rem; line-height: 2rem; }
 }
 
+/* ---------- Graphiques des statistiques (web_graphiques.py) ----------
+   Un seul tracé par graphique, couleur propre (contraste ≥ 3:1 sur la carte, clair et sombre), grille discrète,
+   textes aux encres du texte. */
+.graphique { display: block; width: 100%; height: auto; overflow: visible; font-family: inherit; }
+.graphique .g-grille { stroke: var(--trait); stroke-width: 1; }
+.graphique .g-base { stroke: var(--encre-douce); stroke-width: 1; }
+.graphique .g-axe { fill: var(--encre-douce); font-size: 11px; }
+.graphique .g-valeur { fill: var(--encre); font-size: 13px; font-weight: 700; paint-order: stroke; stroke: var(--feuille); stroke-width: 4px; stroke-linejoin: round; }
+.graphique .g-cible { fill: transparent; }
+.graphique .g-point:hover .g-cible { fill: color-mix(in srgb, var(--lilas) 45%, transparent); }
+.graphique-terminees { --g-couleur: #2e8b5e; }
+.graphique-retard { --g-couleur: #c4512d; }
+[data-bs-theme="dark"] .graphique-terminees { --g-couleur: #6fd3a3; }
+[data-bs-theme="dark"] .graphique-retard { --g-couleur: #ff8f6b; }
+.graphique .g-colonne { fill: var(--g-couleur); }
+.graphique .g-colonne.g-en-cours { fill: color-mix(in srgb, var(--g-couleur) 55%, var(--feuille)); }
+.graphique .g-ligne { fill: none; stroke: var(--g-couleur); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.graphique .g-voile { fill: var(--g-couleur); opacity: .1; }
+.graphique .g-repere { stroke: var(--encre-douce); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.graphique .g-repere-texte { fill: var(--encre-douce); font-size: 11px; font-weight: 600; paint-order: stroke; stroke: var(--feuille); stroke-width: 3px; }
+.graphique .g-marque { fill: var(--g-couleur); stroke: var(--feuille); stroke-width: 2; }
+.figure-graphique summary { color: var(--encre-douce); cursor: pointer; }
+.figure-graphique figcaption h2 { font-weight: 700; }
+
+/* ---------- Densité « confortable » ([web] density = comfortable) ----------
+   Texte et cibles plus grands, plus d'air : les valeurs d'avant l'affichage dense (4.35.0). La densité par défaut est
+   « compact » (règles ci-dessus). */
+body.densite-comfortable { --bs-body-font-size: 1.0625rem; --bs-body-line-height: 1.55; }
+.densite-comfortable .navbar { padding-block: .75rem; margin-bottom: 1.5rem !important; }
+.densite-comfortable .navbar .nav-link { padding: .45rem .85rem !important; }
+.densite-comfortable h1, .densite-comfortable .h3 { font-size: 1.625rem; }
+.densite-comfortable main .mb-3 { margin-bottom: 1rem !important; }
+.densite-comfortable main .mb-4 { margin-bottom: 1.5rem !important; }
+.densite-comfortable .form-control, .densite-comfortable .form-select { padding-block: .5rem; font-size: 1rem; }
+.densite-comfortable .btn:not(.btn-sm) { padding: .45rem .95rem; font-size: 1rem; }
+.densite-comfortable form.input-group:has(input[name="texte"]) .form-control { font-size: 1.125rem; padding-block: .65rem; }
+.densite-comfortable .table > :not(caption) > * > * { padding: .8rem .75rem; }
+.densite-comfortable .table thead th { font-size: .875rem; padding-block: .5rem; }
+.densite-comfortable td .btn-sm, .densite-comfortable .carte .btn-sm, .densite-comfortable .list-group-item .btn-sm {
+  min-width: 2.25rem; min-height: 2.25rem; line-height: 1.75rem; font-size: 1rem; }
+.densite-comfortable .date, .densite-comfortable .echeance-retard, .densite-comfortable .echeance-jour,
+.densite-comfortable td.text-nowrap { font-size: .9375rem; }
+.densite-comfortable .badge { font-size: .8125rem; }
+.densite-comfortable .card-body { padding: 1rem; }
+.densite-comfortable .card-header { padding: .65rem 1rem; }
+.densite-comfortable .list-group-item { padding: .6rem 1rem; }
+.densite-comfortable .tableau .carte .card-body { padding: .75rem .85rem; }
+.densite-comfortable .tableau .carte { margin-bottom: .6rem !important; }
+.densite-comfortable .lot { padding: .6rem .75rem; gap: .5rem .6rem; }
+@media (max-width: 767.98px) { .densite-comfortable .liste tbody tr { padding: .9rem .25rem; gap: .5rem; } }
+
 /* ---------- Petits écrans : chaque tâche devient un bloc lisible ----------
    Seulement les listes de tâches (classe .liste) ; les autres tableaux défilent de côté. */
 @media (max-width: 767.98px) {

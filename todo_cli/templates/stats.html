@@ -12,6 +12,23 @@
   <div class="d-flex justify-content-between"><span>Avancement</span><span>{{ s.get('pourcentage_termine', 0) }} %</span></div>
   <progress class="w-100 mt-2" max="100" value="{{ s.get('pourcentage_termine', 0)|int }}"></progress>
 </div></div>
+{# Graphiques (4.42.0) : SVG dessinés par web_graphiques.py ; chaque figure a son tableau de valeurs (clavier, lecteur d'écran). #}
+<div class="row g-3 mb-4">
+  {% for svg, cle, titre, resume, unite in (
+       (svg_terminees, 'terminees', 'Tâches terminées par semaine',
+        g.terminees[-1] ~ ' cette semaine (en cours), ' ~ (g.moyenne_terminees|string|replace('.', ',')) ~ ' par semaine en moyenne sur les ' ~ (g.semaines|length - 1) ~ ' précédentes.', 'Terminées'),
+       (svg_retard, 'retard', 'Retard qui s’accumule',
+        g.retard[-1] ~ ' tâche' ~ ('s' if g.retard[-1] > 1 else '') ~ ' en retard aujourd’hui, contre ' ~ g.retard_debut ~ ' il y a ' ~ (g.semaines|length - 1) ~ ' semaines.', 'En retard en fin de semaine')) %}
+  <div class="col-lg-6"><figure class="card shadow-sm h-100 mb-0 figure-graphique graphique-{{ cle }}"><div class="card-body">
+    <figcaption><h2 class="h6 mb-1">{{ titre }}</h2><p class="small text-body-secondary mb-2">{{ resume }}</p></figcaption>
+    {{ svg }}
+    <details class="mt-2"><summary class="small">Voir les données</summary>
+      <table class="table table-sm small mb-0 mt-1"><thead><tr><th scope="col">Semaine</th><th scope="col" class="text-end">{{ unite }}</th></tr></thead>
+        <tbody>{% for s in g.semaines %}<tr><td><time datetime="{{ s.lundi }}">{{ s.long }}</time>{% if loop.last %} (en cours){% endif %}</td><td class="text-end">{{ g[cle][loop.index0] }}</td></tr>{% endfor %}</tbody>
+      </table></details>
+  </div></figure></div>
+  {% endfor %}
+</div>
 <div class="row g-3">
   <div class="col-md-6"><div class="card shadow-sm"><div class="card-header">Priorités</div>
     <ul class="list-group list-group-flush">

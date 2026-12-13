@@ -35,8 +35,13 @@ pytestmark = [
 
 
 @pytest.fixture
-def site(todo, monkeypatch):
-    """Une base garnie (retard, aujourd'hui, étapes, notes, boîte, archive, deux projets) et le serveur web lancé."""
+def site(todo, monkeypatch, request):
+    """Une base garnie (retard, aujourd'hui, étapes, notes, boîte, archive, deux projets) et le serveur web lancé.
+    Paramètre facultatif (indirect) : le texte du fichier de configuration, par exemple les choix d'affichage [web]."""
+    config = getattr(request, "param", "")
+    if config:
+        todo.config(config)
+        monkeypatch.setattr("todo_cli.reglages._cache", None)
     for k in [k for k in os.environ if k.startswith("TODO_") and k != "TODO_TEST_AXE"]:
         monkeypatch.delenv(k)
     for k, v in todo.env.items():
@@ -104,6 +109,18 @@ def test_pages_sans_violation(navigateur, site, theme):
         trouvees += violations(page, f"{theme} {chemin}")
     assert not trouvees, "\n".join(trouvees)
     assert not page.erreurs
+
+
+@pytest.mark.parametrize("site", ["[web]\ntheme = dark\ndensity = comfortable\n"], indirect=True)
+def test_affichage_confortable_sombre_sans_violation(navigateur, site):
+    """[web] theme = dark l'emporte sur le navigateur (clair ici) ; density = comfortable ; mêmes règles axe-core."""
+    page = ouvrir(navigateur, site, "light")
+    assert page.evaluate("document.documentElement.dataset.bsTheme") == "dark"
+    trouvees = []
+    for chemin in ("/", "/agenda", "/stats", "/board", f"/tasks/{site['ids']['Préparer la revue']}"):
+        page.goto(site["url"] + chemin)
+        trouvees += violations(page, f"confortable sombre {chemin}")
+    assert not trouvees, "\n".join(trouvees)
 
 
 def test_page_de_connexion(navigateur, site):

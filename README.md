@@ -1161,6 +1161,23 @@ autre projet. Toutes les tâches cochées passent par **une seule commande** du 
 sauvegarde : le bouton **Annuler** du message revient sur tout le lot d'un coup (sauf le déplacement, qui demande confirmation). Entrée dans un
 champ de la barre déclenche son bouton. 500 tâches au plus par envoi. Sans JavaScript, la barre est toujours visible et tout fonctionne.
 
+**Choix d'affichage.** Deux réglages de la section `[web]`, lus par `todo serve` à son démarrage :
+- `theme` : `auto` (par défaut) suit le thème clair ou sombre du système, et en change avec lui ; `light` ou `dark` l'imposent, quel que soit
+  le réglage de l'appareil ;
+- `density` : `compact` (par défaut) montre le plus de tâches à l'écran (texte à 15 px, lignes de 42 px) ; `comfortable` agrandit le texte
+  (17 px), les boutons et les espaces (lignes de 63 px), pour une lecture plus reposante ou un écran tactile.
+
+Les deux s'appliquent à toutes les pages, connexion comprise, et passent les mêmes vérifications d'accessibilité.
+
+**Statistiques.** En plus des chiffres (total, terminées, retards, avancement, priorités, tags), deux graphiques couvrent les 12 dernières
+semaines, la semaine en cours comprise :
+- **tâches terminées par semaine**, avec la moyenne des semaines complètes en pointillé (la semaine en cours, partielle, est en plus clair) ;
+- **retard qui s'accumule** : le nombre de tâches en retard à la fin de chaque semaine (aujourd'hui pour la semaine en cours), c'est-à-dire
+  avec une échéance passée à cette date, créées avant elle et pas encore terminées ; les tâches supprimées depuis ne comptent plus.
+
+Ils sont dessinés en SVG par le serveur (`todo_cli/web_graphiques.py`), sans bibliothèque ni JavaScript, à partir de la liste et de
+l'archive. Une infobulle donne la valeur de chaque semaine, et « Voir les données » ouvre le tableau des valeurs.
+
 **Agenda.** Un seul tableau pour toute la période : les tâches en retard en tête, puis un groupe par jour (« lundi 14 décembre »,
 avec « aujourd'hui » ou « demain » et le nombre de tâches), aux colonnes alignées d'un jour à l'autre. Pas de colonne Échéance, puisque le
 jour la donne ; pour les retards, « en retard de 3 j » est écrit à côté du titre. Chaque groupe a sa case « tout cocher » (actions
@@ -2404,6 +2421,8 @@ overdue_first = true
 [web]
 page_size = 50          # tâches par page dans l'interface web ; 0 = tout
 board_done_days = 7     # tableau (kanban) : colonne « Terminé » = tâches terminées depuis ce nombre de jours
+theme = auto            # auto (celui du système), light ou dark
+density = compact       # compact (plus de tâches à l'écran) ou comfortable (texte et boutons plus grands)
 
 [tui]
 chunk = 200             # tâches chargées par bloc dans la TUI ; 0 = tout
@@ -2510,6 +2529,8 @@ soon = 0
 | `server` | `max_body` | `65536` (octets, minimum 1024) | `TODO_SERVER_MAX_BODY` | — |
 | `web` | `page_size` | `50` (0 = tout) | `TODO_WEB_PAGE_SIZE` | — |
 | `web` | `board_done_days` | `7` | `TODO_WEB_BOARD_DONE_DAYS` | — |
+| `web` | `theme` | `auto` (`light`, `dark`) | `TODO_WEB_THEME` | — |
+| `web` | `density` | `compact` (`comfortable`) | `TODO_WEB_DENSITY` | — |
 | `tui` | `chunk` | `200` (0 = tout) | `TODO_TUI_CHUNK` | — |
 | `sync` | `machine` | *(vide : identifiant aléatoire du fichier `machine_id`)* | `TODO_SYNC_MACHINE` | — |
 | `sync` | `tombstone_retention` | `3` (mois ; 0 = jamais purgées) | `TODO_SYNC_TOMBSTONE_RETENTION` | — |

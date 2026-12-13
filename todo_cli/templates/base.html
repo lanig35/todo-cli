@@ -3,7 +3,9 @@
 {%- if request.endpoint == ep %} aria-current="page"{% elif section == ep %} aria-current="true"{% endif -%}
 {%- endmacro -%}
 <!doctype html>
-<html lang="fr">
+{# [web] theme : auto suit le système (app.js), light / dark l'imposent ; data-bs-theme est posé dès le serveur pour éviter
+   un éclair de la mauvaise couleur. [web] density : classe du <body>. #}
+<html lang="fr" data-theme="{{ theme }}" data-bs-theme="{{ 'dark' if theme == 'dark' else 'light' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,7 +20,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </head>
-<body class="bg-body-tertiary">
+<body class="bg-body-tertiary densite-{{ densite }}">
 {% from '_macros.html' import csrf, icone with context %}
 {% include '_icones.html' %}
 

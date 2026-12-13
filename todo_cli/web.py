@@ -16,7 +16,7 @@ import secrets
 import time
 from urllib.parse import quote
 
-from . import reglages, sources, web_dates
+from . import reglages, sources, web_dates, web_graphiques
 from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
 _TRIS = ("alpha", "status", "priority", "due")
@@ -78,6 +78,7 @@ def adresse_sure(cible, defaut="/"):
 
 def enregistrer(app, moteur, token):
     from flask import flash, g, get_flashed_messages, make_response, redirect, render_template, request, session, url_for
+    from markupsafe import Markup
     from . import config
 
     app.secret_key = hmac.new(token.encode(), b"todo-web-session", hashlib.sha256).digest()
@@ -145,6 +146,8 @@ def enregistrer(app, moteur, token):
     def contexte():
         return {"csrf_token": jeton_csrf, "nav": navigation, "aujourdhui": datetime.date.today().isoformat(),
                 "annulation": annulation_possible(),
+                # choix d'affichage ([web] theme, density) : lus à chaque page, appliqués par <html> et <body>
+                "theme": reglages.obtenir("web", "theme"), "densite": reglages.obtenir("web", "density"),
                 "source_libelle": sources.libelle, "connecte": bool(session.get("ok")), "chemin": request.full_path.rstrip("?"), "version": __import__("todo_cli").__version__}
 
     # ------------------------------------------------------------------ annulation (« Annuler » dans le message)
@@ -554,8 +557,17 @@ def enregistrer(app, moteur, token):
     @app.get("/stats")
     def page_stats():
         brut = moteur.json(["report", "stats"], projet_actif())
+        # graphiques (4.42.0) : liste (toutes, masquées comprises) + archive, telles que le CLI les donne
+        taches = moteur.json(["list"], projet_actif(), ["--limit=0", "--with-waiting"])
+        try:
+            taches = list(taches) + list(moteur.json(["archive", "list"], projet_actif()))
+        except ErreurApi:                                    # archive vide ou absente
+            pass
+        donnees = web_graphiques.series([t for t in taches if isinstance(t, dict)], datetime.date.today())
         return render_template("stats.html", s={k: v for k, v in brut.items() if not k.startswith("tag.")},
-                               tags=sorted(((k[4:], v) for k, v in brut.items() if k.startswith("tag.")), key=lambda x: -x[1]))
+                               tags=sorted(((k[4:], v) for k, v in brut.items() if k.startswith("tag.")), key=lambda x: -x[1]),
+                               g=donnees, svg_terminees=Markup(web_graphiques.svg_terminees(donnees)),
+                               svg_retard=Markup(web_graphiques.svg_retard(donnees)))
 
     @app.get("/inbox")
     def page_boite():
