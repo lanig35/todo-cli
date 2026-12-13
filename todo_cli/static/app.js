@@ -70,6 +70,8 @@
   // ---------------------------------------------------------------- actions groupées
   var derniereCase = null;
   function cases(racine) { return Array.prototype.slice.call((racine || document).querySelectorAll("input.lot-case")); }
+  // portée d'un « tout cocher » : son groupe (<tbody> de l'agenda) s'il est dans un groupe, sinon tout le tableau
+  function portee(tout) { return tout.closest("tbody") || tout.closest("table"); }
 
   function majLot() {
     var barre = document.getElementById("lot");
@@ -79,7 +81,7 @@
     var compte = document.getElementById("lot-compte");
     if (compte) compte.textContent = n + (n > 1 ? " tâches cochées :" : " tâche cochée :");
     Array.prototype.forEach.call(document.querySelectorAll("[data-lot-tout]"), function (tout) {
-      var dans = cases(tout.closest("table")), cochees = dans.filter(function (c) { return c.checked; }).length;
+      var dans = cases(portee(tout)), cochees = dans.filter(function (c) { return c.checked; }).length;
       tout.checked = dans.length > 0 && cochees === dans.length;
       tout.indeterminate = cochees > 0 && cochees < dans.length;
     });
@@ -98,7 +100,7 @@
 
   document.addEventListener("change", function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute("data-lot-tout")) {
-      cases(e.target.closest("table")).forEach(function (c) { c.checked = e.target.checked; });
+      cases(portee(e.target)).forEach(function (c) { c.checked = e.target.checked; });
     }
     if (e.target.classList && (e.target.classList.contains("lot-case") || e.target.hasAttribute("data-lot-tout"))) majLot();
   });

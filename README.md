@@ -1160,6 +1160,11 @@ autre projet. Toutes les tâches cochées passent par **une seule commande** du 
 sauvegarde : le bouton **Annuler** du message revient sur tout le lot d'un coup (sauf le déplacement, qui demande confirmation). Entrée dans un
 champ de la barre déclenche son bouton. 500 tâches au plus par envoi. Sans JavaScript, la barre est toujours visible et tout fonctionne.
 
+**Agenda.** Un seul tableau pour toute la période : les tâches en retard en tête, puis un groupe par jour (« lundi 14 décembre »,
+avec « aujourd'hui » ou « demain » et le nombre de tâches), aux colonnes alignées d'un jour à l'autre. Pas de colonne Échéance, puisque le
+jour la donne ; pour les retards, « en retard de 3 j » est écrit à côté du titre. Chaque groupe a sa case « tout cocher » (actions
+groupées). Les jours sans tâche ne sont pas affichés ; en bas, le nombre de tâches plus lointaines et sans échéance.
+
 **Icônes.** Les pictogrammes de l'interface (terminer, démarrer, récurrence, étapes, notes, pièces jointes, synchronisation…) sont des
 icônes SVG au trait dessinées pour todo-cli (`templates/_icones.html`, une copie par page), et non des emojis : même rendu sur tous les
 systèmes, couleur du texte (elles suivent les pastels et le thème sombre), et décoratives pour les lecteurs d'écran (`aria-hidden`), le nom

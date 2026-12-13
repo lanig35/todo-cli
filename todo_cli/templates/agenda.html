@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import tableau, barre_lot with context %}
+{% from '_macros.html' import ligne, barre_lot, case_tout, icone with context %}
 {% block titre %}Agenda{% endblock %}
 {% block contenu %}
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -8,16 +8,40 @@
     {% for n in (7, 14, 30) %}<a class="btn btn-sm btn-outline-secondary{% if n == jours %} active{% endif %}" href="{{ url_for('page_agenda', days=n) }}">{{ n }} j</a>{% endfor %}
   </div>
 </div>
-{% if ag.en_retard or ag.jours|selectattr('taches')|list %}{{ barre_lot(chemin) }}{% endif %}
-{% if ag.en_retard %}
-<div class="card border-danger shadow-sm mb-3"><div class="card-header text-danger fw-semibold">En retard ({{ ag.en_retard|length }})</div>
-  <div class="card-body p-2 p-md-3">{{ tableau(ag.en_retard, chemin, selection=True) }}</div></div>
-{% endif %}
-{% for j in ag.jours if j.taches %}
-<div class="card shadow-sm mb-3"><div class="card-header fw-semibold"><time datetime="{{ j.date }}" title="{{ j.date|date_longue }}">{{ j.date|date_longue|replace(' ' ~ j.date[:4], '') }}</time>{% if j.date == aujourdhui %} <span class="badge text-bg-primary">aujourd'hui</span>{% elif j.date|date_relative == 'demain' %} <span class="badge text-bg-light border">demain</span>{% endif %}</div>
-  <div class="card-body p-2 p-md-3">{{ tableau(j.taches, chemin, selection=True) }}</div></div>
+{% set jours_garnis = ag.jours|selectattr('taches')|list %}
+{% if ag.en_retard or jours_garnis %}
+{# Un seul tableau : colonnes alignées d'un jour à l'autre ; un groupe (<tbody>) par jour, et « En retard » en tête. Pas de colonne
+   Échéance : le jour la donne, et pour les retards elle est écrite à côté du titre. #}
+<div class="card shadow-sm"><div class="card-body p-2 p-md-3">
+{{ barre_lot(chemin) }}
+<div class="table-responsive">
+<table class="table table-hover align-middle liste agenda">
+  <caption class="visually-hidden">Tâches de l'agenda, groupées par jour d'échéance</caption>
+  <thead><tr><th>{{ case_tout("Tout cocher dans l'agenda") }} Tâche</th><th>Priorité</th><th>Tags</th><th class="text-end">Actions</th></tr></thead>
+  {% if ag.en_retard %}
+  <tbody class="groupe-retard">
+    <tr class="groupe"><th colspan="4" scope="rowgroup">
+      {{ case_tout("Tout cocher : en retard") }} {{ icone('alerte') }} En retard <span class="groupe-compte">{{ ag.en_retard|length }} tâche{{ 's' if ag.en_retard|length > 1 }}</span>
+    </th></tr>
+    {% for t in ag.en_retard %}{{ ligne(t, chemin, selection=True, colonne_echeance=False, retard_dans_titre=True) }}{% endfor %}
+  </tbody>
+  {% endif %}
+  {% for j in jours_garnis %}
+  {% set nom = j.date|date_longue|replace(' ' ~ j.date[:4], '') %}
+  <tbody{% if j.date == aujourdhui %} class="groupe-aujourdhui"{% endif %}>
+    <tr class="groupe"><th colspan="4" scope="rowgroup">
+      {{ case_tout("Tout cocher : " ~ nom) }} <time datetime="{{ j.date }}" title="{{ j.date|date_longue }}">{{ nom }}</time>
+      {% if j.date == aujourdhui %}<span class="badge text-bg-primary">aujourd'hui</span>{% elif j.date|date_relative == 'demain' %}<span class="badge text-bg-light border">demain</span>{% endif %}
+      <span class="groupe-compte">{{ j.taches|length }} tâche{{ 's' if j.taches|length > 1 }}</span>
+    </th></tr>
+    {% for t in j.taches %}{{ ligne(t, chemin, selection=True, colonne_echeance=False) }}{% endfor %}
+  </tbody>
+  {% endfor %}
+</table>
+</div>
+</div></div>
 {% else %}
-{% if not ag.en_retard %}<p class="text-body-secondary">Rien de prévu sur cette période.</p>{% endif %}
-{% endfor %}
-<p class="text-body-secondary small">{{ ag.plus_tard }} plus tard · {{ ag.sans_echeance }} sans échéance</p>
+<p class="text-body-secondary">Rien de prévu sur cette période.</p>
+{% endif %}
+<p class="text-body-secondary small mt-3">{{ ag.plus_tard }} plus tard · {{ ag.sans_echeance }} sans échéance</p>
 {% endblock %}

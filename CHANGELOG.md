@@ -3,6 +3,20 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.41.0] - 2026-12-13
+
+**Interface web : l'agenda en un seul tableau.**
+
+### Modifié
+
+- **Agenda en un seul tableau** au lieu d'une carte par jour : colonnes alignées d'un jour à l'autre, un groupe (`<tbody>`) par jour avec
+  sa ligne d'en-tête (`<th scope="rowgroup">` : « lundi 14 décembre », « aujourd'hui » / « demain », nombre de tâches), « En retard » en
+  tête (en pêche). Plus de colonne Échéance (le jour la donne) : pour les retards, « en retard de 3 j » est écrit à côté du titre.
+  Une seule barre d'actions groupées, et un « tout cocher » par groupe en plus de celui du tableau. Sur téléphone, l'en-tête de groupe
+  passe en bandeau au-dessus de ses tâches.
+- Gabarits : la ligne d'une tâche devient la macro `ligne` (options `colonne_echeance`, `retard_dans_titre`), partagée par la liste, les
+  vues et l'agenda ; `case_tout` prend un libellé.
+
 ## [4.40.0] - 2026-12-13
 
 **Interface web : icônes SVG à la place des emojis.**
@@ -1727,6 +1741,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.41.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.41.0
 [4.40.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.40.0
 [4.39.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.39.0
 [4.38.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.38.0

@@ -280,6 +280,21 @@ tr:has(.lot-case:checked) > * { background: color-mix(in srgb, var(--lilas) 55%,
 @media (pointer: coarse) { .lot-case, .lot-tout { width: 1.4em; height: 1.4em; } }
 @media (max-width: 767.98px) { .lot { margin-inline: 0; } .lot-champs .form-control { width: 8.5rem; } }
 
+/* ---------- Agenda : un tableau, un groupe par jour ---------- */
+.agenda tr.groupe > th { padding: .9rem .6rem .35rem; font-size: .9375rem; font-weight: 700; color: var(--encre);
+  border-bottom: 2px solid var(--trait); background: var(--feuille); }
+.agenda tbody:first-of-type tr.groupe > th { padding-top: .4rem; }
+.table-hover > tbody > tr.groupe:hover > * { --bs-table-bg-state: transparent; }
+.agenda .groupe-compte { margin-left: .5rem; font-size: .8125rem; font-weight: 600; color: var(--encre-douce); }
+.agenda tbody.groupe-retard tr.groupe > th { color: var(--peche-texte); border-bottom-color: var(--peche); }
+.agenda tbody.groupe-aujourdhui tr.groupe > th { border-bottom-color: var(--lilas); }
+.agenda tr.groupe .icone { color: inherit; }
+@media (max-width: 767.98px) {
+  .liste tbody tr.groupe { display: block; padding: .8rem .25rem .3rem; border-bottom: 2px solid var(--trait); }
+  .liste tbody tr.groupe > th { display: block; padding: 0; border: 0; }
+  .liste tbody tr.groupe::after { content: none; }
+}
+
 /* ---------- Raccourcis clavier ---------- */
 /* ligne courante (j / k) : bien visible, en plus de l'anneau de focus sur son lien */
 .table tbody tr:focus-within > * { background: color-mix(in srgb, var(--lilas) 40%, transparent); }
