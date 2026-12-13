@@ -100,7 +100,7 @@ def test_boite_triees_en_lot(web):
     for texte in ("Idée un", "Idée deux"):
         assert web.todo("inbox", "add", texte).code == 0
     boite = web.get("/inbox").text
-    assert 'value="clear">✓ Triées</button>' in boite
+    assert 'value="clear"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-coche"></use></svg> Triées</button>' in boite
     ids = re.findall(r'name="ids" value="([^"]+)" form="lot"', boite)
     assert len(ids) == 2
     page = lot(web, "clear", ids)

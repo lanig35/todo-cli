@@ -1,20 +1,20 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, tableau, barre_lot with context %}
+{% from '_macros.html' import csrf, tableau, barre_lot, icone with context %}
 {% block contenu %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h1 class="h3 mb-0">{{ nav().courant }} <small class="text-body-secondary fs-6">{{ pagination.total }} tâche{{ 's' if pagination.total > 1 }}{% if pagination.pages > 1 %} · {{ pagination.premiere }}–{{ pagination.derniere }}{% endif %}</small></h1>
   <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#nouvelle" aria-expanded="false" aria-controls="nouvelle" data-raccourci="a" data-raccourci-puis="#n-titre">+ Nouvelle tâche</button>
 </div>
 
-{% for p in nav().projets if p.projet == nav().courant and p.description %}<p class="text-body-secondary small mb-2">📁 {{ p.description }}</p>{% endfor %}
+{% for p in nav().projets if p.projet == nav().courant and p.description %}<p class="text-body-secondary small mb-2">{{ icone('dossier') }} {{ p.description }}</p>{% endfor %}
 {% set sy = nav().synchro %}
 {% if sy %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small mb-2 {{ 'text-warning-emphasis' if sy.ancienne else 'text-body-secondary' }}">
-  <span>{{ '⚠️' if sy.ancienne else '🔄' }} Dernière synchronisation {% if sy.depuis %}il y a {{ sy.depuis }}{% else %}à une date inconnue{% endif %}
+  <span>{{ icone('alerte', 'Attention :') if sy.ancienne else icone('synchro') }} Dernière synchronisation {% if sy.depuis %}il y a {{ sy.depuis }}{% else %}à une date inconnue{% endif %}
     ({{ sy.liens[0].url if sy.liens|length == 1 else sy.liens|length ~ ' références' }})</span>
   <form method="post" action="{{ url_for('form_synchroniser') }}" class="d-inline" data-busy="Synchronisation en cours…">
     {{ csrf() }}<input type="hidden" name="next" value="{{ chemin }}">
-    <button class="btn btn-sm btn-outline-secondary">🔄 Synchroniser maintenant</button>
+    <button class="btn btn-sm btn-outline-secondary">{{ icone('synchro') }} Synchroniser maintenant</button>
   </form>
 </div>
 {% endif %}
@@ -26,7 +26,7 @@
 
 <form method="post" action="{{ url_for('form_capturer') }}" class="input-group mb-3">
   {{ csrf() }}<input type="hidden" name="next" value="{{ chemin }}">
-  <span class="input-group-text" aria-hidden="true">📥</span>
+  <span class="input-group-text">{{ icone('boite') }}</span>
   <input class="form-control" name="texte" required maxlength="500" data-raccourci="i" placeholder="Capturer une idée à trier plus tard (Appeler Paul demain !high)" aria-label="Capture rapide">
   <button class="btn btn-outline-primary">Capturer</button>
 </form>

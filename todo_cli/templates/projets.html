@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf %}
+{% from '_macros.html' import csrf, icone %}
 {% block titre %}Projets{% endblock %}
 {% block contenu %}
 <h1 class="h3 mb-3">Projets <small class="text-body-secondary fs-6">{{ projets|length }}</small></h1>
@@ -26,7 +26,7 @@
   <tr{% if p.projet == actif %} class="table-active"{% endif %}>
     <td><span class="fw-semibold">{{ p.projet }}</span>{% if p.projet == actif %} <span class="badge text-bg-primary">affiché</span>{% endif %}{% if p.description %}<div class="small text-body-secondary">{{ p.description }}</div>{% endif %}</td>
     <td class="text-end">{{ p.a_faire }}</td><td class="text-end">{{ p.terminees }}</td><td class="text-end">{{ p.archivees }}</td>
-    <td>{% for s in p.synchro %}<div class="small"><span title="{{ s.url }}">🔄 {{ s.url }}{% if s.projet != p.projet %} → <code>{{ s.projet }}</code>{% endif %}</span>
+    <td>{% for s in p.synchro %}<div class="small"><span title="{{ s.url }}">{{ icone('synchro') }} {{ s.url }}{% if s.projet != p.projet %} → <code>{{ s.projet }}</code>{% endif %}</span>
       <span class="text-body-secondary">{% if s.derniere %}· {{ s.derniere.replace('T', ' ')[:16] }}{% else %}· date inconnue{% endif %}</span></div>
       {% else %}<span class="text-body-secondary">—</span>{% endfor %}</td>
     <td class="text-end text-nowrap">

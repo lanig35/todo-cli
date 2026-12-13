@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, priorite, echeance, barre_lot, case, case_tout with context %}
+{% from '_macros.html' import csrf, priorite, echeance, barre_lot, case, case_tout, icone with context %}
 {% block titre %}Boîte{% endblock %}
 {% block contenu %}
-<h1 class="h3 mb-3">📥 Boîte <small class="text-body-secondary fs-6">{{ taches|length }} à trier</small></h1>
+<h1 class="h3 mb-3">{{ icone('boite') }} Boîte <small class="text-body-secondary fs-6">{{ taches|length }} à trier</small></h1>
 
 <form method="post" action="{{ url_for('form_capturer') }}" class="card card-body shadow-sm mb-4">
   {{ csrf() }}
@@ -35,7 +35,7 @@
     <td>{{ echeance(t) }}</td>
     <td class="text-end text-nowrap">
       <form method="post" action="{{ url_for('form_trier', id_=t.id) }}" class="d-inline">
-        {{ csrf() }}<button class="btn btn-sm btn-outline-success" title="C'est trié : retirer de la boîte" aria-label="Trié : marquer comme triée" data-raccourci="v">✓ Trié</button>
+        {{ csrf() }}<button class="btn btn-sm btn-outline-success" title="C'est trié : retirer de la boîte" aria-label="Trié : marquer comme triée" data-raccourci="v">{{ icone('coche') }} Trié</button>
       </form>
       <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('detail', id_=t.id) }}" title="Ouvrir pour compléter ou modifier">Ouvrir</a>
     </td>

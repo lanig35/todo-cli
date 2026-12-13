@@ -1160,6 +1160,11 @@ autre projet. Toutes les tâches cochées passent par **une seule commande** du 
 sauvegarde : le bouton **Annuler** du message revient sur tout le lot d'un coup (sauf le déplacement, qui demande confirmation). Entrée dans un
 champ de la barre déclenche son bouton. 500 tâches au plus par envoi. Sans JavaScript, la barre est toujours visible et tout fonctionne.
 
+**Icônes.** Les pictogrammes de l'interface (terminer, démarrer, récurrence, étapes, notes, pièces jointes, synchronisation…) sont des
+icônes SVG au trait dessinées pour todo-cli (`templates/_icones.html`, une copie par page), et non des emojis : même rendu sur tous les
+systèmes, couleur du texte (elles suivent les pastels et le thème sombre), et décoratives pour les lecteurs d'écran (`aria-hidden`), le nom
+venant du bouton ou du texte voisin. Les symboles décrits ci-dessous (▶, ✓, ↻…) désignent ces icônes.
+
 **Raccourcis clavier.** Comme dans la TUI : <kbd>j</kbd> / <kbd>k</kbd> passent d'une tâche à l'autre (<kbd>Entrée</kbd> ouvre la
 fiche), <kbd>Espace</kbd> coche la tâche (actions groupées), <kbd>d</kbd> termine ou rouvre, <kbd>s</kbd> démarre ou arrête, <kbd>v</kbd> la marque
 comme triée dans la boîte ; sur la fiche, <kbd>e</kbd> modifie le titre, <kbd>n</kbd> ajoute une note, <kbd>p</kbd> reporte, <kbd>x</kbd> supprime
