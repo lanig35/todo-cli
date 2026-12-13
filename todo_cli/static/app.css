@@ -242,6 +242,28 @@ a.badge.text-bg-light:hover { background: var(--brume) !important; color: var(--
 .text-warning-emphasis { color: var(--citron-texte) !important; }
 .text-success { color: var(--menthe-texte) !important; }
 
+/* ---------- Messages (bas de l'écran) ----------
+   Ils ne décalent pas la page ; « Annuler » / « Rétablir » y sont des boutons à part entière. */
+.messages { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 1080;
+  width: min(34rem, calc(100vw - 1.5rem)); display: flex; flex-direction: column; gap: .5rem; pointer-events: none; }
+.messages:empty { display: none; }
+.message.alert { pointer-events: auto; margin: 0; display: flex; align-items: center; gap: .75rem;
+  padding: .55rem 2.75rem .55rem .9rem; box-shadow: 0 .5rem 1.5rem rgba(29, 37, 80, .16); }
+.message .message-texte { flex: 1 1 auto; }
+.message .message-action { flex: none; margin: 0; }
+.message .btn-close { padding: .9rem .8rem; }
+.btn-annuler { background: var(--encre); color: var(--feuille); border: 0; padding: .2rem .75rem !important; }
+.btn-annuler:hover, .btn-annuler:focus-visible { background: var(--lilas-texte); color: #fff; }
+[data-bs-theme="dark"] .btn-annuler { color: #1c2140; }
+[data-bs-theme="dark"] .btn-annuler:hover { background: #fff; color: #1c2140; }
+[data-bs-theme="dark"] .message.alert { box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .45); }
+/* opaques au-dessus du contenu (en thème sombre, les pastels sont des voiles transparents) */
+.message.alert-success { background: linear-gradient(var(--menthe), var(--menthe)), var(--feuille); }
+.message.alert-info    { background: linear-gradient(var(--ciel), var(--ciel)), var(--feuille); }
+.message.alert-warning { background: linear-gradient(var(--citron), var(--citron)), var(--feuille); }
+.message.alert-danger  { background: linear-gradient(var(--peche), var(--peche)), var(--feuille); }
+form[aria-busy="true"] button { cursor: progress; }
+
 /* ---------- Alertes ---------- */
 .alert { border: 0; border-radius: var(--bs-border-radius-lg); }
 .alert-info    { background: var(--ciel);   color: var(--ciel-texte); }

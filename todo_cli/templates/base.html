@@ -67,12 +67,22 @@
   </div>
 </nav>
 <main class="container pb-5">
-  {% for categorie, message in get_flashed_messages(with_categories=true) %}
-  <div class="alert alert-{{ categorie }} alert-dismissible fade show" role="alert">{{ message }}
-    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fermer"></button></div>
-  {% endfor %}
   {% block contenu %}{% endblock %}
 </main>
+  {# Messages en bas de l'écran : ils ne décalent pas la page ; ceux qui suivent une action annulable portent un bouton
+     « Annuler » (ou « Rétablir »). app.js les fait disparaître au bout de quelques secondes, sauf les erreurs. #}
+  <div class="messages" id="messages" aria-live="polite">
+  {% for categorie, message in get_flashed_messages(with_categories=true) %}
+  {% set annulable = categorie in ('annulable', 'retablir') %}
+  <div class="message alert alert-{{ 'success' if annulable else categorie }} alert-dismissible fade show"
+       role="{{ 'alert' if categorie == 'danger' else 'status' }}" data-duree="{{ 0 if categorie == 'danger' else (15 if annulable else 8) }}">
+    <span class="message-texte">{{ message }}</span>
+    {% if annulable %}<form method="post" action="{{ url_for('form_annuler') }}" class="message-action">
+      {{ csrf() }}<input type="hidden" name="next" value="{{ chemin }}"><input type="hidden" name="seq" value="{{ session.annulable.seq if session.annulable else '' }}">
+      <button class="btn btn-sm btn-annuler">{{ 'Rétablir' if categorie == 'retablir' else 'Annuler' }}</button></form>{% endif %}
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fermer le message"></button></div>
+  {% endfor %}
+  </div>
 <footer class="container text-body-secondary small pb-4">todo-cli {{ version }}</footer>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
         integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>

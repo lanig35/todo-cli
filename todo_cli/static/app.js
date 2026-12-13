@@ -1,20 +1,56 @@
-// Interface web todo-cli : aucun script en ligne (CSP). Thème clair/sombre selon le système, confirmations.
+// Interface web todo-cli : aucun script en ligne (CSP). Chargé dans <head> pour poser le thème avant l'affichage ;
+// tout ce qui touche à la page attend DOMContentLoaded.
+//
+// - Thème clair/sombre selon le système.
+// - Formulaires : envoi automatique (data-autosubmit), confirmation (data-confirm).
+// - Actions sans rechargement : un formulaire POST est envoyé par fetch, puis la barre de menu, le contenu et les
+//   messages sont remplacés par ceux de la page renvoyée (même code côté serveur que sans script). Le défilement est
+//   gardé, et le focus revient sur la ligne où l'on était. En cas de souci, envoi classique du formulaire.
+// - Messages en bas de l'écran : disparaissent seuls (data-duree, en secondes ; 0 = jamais), pas tant que la souris ou
+//   le focus clavier est dessus.
+// - Flux d'événements (SSE) : signale qu'une autre interface a modifié les tâches ; on propose d'actualiser.
 (function () {
+  "use strict";
   var sombre = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
   function theme() { document.documentElement.setAttribute("data-bs-theme", sombre && sombre.matches ? "dark" : "light"); }
   theme();
   if (sombre && sombre.addEventListener) sombre.addEventListener("change", theme);
+
+  var LIGNES = "tbody tr, .carte, .list-group-item";
+  var source = null;
+
   document.addEventListener("change", function (e) {
-    if (e.target.hasAttribute("data-autosubmit")) e.target.form.submit();
+    if (e.target.hasAttribute && e.target.hasAttribute("data-autosubmit")) {
+      if (e.target.form.requestSubmit) e.target.form.requestSubmit(); else e.target.form.submit();
+    }
   });
-  document.addEventListener("submit", function (e) {
-    var message = e.target.getAttribute("data-confirm");
-    if (message && !window.confirm(message)) e.preventDefault();
-  });
-  // Page de liste : un flux d'événements (SSE) signale qu'une autre interface a modifié les tâches ; on propose d'actualiser, sans recharger de force.
-  var live = document.getElementById("live");
-  if (live && window.EventSource) {
-    var source = new EventSource(live.getAttribute("data-events"));
+
+  // ---------------------------------------------------------------- messages
+  function programmer(message) {
+    var duree = parseInt(message.getAttribute("data-duree") || "0", 10);
+    if (!duree || message.hasAttribute("data-programme")) return;
+    message.setAttribute("data-programme", "");
+    var reste = duree * 1000, depart = Date.now(), minuteur = null;
+    function lancer() { depart = Date.now(); minuteur = window.setTimeout(fermer, reste); }
+    function suspendre() { if (minuteur) { window.clearTimeout(minuteur); minuteur = null; reste -= Date.now() - depart; } }
+    function fermer() {
+      if (message.matches(":hover") || message.contains(document.activeElement)) { reste = 2000; lancer(); return; }
+      message.classList.remove("show");
+      window.setTimeout(function () { if (message.parentNode) message.parentNode.removeChild(message); }, 200);
+    }
+    message.addEventListener("mouseenter", suspendre);
+    message.addEventListener("mouseleave", function () { if (!minuteur) lancer(); });
+    message.addEventListener("focusin", suspendre);
+    message.addEventListener("focusout", function () { if (!minuteur && !message.contains(document.activeElement)) lancer(); });
+    lancer();
+  }
+
+  // ---------------------------------------------------------------- flux d'événements
+  function ecouter() {
+    if (source) { source.close(); source = null; }
+    var live = document.getElementById("live");
+    if (!live || !window.EventSource) return;
+    source = new EventSource(live.getAttribute("data-events"));
     var compte = 0;
     source.addEventListener("change", function () {
       compte += 1;
@@ -22,6 +58,101 @@
       if (n) n.textContent = compte + (compte > 1 ? " modifications" : " modification");
       live.classList.remove("d-none");
     });
-    window.addEventListener("pagehide", function () { source.close(); });
   }
+
+  function preparer() {
+    Array.prototype.forEach.call(document.querySelectorAll("#messages .message"), programmer);
+    ecouter();
+  }
+
+  // ---------------------------------------------------------------- actions sans rechargement
+  function sansAncre(url) { return url.split("#")[0]; }
+
+  function envoiClassique(form) {
+    form.setAttribute("data-classique", "");
+    HTMLFormElement.prototype.submit.call(form);
+  }
+
+  function focaliser(element) {
+    if (!element) return;
+    if (!element.matches("a[href], button, input, select, textarea, [tabindex]")) element.setAttribute("tabindex", "-1");
+    element.focus({ preventScroll: true });
+  }
+
+  function remplacer(url, texte, contexte) {
+    var doc = new DOMParser().parseFromString(texte, "text/html");
+    var nouveauMain = doc.querySelector("main");
+    if (!nouveauMain) return false;
+    var memePage = sansAncre(url) === sansAncre(window.location.href);
+    var y = window.scrollY;
+    document.title = doc.title;
+    [["nav.navbar", "nav.navbar"], ["main", "main"]].forEach(function (paire) {
+      var ancien = document.querySelector(paire[0]), nouveau = doc.querySelector(paire[1]);
+      if (ancien && nouveau) ancien.replaceWith(document.importNode(nouveau, true));
+    });
+    // la zone des messages reste la même (aria-live) : seul son contenu change, pour être bien annoncé
+    var zone = document.getElementById("messages"), messages = doc.getElementById("messages");
+    if (zone && messages) zone.innerHTML = messages.innerHTML;
+    if (memePage) {
+      window.scrollTo(0, y);
+    } else {
+      window.history.pushState({ todo: true }, "", url);
+      window.scrollTo(0, 0);
+    }
+    preparer();
+    // focus : le bouton du nouveau message après « Annuler » ; sinon la ligne au même rang (ou la précédente, si la
+    // tâche a quitté la liste) ; sinon le titre de la page
+    if (contexte.depuisMessage) {
+      focaliser(document.querySelector("#messages .btn-annuler") || document.querySelector("main h1"));
+    } else if (memePage && contexte.rang >= 0) {
+      var lignes = document.querySelectorAll(LIGNES);
+      var ligne = lignes[Math.min(contexte.rang, lignes.length - 1)];
+      focaliser(ligne ? ligne.querySelector("a[href], button") : document.querySelector("main h1"));
+    } else {
+      focaliser(document.querySelector("main h1"));
+    }
+    return true;
+  }
+
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    var message = form.getAttribute("data-confirm");
+    if (message && !window.confirm(message)) { e.preventDefault(); return; }
+    if (e.defaultPrevented || !window.fetch || !window.DOMParser || form.hasAttribute("data-classique")) return;
+    if ((form.getAttribute("method") || "get").toLowerCase() !== "post" || form.target) return;
+    if (form.querySelector("input[type=file]")) return;
+    var action = new URL(form.action, window.location.href);
+    if (action.origin !== window.location.origin || /^\/(login|logout)$/.test(action.pathname)) return;
+
+    e.preventDefault();
+    var donnees = new FormData(form);
+    if (e.submitter && e.submitter.name) donnees.append(e.submitter.name, e.submitter.value);
+    var ligne = form.closest(LIGNES);
+    var contexte = {
+      rang: ligne ? Array.prototype.indexOf.call(document.querySelectorAll(LIGNES), ligne) : -1,
+      depuisMessage: !!form.closest("#messages")
+    };
+    var boutons = form.querySelectorAll("button, input[type=submit]");
+    Array.prototype.forEach.call(boutons, function (b) { b.disabled = true; });
+    form.setAttribute("aria-busy", "true");
+    if (source) { source.close(); source = null; }       // notre propre modification ne doit pas allumer « Actualiser »
+
+    window.fetch(form.action, { method: "POST", body: donnees, credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
+      .then(function (r) {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.text().then(function (texte) { return { url: r.url, texte: texte }; });
+      })
+      .then(function (reponse) {
+        if (!remplacer(reponse.url, reponse.texte, contexte)) throw new Error("page");
+      })
+      .catch(function () {
+        Array.prototype.forEach.call(boutons, function (b) { b.disabled = false; });
+        envoiClassique(form);
+      });
+  });
+
+  // retour arrière après une action qui a changé d'adresse : la page affichée n'est pas celle de l'historique
+  window.addEventListener("popstate", function () { window.location.reload(); });
+  window.addEventListener("pagehide", function () { if (source) source.close(); });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preparer); else preparer();
 })();

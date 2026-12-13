@@ -40,7 +40,8 @@ def test_comparaison_et_bouton_restaurer(web):
     t = _modifiee(web, "Doc", "Premier", "Second")
     page = web.get(f"/tasks/{t['id']}/history?version=2").text
     assert "Premier" in page and "Second" in page and "Restaurer cette version" in page
-    assert 'name="to" value="2"' in page and "data-confirm" in page
+    # restauration annulable par le message qui la confirme (4.36.0) : plus de boîte de confirmation
+    assert 'name="to" value="2"' in page and "data-confirm" not in page
 
 
 def test_comparaison_avec_l_etat_actuel(web):

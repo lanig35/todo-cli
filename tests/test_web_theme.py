@@ -21,18 +21,20 @@ def test_page_en_cours_dans_le_menu(web):
 def test_echeance_en_retard_en_toutes_lettres(web):
     une(web, "Vieille", due=jour(-3))
     page = web.get("/").text
-    assert re.search(rf'class="echeance-retard[^"]*">{jour(-3)} <span[^>]*>en retard</span>', page)
+    # 4.36.0 : « en retard de 3 j », la date exacte dans `datetime` et en infobulle
+    assert re.search(rf'class="echeance-retard[^"]*"><time datetime="{jour(-3)}" title="[^"]+">en retard <span[^>]*>de 3 j</span></time>', page)
 
 
 def test_echeance_du_jour(web):
     une(web, "Pour aujourd'hui", due=jour(0))
-    assert '<span class="echeance-jour text-warning-emphasis">aujourd\'hui</span>' in web.get("/").text
+    assert re.search(rf'<span class="echeance-jour text-warning-emphasis"><time datetime="{jour(0)}" title="[^"]+">aujourd\'hui</time></span>',
+                     web.get("/").text)
 
 
 def test_echeance_future_sans_marque(web):
     une(web, "Plus tard", due=jour(5))
     page = web.get("/").text
-    assert jour(5) in page and "echeance-retard" not in page and "echeance-jour" not in page
+    assert f'datetime="{jour(5)}"' in page and "echeance-retard" not in page and "echeance-jour" not in page
 
 
 def test_classes_de_priorite(web):
@@ -108,7 +110,7 @@ def test_icone_sans_connexion(todo, monkeypatch):
 # ---------------------------------------------------------------- densité
 def test_dates_marquees_pour_la_taille_reduite(web):
     une(web, "Plus tard", due=jour(5))
-    assert f'<span class="date">{jour(5)}</span>' in web.get("/").text
+    assert re.search(rf'<time class="date" datetime="{jour(5)}" title="[^"]+">[^<]+</time>', web.get("/").text)
 
 
 def test_filtres_sur_une_ligne(web):

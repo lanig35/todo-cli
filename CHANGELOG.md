@@ -3,6 +3,37 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.36.0] - 2026-12-13
+
+**Interface web : annuler au lieu de confirmer, sans recharger la page ; dates lisibles.**
+
+### Ajouté
+
+- **Bouton « Annuler »** dans le message qui suit une action (terminer, rouvrir, démarrer, reporter, supprimer, modifier, noter,
+  trier, restaurer, revenir à une version, ajouter, capturer, étapes) ; après l'annulation, **« Rétablir »**. Route `POST /undo`, qui lance
+  `todo undo`, **seulement si la dernière modification du projet est toujours celle de ce navigateur** : le serveur retient le numéro du
+  journal des changements après l'action (`changes --since now`) et le compare, sous le verrou d'écriture, avant d'annuler. Sinon : refus
+  expliqué (une autre interface est passée entre-temps). Le formulaire porte le numéro de l'offre : un double clic n'annule pas puis rétablit.
+  Pas d'« Annuler » pour le déplacement vers un autre projet (deux projets touchés) ni pour la suppression définitive dans l'archive.
+- **Actions sans rechargement** (`static/app.js`) : formulaires envoyés par `fetch`, puis menu, contenu et messages remplacés par ceux de la
+  page renvoyée. Défilement gardé, focus remis sur la ligne au même rang (ou sur « Rétablir » après une annulation), adresse mise à jour.
+  Repli sur l'envoi classique en cas d'erreur ; rien ne change côté serveur ni sans JavaScript.
+- **Dates lisibles** (`todo_cli/web_dates.py`, filtres Jinja `date_relative`, `date_courte`, `date_longue`, `date_retard`, `moment`) :
+  « aujourd'hui », « demain », « jeudi », « jeudi dernier », « 24 déc. », « en retard de 3 j », « hier à 21:12 ». Date exacte dans
+  `<time datetime>` et en infobulle. Liste, tableau, agenda (titres des jours : « lundi 14 décembre »), fiche, archive.
+
+### Modifié
+
+- Les messages s'affichent **en bas de l'écran** (zone `aria-live`, hors du contenu : ils ne le décalent plus) et s'effacent seuls : 8 s,
+  15 s s'ils proposent d'annuler, jamais pour une erreur ; pas tant que la souris ou le focus clavier est dessus.
+- Plus de confirmation pour supprimer une tâche ni pour restaurer une version : l'annulation la remplace. Elle reste si le journal des
+  changements est coupé (`[changes] enabled = false`), et pour le déplacement et la suppression définitive.
+
+### Corrigé
+
+- Le bandeau « modifiée ailleurs — Actualiser » (flux d'événements SSE) ne s'affichait jamais : `app.js`, chargé dans `<head>` pour poser le
+  thème, cherchait le bandeau avant que la page soit lue. Il démarre maintenant une fois la page chargée.
+
 ## [4.35.0] - 2026-12-12
 
 **Interface web : thème « Surligneurs », plus doux et plus accessible.**
@@ -1612,6 +1643,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.36.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.36.0
 [4.35.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.35.0
 [4.34.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.34.0
 [4.33.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.33.0
