@@ -1208,8 +1208,9 @@ quel), en-têtes `Content-Security-Policy` (aucun script ni style en ligne), `X-
 redirections limitées au site. Derrière un proxy HTTPS, le cookie reste utilisable ; pensez à le servir en HTTPS dès que le
 serveur n'est pas sur `127.0.0.1`.
 
-**Bootstrap** est chargé depuis le CDN jsDelivr (version fixée, empreintes SRI) : le navigateur a besoin d'un accès à Internet.
-Sans lui, les pages restent utilisables mais sans mise en forme. `[server] web = false` (ou `TODO_SERVER_WEB=0`) ne sert que l'API.
+**Aucun accès à Internet n'est nécessaire** : Bootstrap 5.3.3 et les polices Atkinson Hyperlegible Next et Mono sont fournis avec todo-cli
+(`todo_cli/static/vendor/`, avec leurs licences MIT et SIL OFL) et servis par `todo serve` ; la politique de sécurité des contenus (CSP) n'autorise
+donc que le serveur lui-même (`'self'`). Pratique sur un réseau local sans Internet, et aucune requête ne part vers un service extérieur. `[server] web = false` (ou `TODO_SERVER_WEB=0`) ne sert que l'API.
 
 ### Déploiement (production) et OpenAPI
 

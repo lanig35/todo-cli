@@ -122,7 +122,8 @@ def test_session_et_jeton_api_sont_distincts(web):
 
 def test_en_tetes_de_securite(web):
     r = web.get("/")
-    assert "script-src 'self' https://cdn.jsdelivr.net" in r.headers["Content-Security-Policy"]
+    # 4.37.0 : Bootstrap et polices servis par le serveur, plus aucune origine extérieure
+    assert "script-src 'self';" in r.headers["Content-Security-Policy"] and "http" not in r.headers["Content-Security-Policy"]
     assert "unsafe-inline" not in r.headers["Content-Security-Policy"]
     assert r.headers["X-Frame-Options"] == "DENY" and r.headers["Cache-Control"] == "no-store"
     assert "Content-Security-Policy" not in web.get("/api/v1/health").headers

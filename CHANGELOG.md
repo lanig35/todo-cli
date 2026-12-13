@@ -3,6 +3,22 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.37.0] - 2026-12-13
+
+**Interface web : plus besoin d'Internet.**
+
+### Modifié
+
+- **Bootstrap 5.3.3 et les polices Atkinson Hyperlegible Next et Mono sont fournis avec todo-cli** (`todo_cli/static/vendor/`) et servis par
+  `todo serve`, au lieu de jsDelivr. L'interface marche sur un réseau local sans Internet, et aucune requête ne part vers un service extérieur.
+  - Fichiers Bootstrap identiques à ceux du CDN (mêmes empreintes SRI), sans la ligne `sourceMappingURL` ; licence MIT fournie.
+  - Polices : sous-ensembles latin et latin-ext en woff2, graisses 400, 600, 700 et 800 (la 700 manquait : le navigateur la simulait) et
+    Mono 400 ; `fonts.css` écrit pour ces seuls fichiers ; licence SIL OFL fournie.
+  - Dossiers versionnés (`bootstrap-5.3.3/`, `atkinson-hyperlegible-5.3.1/`) servis avec `Cache-Control: public, max-age=31536000, immutable`.
+- **CSP limitée au serveur** : `style-src 'self'; script-src 'self'; font-src 'self'` (plus de `cdn.jsdelivr.net`).
+- Paquet : `static/vendor/*/*` ajouté aux données du paquet.
+- La page Swagger UI de l'API (`/api/v1/docs`) reste chargée depuis jsDelivr (page pour développeurs, 1,5 Mo).
+
 ## [4.36.0] - 2026-12-13
 
 **Interface web : annuler au lieu de confirmer, sans recharger la page ; dates lisibles.**
@@ -1643,6 +1659,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.37.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.37.0
 [4.36.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.36.0
 [4.35.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.35.0
 [4.34.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.34.0

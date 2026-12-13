@@ -51,7 +51,7 @@ version = { attr = "todo_cli.__version__" }
 include = ["todo_cli*"]
 
 [tool.setuptools.package-data]
-todo_cli = ["templates/*.html", "static/*", "openapi.json"]
+todo_cli = ["templates/*.html", "static/*", "static/vendor/*/*", "openapi.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
