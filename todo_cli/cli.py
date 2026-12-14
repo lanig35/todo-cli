@@ -15,7 +15,6 @@ from .stockage import _lire_taches
 from . import deplacement, projets, stockage
 from .deplacement import deplacer_taches
 from .configuration import afficher_chemin, afficher_config, ecrire_reglage, initialiser_config, lire_reglage, retirer_reglage
-from .diagnostic import diagnostiquer
 from .dates import MSG_FORMATS_DATE, _resoudre_date
 from .dates import _decaler
 from .filtres import MSG_FORMATS_DATE_PASSEE, parser_instant, resoudre_date_passee
@@ -1504,8 +1503,28 @@ def _commande_visee(mots):
     return mots[0] if mots[0] == 'config' else None
 
 
-def _construire():
-    """Construit le parseur : arbre de groupes (task, note, archive, reminder, project, report, admin, data) et raccourcis."""
+def _branche(mots):
+    """Partie de l'arbre que vise la ligne de commande, d'après ses mots (`_mots`) : (groupe, verbe).
+
+    ('', nom) pour un raccourci ou `config` ; (groupe, verbe) pour une feuille d'un groupe ; (groupe, None) pour un groupe
+    sans verbe connu (`todo task --help`, verbe mal orthographié : l'aide et l'erreur citent tous ses verbes) ; None
+    quand rien n'est reconnu (aide générale, commande inconnue) : tout l'arbre est alors construit."""
+    if not mots:
+        return None
+    if mots[0] in _RACCOURCIS or mots[0] == 'config':
+        return ('', mots[0])
+    if mots[0] in _VERBES:
+        return (mots[0], mots[1] if len(mots) > 1 and mots[1] in _VERBES[mots[0]] else None)
+    return None
+
+
+def _construire(mots=None):
+    """Construit le parseur : arbre de groupes (task, note, archive, reminder, project, report, admin, data) et raccourcis.
+
+    Avec `mots` (4.50.0), seule la branche visée est construite (`_branche`) : l'arbre complet coûte ~20 ms sur un PC et
+    ~150 ms sur un Raspberry Pi 4, à chaque commande, alors qu'une seule feuille sert. Sans `mots` (complétion du shell),
+    ou si la commande n'est pas reconnue, tout l'arbre est construit, et les messages d'aide et d'erreur restent complets."""
+    branche = _branche(mots) if mots is not None else None
     parser = _Parseur(description="Gestionnaire de tâches (To-Do List) CLI avancé et persistant.",
                       epilog="Formats de sortie (--format, réglage [general] format, variable TODO_FORMAT) : "
                              "text (affichage décoré), table (tableau aligné), plain (une ligne par enregistrement, "
@@ -1523,15 +1542,22 @@ def _construire():
         return p
 
     for groupe, aide, verbes in _GROUPES:
+        if branche and branche[0] != groupe:
+            continue
         g = sub.add_parser(groupe, help=aide, description=aide)
         tous.append(g)
         sg = g.add_subparsers(dest="verbe", metavar="ACTION", required=True)
         for verbe, canon, constructeur, aide_v, defauts in verbes:
+            if branche and branche[1] and branche[1] != verbe:
+                continue
             feuille(sg, verbe, constructeur, canon, aide_v, defauts)
     for nom, groupe in _RACCOURCIS.items():
+        if branche and branche != ('', nom):
+            continue
         ligne = next(v for g, _, vs in _GROUPES if g == groupe for v in vs if v[0] == nom)
         feuille(sub, nom, ligne[2], ligne[1], f"Raccourci de `{groupe} {nom}` : {ligne[3]}", ligne[4])
-    feuille(sub, 'config', _args_config, 'config', 'Voir les réglages effectifs ou créer un fichier de configuration')
+    if not branche or branche == ('', 'config'):
+        feuille(sub, 'config', _args_config, 'config', 'Voir les réglages effectifs ou créer un fichier de configuration')
     for p in tous:
         _ajouter_options_couleur(p)
     return parser
@@ -1663,7 +1689,8 @@ def _choisir_projet(args):
 
 def _canon_de(parser, mots):
     """Analyse une ligne de commande (erreur d'usage habituelle si elle est invalide) et retourne le nom canonique de sa commande."""
-    return getattr(parser.parse_args(mots), 'canon', None)
+    # analyseur de la commande enregistrée, pas celui de `view save` : depuis 4.50.0, il ne contient que la branche visée
+    return getattr(_construire(_mots(mots)).parse_args(mots), 'canon', None)
 
 
 def _developper_vue(args, parser):
@@ -1677,7 +1704,8 @@ def _developper_vue(args, parser):
         journal.echec(e.raison, **e.champs)
         print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} {e}", file=sys.stderr)
         sys.exit(1)
-    nouveau = parser.parse_args(vue['args'] + args.reste)
+    rejouee = vue['args'] + args.reste
+    nouveau = _construire(_mots(rejouee)).parse_args(rejouee)       # branche de la commande de la vue (4.50.0)
     nouveau.commande = getattr(nouveau, 'canon', None)
     if nouveau.commande not in vues.COMMANDES_AUTORISEES:
         journal.echec("invalid_view", vue=args.nom)
@@ -1699,7 +1727,7 @@ def main():
     mots = _mots(sys.argv[1:])
     if _syntaxe_supprimee(mots) and not (mots == ['archive'] and {'-h', '--help'} & set(sys.argv[1:])):
         _refuser_syntaxe_supprimee(mots[0])             # `todo archive --help` décrit le groupe
-    parser = _construire()
+    parser = _construire(mots)
 
     # La commande est connue du journal avant l'analyse, pour tracer aussi les erreurs d'usage
     journal.definir_commande(_commande_visee(mots))
@@ -2206,6 +2234,7 @@ def main():
             journal.echec("invalid_combination")
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --dry-run et --yes s'utilisent avec --fix.", file=sys.stderr)
             sys.exit(1)
+        from .diagnostic import diagnostiquer          # importé ici (4.50.0) : tire urllib.parse, inutile aux autres commandes
         succes = diagnostiquer(config.projets() if args.tous_projets else [config.projet()], args.fix, args.dry_run, args.yes,
                                args.strict, not args.sans_pieces, args.format)
     elif args.commande == 'reset':

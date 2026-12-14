@@ -1365,6 +1365,10 @@ changements (ou, avec `[changes] enabled = false`, la date et la taille des fich
 de plus relue toutes les 10 secondes. Après une action, `last_seq` (garde de « Annuler ») est lu dans `changes.jsonl` : l'action
 ne lance que sa propre commande. Dans `Server-Timing`, des appels simultanés donnent un `total` plus petit que leur somme.
 
+**Démarrage du CLI** (4.50.0) : chaque appel ne construit que la partie de l'analyseur de commandes qui le concerne, et les
+modules réseau (`urllib`, `http.client`, `ssl`, `socket`) ne sont chargés que par les commandes qui publient (webhook, MQTT).
+Un appel coûte environ un tiers de moins, au terminal comme dans l'interface web.
+
 ### Journal des changements
 
 Chaque projet tient un registre ordonné de ce qui a été modifié, `changes.jsonl` (à côté de la base, hors base : ni sauvegardé, ni touché par `restore`, `reset`
