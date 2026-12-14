@@ -1054,9 +1054,10 @@ MQTT ou RabbitMQ ? Ce que fait chaque connecteur, les mêmes problèmes résolus
 ### Redis : le connecteur (optionnel)
 
 Un connecteur vers un serveur **Redis** (8.0 ou plus récent), avec la bibliothèque redis-py. Comme RabbitMQ, il est
-**désactivé** par défaut et s'installe à part. Depuis la 4.52.0, il pose les réglages et les commandes de contrôle ;
-l'entrée de tâches par les Streams (`todo redis listen`), le miroir de l'état et la limitation des tentatives de connexion
-suivront.
+**désactivé** par défaut et s'installe à part. Depuis la 4.52.0, il pose les réglages et les commandes de contrôle. Depuis la
+4.53.0, des tâches **entrent par un stream par projet** (`todo:inbox:<projet>`) : un script, un automate ou `redis-cli`
+ajoute un message (texte en saisie rapide, ou JSON aux champs de l'API), et `todo redis listen` le range dans la boîte de
+réception. Le miroir de l'état et la limitation des tentatives de connexion suivront.
 
 ```ini
 [redis]
@@ -1071,12 +1072,25 @@ pip install 'todo-cli[redis]'         # redis-py
 todo redis ping                       # Redis répond-il ? latence et version (code 1 sinon)
 todo redis status                     # utilisateur ACL, mémoire, streams d'entrée par projet, rejets, écouteur
 todo redis setup                      # groupes de consommateurs des streams d'entrée + règles ACL à coller (--dry-run)
+todo -p maison redis send "Acheter du pain demain #courses"   # ajouter une tâche (--json : objet aux champs de l'API)
+todo redis listen                     # écouteur permanent : chaque message devient une tâche de la boîte (service systemd)
+todo redis rejects                    # messages refusés, avec la raison ; --retry, --purge, --id
+redis-cli --user domotique --askpass XADD todo:inbox:maison '*' text 'Arroser les plantes'   # sans todo
 ```
 
 - Redis injoignable ne fait échouer aucune commande ordinaire ; seul `todo redis ping` renvoie 1.
 - `todo redis setup` affiche des règles ACL par compte (todo, écouteur, producteur limité à un projet, lecteur), à coller dans
   `users.acl` ; todo ne les applique jamais. Le compte de todo a besoin de `+@connection` (PING, HELLO) en plus de ses clés.
   Un fichier ACL ne contient que des lignes `user …` : un commentaire (`# …`) empêche Redis de démarrer.
+- **Écouteur** (`[redis] listener_username`, `listener_password` : un compte limité aux streams) : groupe `todo`, création
+  par la CLI (tag `inbox`, historique `via redis`), acquittement **après** la création puis suppression du message ; reprise
+  au démarrage des messages restés en attente ; refus définitif → `todo:rejets` avec la raison ; échec passager → message
+  repris 30 s plus tard, rejeté après `[redis] max_deliveries` livraisons (5) ; un même `id` de producteur n'est traité
+  qu'une fois ; présence dans `todo:listener:status` (expire seule). Service systemd, producteur avec redis-py seul et fichier
+  ACL d'exemple : `examples/redis/`.
+
+Installation de Redis 8 sur un Raspberry Pi, fichier `users.acl` (mots de passe, empreintes, erreurs de démarrage), réseau,
+entrée de tâches et comparaison avec MQTT et RabbitMQ : [`docs/redis.md`](docs/redis.md).
 - `config show` masque le mot de passe ; `admin doctor` signale redis-py absent, une URL ou un préfixe invalides ; `admin status`
   et la page Système montrent le connecteur, sans se connecter.
 

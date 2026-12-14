@@ -157,3 +157,8 @@ mosquitto_pub -h <broker> -u telephone -P '…' -q 1 -t todo/nulle-part/inbox -m
 rabbitmqadmin -V todo -u producteur -p '…' publish exchange=todo.taches routing_key=nulle-part payload='Perdue ?'
 todo amqp rejects             # la seconde est dans todo.inconnu ; la première n'a laissé qu'une ligne dans le journal de l'écouteur
 ```
+
+---
+
+Redis (4.53.0) est une troisième entrée de tâches, par les Streams : tableau comparatif des trois écouteurs dans
+[`redis.md`](redis.md#5-mqtt-rabbitmq-et-redis-pour-lentrée-de-tâches).

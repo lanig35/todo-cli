@@ -385,6 +385,14 @@ REGLAGES = (
             "Secondes d'attente au plus pour se connecter, puis pour chaque commande (aucun nouvel essai).", minimum=1),
     Reglage("redis", "prefix", "texte", "todo:",
             "Début de toutes les clés : <préfixe>inbox:<projet>, <préfixe>rejets… ; pour partager un Redis sans collision."),
+    Reglage("redis", "listener_username", "texte", "",
+            "Compte ACL de `todo redis listen` (avec listener_password) ; vide = username. Un compte à part, limité aux streams "
+            "d'entrée, aux rejets et à la présence (règle donnée par `todo redis setup`)."),
+    Reglage("redis", "listener_password", "texte", "",
+            "Mot de passe du compte de `todo redis listen` (ou TODO_REDIS_LISTENER_PASSWORD) ; vide = password."),
+    Reglage("redis", "max_deliveries", "int", 5,
+            "`todo redis listen` : au-delà de ce nombre de livraisons sans succès (base verrouillée…), un message part dans "
+            "<préfixe>rejets.", minimum=1, maximum=100),
     Reglage("changes", "enabled", "bool", True,
             "Tient à jour le journal des changements (changes.jsonl, un par projet) : séquence ordonnée des tâches modifiées, "
             "sans leur contenu. Base du flux `todo changes` et de `GET /changes`."),

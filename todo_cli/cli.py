@@ -1199,6 +1199,31 @@ def _args_redis_installer(p):
                    help="Afficher les groupes qui seraient créés et les règles ACL, sans rien envoyer (ni redis-py ni serveur)")
 
 
+def _args_redis_ecouter(p):
+    _args_format(p)
+    p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N messages traités (essai)")
+    p.add_argument('--seconds', dest='secondes', type=float, metavar='S', help="S'arrêter après S secondes (essai)")
+
+
+def _args_redis_envoyer(p):
+    _args_format(p)
+    p.add_argument('textes', nargs='*', metavar='TEXTE',
+                   help="Texte du message (saisie rapide, une ligne = une tâche) ; sans texte ou avec - : l'entrée standard")
+    p.add_argument('--json', dest='json_', action='store_true',
+                   help="Le texte est un objet JSON (mêmes champs que POST /api/v1/tasks : titre, description, priorite, "
+                        "date_echeance, tags, etapes…)")
+
+
+def _args_redis_rejets(p):
+    _args_format(p)
+    g = p.add_mutually_exclusive_group()
+    g.add_argument('--retry', dest='reessayer', action='store_true',
+                   help="Remettre les messages dans leur stream d'origine (après correction du problème)")
+    g.add_argument('--purge', dest='supprimer', action='store_true', help="Supprimer les rejets")
+    p.add_argument('--id', dest='ident', metavar='ID',
+                   help="Ne viser que le(s) rejet(s) dont l'identifiant (du rejet, du message ou du producteur) commence ainsi")
+
+
 def _args_amqp_consommer(p):
     _args_format(p)
     p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N messages traités (essai)")
@@ -1434,6 +1459,10 @@ _GROUPES = [
          "Serveur, utilisateur ACL, mémoire, streams d'entrée par projet, rejets, présence de l'écouteur", {}),
         ('setup', 'redis_setup', _args_redis_installer,
          "Créer les groupes de consommateurs des streams d'entrée (idempotent) et montrer les règles ACL à coller", {}),
+        ('listen', 'redis_listen', _args_redis_ecouter,
+         "Écouter les streams des projets en permanence : chaque message devient une tâche de la boîte (service systemd)", {}),
+        ('send', 'redis_send', _args_redis_envoyer, "Ajouter une tâche au stream du projet (-p), texte ou JSON", {}),
+        ('rejects', 'redis_rejects', _args_redis_rejets, "Messages refusés, avec la raison (--retry, --purge, --id)", {}),
     ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
@@ -1607,7 +1636,8 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
                         'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch',
-                        'amqp_publish', 'amqp_ai_worker', 'redis_ping', 'redis_status', 'redis_setup')
+                        'amqp_publish', 'amqp_ai_worker', 'redis_ping', 'redis_status', 'redis_setup',
+                        'redis_listen', 'redis_send', 'redis_rejects')
 
 
 def _mode_verrou(args):
@@ -1626,8 +1656,10 @@ def _mode_verrou(args):
         return None                    # seulement la liste des projets (des dossiers), jamais la base
     if c == 'amqp_consume':
         return None
-    if c in ('redis_ping', 'redis_status', 'redis_setup'):
-        return None                    # seulement la liste des projets (des dossiers), jamais la base                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
+    if c in ('redis_ping', 'redis_status', 'redis_setup', 'redis_send', 'redis_rejects'):
+        return None
+    if c == 'redis_listen':
+        return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou                    # seulement la liste des projets (des dossiers), jamais la base                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
     if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
     if c == 'changes':
@@ -2198,6 +2230,16 @@ def main():
             succes = redis_todo.commande_ping(args.format)
         elif args.commande == 'redis_status':
             succes = redis_todo.commande_etat(args.format)
+        elif args.commande == 'redis_listen':
+            if (args.nombre is not None and args.nombre < 1) or (args.secondes is not None and args.secondes <= 0):
+                journal.echec("invalid_value")
+                print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
+                sys.exit(1)
+            succes = redis_todo.commande_ecouter(args.nombre, args.secondes, args.format)
+        elif args.commande == 'redis_send':
+            succes = redis_todo.commande_envoyer(config.projet(), args.textes, args.json_, args.format)
+        elif args.commande == 'redis_rejects':
+            succes = redis_todo.commande_rejets(args.ident, args.reessayer, args.supprimer, args.format)
         else:
             succes = redis_todo.commande_installer(args.dry_run, args.format)
     elif args.commande.startswith('amqp_'):

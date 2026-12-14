@@ -11,7 +11,10 @@ que le test prépare puis inspecte. Comme le faux pika, il est écrit sans rien 
     refuses      commandes refusées par les ACL (NoPermissionError), en minuscules : ["info", "acl whoami", …]
     interdites   clés interdites (NoPermissionError à toute commande qui les touche)
     chaines      {clé: valeur}
-    streams      {clé: {"entrees": [[id, {champ: valeur}]], "groupes": {nom: {"pending": n, "consumers": n, "last": id}}}}
+    streams      {clé: {"entrees": [[id, {champ: valeur}]], "groupes": {nom: {"last": id, "pel": {id: {"consumer": c,
+                 "count": n, "time": ms}}}}}} ; un groupe peut aussi donner "pending" et "consumers" tout faits (status)
+    expirations  {clé: secondes} demandées par SET … EX
+    couper_apres coupe la connexion (ConnectionError) à la n-ième commande, une seule fois
     connexions   [{"host", "port", "db", "username", "password", "ssl", "socket_timeout", "socket_connect_timeout",
                    "decode_responses", "retries"}]
     commandes    [[commande, arguments…]] : tout ce que todo a envoyé
@@ -34,7 +37,7 @@ def _lire():
     with open(os.environ["FAUX_REDIS"], encoding="utf-8") as f:
         etat = json.load(f)
     for cle, defaut in (("mode", "ok"), ("version", "8.0.2"), ("refuses", []), ("interdites", []), ("chaines", {}),
-                        ("streams", {}), ("connexions", []), ("commandes", []), ("fermetures", 0)):
+                        ("streams", {}), ("connexions", []), ("commandes", []), ("fermetures", 0), ("expirations", {})):
         etat.setdefault(cle, defaut)
     return etat
 
@@ -51,6 +54,13 @@ class Redis:
                            "socket_timeout": socket_timeout, "socket_connect_timeout": socket_connect_timeout,
                            "decode_responses": decode_responses, "retries": None if retry is None else retry.retries}
         self.connecte = False
+
+    @classmethod
+    def from_url(cls, url, **autres):
+        from urllib.parse import unquote, urlsplit
+        a = urlsplit(url)
+        return cls(host=a.hostname, port=a.port or 6379, db=int(a.path[1:] or 0), username=unquote(a.username or "") or None,
+                   password=unquote(a.password or "") or None, ssl=a.scheme == "rediss", **autres)
 
     # --------------------------------------------------------------------------------------- mécanique
     def _commande(self, nom, *args, cles=()):
@@ -69,6 +79,11 @@ class Redis:
                 raise AuthenticationError("invalid username-password pair or user is disabled.")
             self.connecte = True
         etat["commandes"].append([nom, *[str(a) for a in args]])
+        if etat.get("couper_apres") and len(etat["commandes"]) >= etat["couper_apres"]:
+            etat["couper_apres"] = None
+            self.connecte = False
+            _ecrire(etat)
+            raise ConnectionError("Connection closed by server.")
         _ecrire(etat)
         if etat["mode"] == "noauth":
             raise AuthenticationError("Authentication required.") if nom == "ping" else ResponseError("NOAUTH Authentication required.")
@@ -120,7 +135,8 @@ class Redis:
         etat = self._commande("xinfo groups", nom, cles=(nom,))
         if nom not in etat["streams"]:
             raise ResponseError("no such key")
-        return [{"name": g, "consumers": v.get("consumers", 0), "pending": v.get("pending", 0),
+        return [{"name": g, "consumers": v.get("consumers", len({x["consumer"] for x in v.get("pel", {}).values()})),
+                 "pending": v.get("pending", len(v.get("pel", {}))),
                  "last-delivered-id": v.get("last", "0-0"), "entries-read": None, "lag": 0}
                 for g, v in etat["streams"][nom].get("groupes", {}).items()]
 
@@ -136,3 +152,108 @@ class Redis:
         groupes[groupname] = {"pending": 0, "consumers": 0, "last": id}
         _ecrire(etat)
         return True
+
+    # --------------------------------------------------------------------------------------- streams (4.53.0)
+    def set(self, nom, valeur, ex=None):
+        etat = self._commande("set", nom, valeur, *(["EX", ex] if ex else []), cles=(nom,))
+        etat["chaines"][nom] = valeur
+        if ex:
+            etat["expirations"][nom] = ex
+        _ecrire(etat)
+        return True
+
+    def delete(self, *noms):
+        etat = self._commande("del", *noms, cles=noms)
+        n = sum(1 for x in noms if etat["chaines"].pop(x, None) is not None or etat["streams"].pop(x, None) is not None)
+        _ecrire(etat)
+        return n
+
+    def xadd(self, nom, champs, id="*", maxlen=None, approximate=True):
+        etat = self._commande("xadd", nom, *(["MAXLEN", "~" if approximate else "=", maxlen] if maxlen else []), id,
+                              *[x for kv in champs.items() for x in kv], cles=(nom,))
+        flux = etat["streams"].setdefault(nom, {"entrees": [], "groupes": {}})
+        dernier = max([_cle(e[0]) for e in flux["entrees"]] + [_cle(etat.get("dernier_id", "0-0"))])
+        nouvel = f"{dernier[0] + 1}-0"
+        etat["dernier_id"] = nouvel
+        flux["entrees"].append([nouvel, {str(k): str(v) for k, v in champs.items()}])
+        _ecrire(etat)
+        return nouvel
+
+    def xrange(self, nom, min="-", max="+", count=None):
+        etat = self._commande("xrange", nom, min, max, cles=(nom,))
+        entrees = [(i, c) for i, c in etat["streams"].get(nom, {}).get("entrees", [])]
+        return entrees[:count] if count else entrees
+
+    def xreadgroup(self, groupname, consumername, streams, count=None, block=None, noack=False):
+        import time as _time
+        etat = self._commande("xreadgroup", groupname, consumername, *(["BLOCK", block] if block is not None else []),
+                              *streams, *streams.values(), cles=tuple(streams))
+        reponse = []
+        maintenant = int(_time.time() * 1000)
+        for cle, depart in streams.items():
+            flux = etat["streams"].get(cle)
+            if flux is None or groupname not in flux.get("groupes", {}):
+                raise ResponseError(f"NOGROUP No such key '{cle}' or consumer group '{groupname}' in XREADGROUP with GROUP option")
+            groupe = flux["groupes"][groupname]
+            pel = groupe.setdefault("pel", {})
+            entrees = dict((i, c) for i, c in flux["entrees"])
+            if depart == ">":
+                choisis = [i for i, _ in flux["entrees"] if _cle(i) > _cle(groupe.get("last", "0-0"))][:count]
+                for i in choisis:
+                    pel[i] = {"consumer": consumername, "count": 1, "time": maintenant}
+                    groupe["last"] = i
+                messages = [(i, entrees[i]) for i in choisis]
+            else:
+                choisis = sorted((i for i, x in pel.items() if x["consumer"] == consumername and _cle(i) > _cle(depart)),
+                                 key=_cle)[:count]
+                for i in choisis:
+                    pel[i]["count"] += 1
+                    pel[i]["time"] = maintenant
+                messages = [(i, entrees.get(i)) for i in choisis]
+            if messages:
+                reponse.append([cle, messages])
+        _ecrire(etat)
+        if not reponse and block:
+            _time.sleep(min(block, 200) / 1000)
+        return reponse
+
+    def xack(self, nom, groupname, *ids):
+        etat = self._commande("xack", nom, groupname, *ids, cles=(nom,))
+        pel = etat["streams"].get(nom, {}).get("groupes", {}).get(groupname, {}).get("pel", {})
+        n = sum(1 for i in ids if pel.pop(i, None) is not None)
+        _ecrire(etat)
+        return n
+
+    def xdel(self, nom, *ids):
+        etat = self._commande("xdel", nom, *ids, cles=(nom,))
+        flux = etat["streams"].get(nom, {"entrees": []})
+        avant = len(flux["entrees"])
+        flux["entrees"] = [e for e in flux["entrees"] if e[0] not in ids]
+        _ecrire(etat)
+        return avant - len(flux["entrees"])
+
+    def xpending_range(self, name, groupname, min, max, count, consumername=None, idle=None):
+        etat = self._commande("xpending", name, groupname, min, max, count, cles=(name,))
+        pel = etat["streams"].get(name, {}).get("groupes", {}).get(groupname, {}).get("pel", {})
+        bas, haut = _cle("0-0" if min == "-" else min), _cle("99999999999999-0" if max == "+" else max)
+        return [{"message_id": i, "consumer": x["consumer"], "time_since_delivered": 0, "times_delivered": x["count"]}
+                for i, x in sorted(pel.items(), key=lambda kv: _cle(kv[0])) if bas <= _cle(i) <= haut][:count]
+
+    def xautoclaim(self, name, groupname, consumername, min_idle_time, start_id="0-0", count=None, justid=False):
+        import time as _time
+        etat = self._commande("xautoclaim", name, groupname, consumername, min_idle_time, start_id, cles=(name,))
+        flux = etat["streams"].get(name, {"entrees": [], "groupes": {}})
+        pel = flux.get("groupes", {}).get(groupname, {}).get("pel", {})
+        maintenant = int(_time.time() * 1000)
+        entrees = dict((i, c) for i, c in flux["entrees"])
+        pris = [i for i, x in sorted(pel.items(), key=lambda kv: _cle(kv[0]))
+                if _cle(i) >= _cle(start_id) and maintenant - x["time"] >= min_idle_time][:count]
+        for i in pris:
+            pel[i].update(consumer=consumername, count=pel[i]["count"] + 1, time=maintenant)
+        _ecrire(etat)
+        return ["0-0", [(i, entrees.get(i)) for i in pris], []]
+
+
+def _cle(ident):
+    a, _, b = str(ident).partition("-")
+    return (int(a), int(b or 0))
