@@ -65,6 +65,7 @@ La fabrique `todo_cli.serveur:creer_application()` lit les réglages `[server]` 
 
 - `--workers 1` : voir plus haut (indispensable).
 - `--threads 16` : requêtes simultanées ; les lectures s'exécutent en parallèle, les écritures une par une (et voir *Flux de changements* ci-dessous : les flux longs occupent des threads).
+  Depuis 4.49.0, l'interface web a en plus son propre pool de deux fils pour lancer en même temps les lectures d'une page : il ne compte pas dans `--threads`.
 - `--timeout 60` : doit **dépasser** `TODO_SERVER_TIMEOUT` (30 s), sinon gunicorn tue le processus avant la réponse 504 propre.
 - Socket Unix à la place d'un port : `--bind unix:/run/todo/todo.sock` (et `proxy_pass http://unix:/run/todo/todo.sock` côté nginx).
 
