@@ -4331,6 +4331,18 @@
                   }
                 }
               },
+              "redis": {
+                "type": "object",
+                "properties": {
+                  "actif": {
+                    "type": "boolean"
+                  },
+                  "serveur": {
+                    "type": "string",
+                    "description": "Sans mot de passe ; vide si le connecteur est inactif (4.52.0)."
+                  }
+                }
+              },
               "ia": {
                 "type": "object",
                 "properties": {

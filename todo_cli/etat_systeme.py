@@ -31,7 +31,7 @@ def masquer_url(url):
         a = urllib.parse.urlsplit(url)
         if a.password is None:
             return url
-        return urllib.parse.urlunsplit(a._replace(netloc=f"{a.username}:****@{a.netloc.rsplit('@', 1)[1]}"))
+        return urllib.parse.urlunsplit(a._replace(netloc=f"{a.username or ''}:****@{a.netloc.rsplit('@', 1)[1]}"))
     except ValueError:
         return "(adresse invalide)"
 
@@ -176,6 +176,14 @@ def _hote_port(hote, port):
     return f"{hote}:{port}" if port else f"{hote} (port par défaut)"
 
 
+def _redis():
+    """Redis (4.52.0) : sans se connecter (la page Système ne doit pas attendre le serveur) ; `todo redis status` le fait."""
+    if not reglages.obtenir("redis", "enabled"):
+        return {"actif": False, "serveur": ""}
+    from .redis_todo import description
+    return {"actif": True, "serveur": description()}
+
+
 def _connecteurs():
     r = reglages.obtenir
     webhook = r("hooks", "webhook_url")
@@ -189,6 +197,7 @@ def _connecteurs():
                  "serveur": _hote_port(mqtt_hote, r("mqtt", "port")), "file": _file(config.MQTT_QUEUE)},
         "amqp": {"actif": r("amqp", "enabled"),
                  "serveur": masquer_url(amqp_url) if amqp_url else _hote_port(amqp_hote, r("amqp", "port"))},
+        "redis": _redis(),
         "ia": {"actif": r("ai", "enabled"), "modele": r("ai", "model"), "voie": r("ai", "via")},
         "imap": {"configure": bool(r("inbox", "imap_host")), "serveur": r("inbox", "imap_host")},
     }
@@ -268,6 +277,7 @@ def commande_etat(fmt="text"):
     m = k["mqtt"]
     ligne("MQTT", (f"{m['serveur']}{'' if m['actif'] else ' (coupé)'}, {m['file']['en_attente']} en attente" if m["configure"] else "non configuré"))
     ligne("RabbitMQ", f"actif, {k['amqp']['serveur']}" if k["amqp"]["actif"] else "inactif")
+    ligne("Redis", f"actif, {k['redis']['serveur']}" if k["redis"]["actif"] else "inactif")
     ligne("IA", f"active ({k['ia']['modele']}, {k['ia']['voie']})" if k["ia"]["actif"] else "inactive")
     ligne("Relève IMAP", k["imap"]["serveur"] or "non configurée")
     if etat["synchro"]:

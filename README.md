@@ -1051,6 +1051,34 @@ Préparation de RabbitMQ (vhost, utilisateur, droits, pare-feu Windows), topolog
 MQTT ou RabbitMQ ? Ce que fait chaque connecteur, les mêmes problèmes résolus de deux façons, et lequel choisir selon l'usage :
 [`docs/mqtt-vs-amqp.md`](docs/mqtt-vs-amqp.md).
 
+### Redis : le connecteur (optionnel)
+
+Un connecteur vers un serveur **Redis** (8.0 ou plus récent), avec la bibliothèque redis-py. Comme RabbitMQ, il est
+**désactivé** par défaut et s'installe à part. Depuis la 4.52.0, il pose les réglages et les commandes de contrôle ;
+l'entrée de tâches par les Streams (`todo redis listen`), le miroir de l'état et la limitation des tentatives de connexion
+suivront.
+
+```ini
+[redis]
+enabled = true                  # désactivé par défaut
+url = redis://todo:mot-de-passe@pi.local:6379/0    # rediss:// pour TLS ; ou host, port, username, password
+# timeout = 3                   # secondes pour se connecter puis pour chaque commande, sans nouvel essai
+# prefix = todo:                # todo:inbox:<projet>, todo:rejets, todo:listener:status
+```
+
+```sh
+pip install 'todo-cli[redis]'         # redis-py
+todo redis ping                       # Redis répond-il ? latence et version (code 1 sinon)
+todo redis status                     # utilisateur ACL, mémoire, streams d'entrée par projet, rejets, écouteur
+todo redis setup                      # groupes de consommateurs des streams d'entrée + règles ACL à coller (--dry-run)
+```
+
+- Redis injoignable ne fait échouer aucune commande ordinaire ; seul `todo redis ping` renvoie 1.
+- `todo redis setup` affiche des règles ACL par compte (todo, écouteur, producteur limité à un projet, lecteur), à coller dans
+  `users.acl` ; todo ne les applique jamais. Le compte de todo a besoin de `+@connection` (PING, HELLO) en plus de ses clés.
+- `config show` masque le mot de passe ; `admin doctor` signale redis-py absent, une URL ou un préfixe invalides ; `admin status`
+  et la page Système montrent le connecteur, sans se connecter.
+
 ### API REST
 
 `todo serve` lance un petit serveur HTTP (JSON) pour gérer ses tâches depuis une autre machine, un script ou, plus tard, une

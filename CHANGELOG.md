@@ -3,6 +3,38 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.52.0] - 2026-12-14
+
+**Redis : le connecteur (optionnel).** Première branche de l'intégration Redis : le module, les réglages et les commandes de
+contrôle, sans fonction visible encore. Viendront ensuite l'entrée de tâches par les Streams (`todo redis listen`), le miroir de
+l'état et la limitation des tentatives de connexion.
+
+### Ajouté
+
+- **Section `[redis]`** : `enabled` (faux par défaut : rien ne change), `url` (`redis://…` ou `rediss://…` en TLS, base comprise),
+  sinon `host` et `port` ; `username` et `password` (ou `TODO_REDIS_PASSWORD`), prioritaires sur ceux de l'URL ; `timeout`
+  (3 s, pour la connexion puis chaque commande, **sans nouvel essai**) ; `prefix` (`todo:`, début de toutes les clés).
+- **Extra `redis`** (`pip install 'todo-cli[redis]'`, redis-py) ; tout le code est dans `todo_cli/redis_todo.py` (et non
+  `redis.py`, qui masquerait la bibliothèque), importé seulement par `todo redis …`, `admin doctor` et `admin status` quand le
+  connecteur est activé. Un test vérifie que `import todo_cli.cli` ne charge ni l'un ni l'autre.
+- **`todo redis ping`** : latence et version ; seule commande où une panne de Redis donne le code 1. Redis 8.0 ou plus récent est
+  attendu ; une version plus ancienne est signalée, pas refusée. Version lue par `HELLO` (permis à tous), car `INFO` est dans la
+  catégorie @dangerous des ACL.
+- **`todo redis status`** : serveur, utilisateur ACL, mémoire, pour chaque projet le stream `todo:inbox:<projet>` (messages, en
+  attente et consommateurs du groupe `todo`), rejets, présence de l'écouteur. INFO ou ACL WHOAMI refusés : « ? » au lieu d'une erreur.
+- **`todo redis setup`** : crée le groupe de consommateurs `todo` de chaque stream d'entrée (`XGROUP CREATE … 0 MKSTREAM`,
+  idempotent) et affiche les règles ACL à coller dans `users.acl` (todo, écouteur, un producteur limité à un projet, lecteur) ;
+  ne touche jamais aux ACL. `--dry-run` : sans redis-py ni serveur.
+- **`admin doctor`** signale redis-py absent, une URL ou un préfixe invalides (sans se connecter) ; **`admin status`**, la page
+  Système et `GET /api/v1/system` montrent le connecteur Redis (actif, adresse sans mot de passe), sans se connecter non plus.
+- Tests : faux redis-py (`tests/faux_redis/`, comme le faux pika) dans `tests/test_redis.py` ; tests contre un vrai Redis avec
+  `pytest -m redis` et `TODO_TEST_REDIS_URL` (`tests/test_redis_serveur.py`).
+
+### Corrigé
+
+- `config show` et `admin status` affichaient `None:****` pour une adresse avec un mot de passe mais sans utilisateur
+  (`redis://:secret@hote`) ; c'est maintenant `redis://:****@hote`.
+
 ## [4.51.0] - 2026-12-14
 
 **Le menu de l'interface web ne relance plus le CLI quand rien n'a changé.**
@@ -2004,6 +2036,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.52.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.52.0
 [4.51.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.51.0
 [4.50.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.50.0
 [4.49.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.49.0
