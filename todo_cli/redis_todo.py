@@ -385,6 +385,8 @@ def regles_acl():
     exemple = projets[0] if projets else "perso"
     principal = reglages.obtenir("redis", "username") or "todo"
     return [
+        ("admin", "administration (redis-cli, ACL LOAD) : tous les droits, à garder quand default est désactivé",
+         "user admin on >MOT_DE_PASSE ~* &* +@all"),
         (principal, "CLI et web : toutes les clés de todo",
          f"user {principal} on >MOT_DE_PASSE ~{p}* +@read +@write {base} +info +acl|whoami"),
         ("todo-listen", "`todo redis listen` (4.53.0) : streams d'entrée, rejets et présence",
@@ -454,11 +456,17 @@ def _afficher_installation(resultats, fmt, simulation):
         crees = sum(1 for r in resultats if r[2] == "créé")
         refus = sum(1 for r in resultats if r[3])
         print(f"\n {'❌' if refus else '✅'} {crees} groupe(s) créé(s), {refus} refus, sur {len(resultats)}.")
-    print("\n Règles ACL proposées (à coller dans users.acl, MOT_DE_PASSE remplacé ; todo ne les applique jamais) :\n")
-    for compte, role, regle in regles:
-        print(f"   {couleurs.CLR_DIM}# {compte} : {role}{couleurs.CLR_RESET}\n   {regle}")
-    print(f"\n {couleurs.CLR_DIM}Puis : redis-cli ACL LOAD (avec aclfile dans redis.conf), et un utilisateur « default » "
-          f"désactivé (user default off).{couleurs.CLR_RESET}")
+    print("\n Comptes proposés (todo n'applique jamais les ACL lui-même) :")
+    for compte, role, _ in regles:
+        print(f"   {compte:<12} {role}")
+    # Seulement des lignes `user …` : un fichier ACL n'accepte ni commentaire ni ligne d'une autre forme (Redis refuse de
+    # démarrer sur une ligne qui commence par #).
+    print("\n Lignes à copier dans users.acl (MOT_DE_PASSE remplacé, ou >MOT_DE_PASSE remplacé par #<empreinte SHA-256>) :\n")
+    for _, _, regle in regles:
+        print(f"{regle}")
+    print("user default off")
+    print(f"\n {couleurs.CLR_DIM}Aucun commentaire dans users.acl : Redis refuse de démarrer sur une ligne qui ne commence pas "
+          f"par « user ». Puis : aclfile dans redis.conf et redémarrage, ou redis-cli ACL LOAD.{couleurs.CLR_RESET}")
 
 
 # ---------------------------------------------------------------------------------------------- diagnostic

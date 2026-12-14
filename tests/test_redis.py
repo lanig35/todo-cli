@@ -176,6 +176,21 @@ def test_setup_montre_les_regles_acl_sans_les_appliquer(todo, serveur):
     assert not any(c.startswith("acl") and c != "acl whoami" for c in serveur.commandes())
 
 
+def test_setup_lignes_acl_sans_commentaire(todo, serveur):
+    """Un fichier ACL n'accepte que des lignes `user …` : Redis refuse de démarrer sur une ligne qui commence par # (4.52.1)."""
+    r = todo("redis", "setup", "--dry-run", "--format", "text", env=serveur.env())
+    lignes = r.sortie.splitlines()
+    debut = next(i for i, l in enumerate(lignes) if l.startswith(" Lignes à copier dans users.acl"))
+    bloc = []
+    for ligne in lignes[debut + 2:]:
+        if not ligne.strip():
+            break
+        bloc.append(ligne)
+    assert bloc and all(ligne.startswith("user ") for ligne in bloc), bloc
+    assert bloc[0].startswith("user admin on") and bloc[-1] == "user default off" and len(bloc) == 6
+    assert not any(ligne.lstrip().startswith("#") for ligne in lignes)
+
+
 def test_setup_regles_suivent_prefixe_et_utilisateur(todo, serveur):
     d = todo("redis", "setup", "--dry-run", "--format", "json",
              env=serveur.env(TODO_REDIS_PREFIX="maison:todo:", TODO_REDIS_USERNAME="appli")).json()
