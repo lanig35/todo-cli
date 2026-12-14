@@ -530,11 +530,12 @@ def _programme_cli():
     return f"import sys; sys.path.insert(0, {racine!r}); sys.argv[0] = 'todo'; from todo_cli.cli import executer; executer()"
 
 
-def executer_cli(argv, entree=None, delai=60):
-    """Lance `todo argv` (sortie JSON) avec TODO_VIA=amqp : (code, résultat JSON ou None, stderr) ; code None si le délai expire."""
+def executer_cli(argv, entree=None, delai=60, via="amqp"):
+    """Lance `todo argv` (sortie JSON) avec TODO_VIA=<via> : (code, résultat JSON ou None, stderr) ; code None si le délai expire.
+    Sert aussi à `todo redis listen` (via = redis)."""
     import subprocess
     env = {k: v for k, v in os.environ.items() if k not in ("TODO_FORMAT", "TODO_PROJECT", "TODO_IN_HOOK")}
-    env.update(NO_COLOR="1", TODO_VIA="amqp")
+    env.update(NO_COLOR="1", TODO_VIA=via)
     try:
         fin = argv.index("--") if "--" in argv else len(argv)   # les options avant `--` : après, ce sont des données
         argv = [*argv[:fin], "--format=json", "--color=never", *argv[fin:]]
@@ -574,13 +575,14 @@ def est_json(proprietes, corps):
     return type_ == JSON_TYPE or (not type_ and corps.lstrip().startswith("{"))
 
 
-def creer_taches(projet, corps, json_):
-    """Crée les tâches d'un message (texte déjà décodé) dans la boîte de `projet` ; retourne une Issue."""
+def creer_taches(projet, corps, json_, via="amqp"):
+    """Crée les tâches d'un message (texte déjà décodé) dans la boîte de `projet` ; retourne une Issue. `via` : ce que note
+    l'historique (amqp, redis)."""
     if not corps.strip():
         return Issue("refus", raison="message vide")
     if not json_:
         argv = ["inbox", "add", "-", f"--project={projet}", "--max", str(MAX_TACHES)]
-        return _issue_cli(*executer_cli(argv, entree=corps))
+        return _issue_cli(*executer_cli(argv, entree=corps, via=via))
     from .serveur import ErreurApi, options_ajout     # mêmes champs, mêmes contrôles que POST /api/v1/tasks
     try:
         donnees = json.loads(corps)
@@ -596,7 +598,7 @@ def creer_taches(projet, corps, json_):
         titre, options = options_ajout(donnees)
     except ErreurApi as e:
         return Issue("refus", raison=e.message)
-    return _issue_cli(*executer_cli(["add", f"--project={projet}", *options, "--", titre]))
+    return _issue_cli(*executer_cli(["add", f"--project={projet}", *options, "--", titre], via=via))
 
 
 # ---------------------------------------------------------------------------------------------- registre des messages traités

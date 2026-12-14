@@ -52,3 +52,33 @@ def test_setup_puis_status(todo, serveur):
 def test_mauvais_mot_de_passe(todo, serveur):
     r = todo("redis", "ping", env=env(TODO_REDIS_USERNAME="todo-inexistant", TODO_REDIS_PASSWORD="faux"))
     assert r.code == 1 and "identifiants refusés" in r.err
+
+
+def test_send_listen_rejects(todo, serveur):
+    """Bout en bout avec le vrai redis-py : un message envoyé, un autre invalide, l'écouteur, puis les rejets."""
+    import json
+    assert todo("redis", "setup", env=env()).code == 0
+    assert todo("redis", "send", "Par un vrai Redis demain", env=env()).code == 0
+    serveur.xadd(f"{PREFIXE}inbox:default", {"task": "{pas du json"})
+    r = todo("redis", "listen", "--count", "2", "--format", "json", env=env())
+    assert r.code == 0, r.texte
+    evenements = [json.loads(ligne)["event"] for ligne in r.out.splitlines()]
+    assert "created" in evenements and "rejected" in evenements
+    assert any(t["titre"] == "Par un vrai Redis" for t in todo("inbox", "list", "--format", "json").json())
+    assert serveur.xlen(f"{PREFIXE}inbox:default") == 0
+    assert serveur.xinfo_groups(f"{PREFIXE}inbox:default")[0]["pending"] == 0
+    (rejet,) = todo("redis", "rejects", "--format", "json", env=env()).json()
+    assert "JSON invalide" in rejet["reason"]
+    assert todo("redis", "rejects", "--purge", env=env()).code == 0 and serveur.xlen(f"{PREFIXE}rejets") == 0
+
+
+def test_exemple_users_acl_charge_par_redis(serveur, tmp_path):
+    """Les règles de examples/redis/users.acl.exemple sont acceptées par le vrai Redis (ACL SETUSER, sans les appliquer)."""
+    from outils import RACINE
+    for ligne in (RACINE / "examples" / "redis" / "users.acl.exemple").read_text(encoding="utf-8").splitlines():
+        mots = ligne.split()[1:]
+        nom = "todotest-acl-" + mots[0]
+        try:
+            assert serveur.execute_command("ACL", "SETUSER", nom, *[m for m in mots[1:]]) in ("OK", True, b"OK")
+        finally:
+            serveur.execute_command("ACL", "DELUSER", nom)

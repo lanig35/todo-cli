@@ -3,6 +3,52 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.53.0] - 2026-12-14
+
+**Redis : l'entrée de tâches par les Streams.** Deuxième branche de l'intégration Redis : un message ajouté au stream
+`todo:inbox:<projet>` devient une tâche de la boîte de réception, comme avec `todo mqtt listen` et `todo amqp consume`.
+
+### Ajouté
+
+- **`todo redis listen`** : écouteur permanent (service systemd), groupe de consommateurs `todo`, consommateur
+  `todo-<machine>`. Crée les groupes des projets (et des projets nouveaux, toutes les 30 s), reprend au démarrage les messages
+  restés en attente (les siens par `XREADGROUP … 0`, ceux d'un consommateur inactif depuis une minute par `XAUTOCLAIM`), puis
+  attend les nouveaux (`XREADGROUP … BLOCK 5000`). Chaque message est traité **par la CLI**, dans un sous-processus, comme
+  `amqp consume` : boîte de réception, historique `via redis` ; puis `XACK` et `XDEL` (Redis 8.0 n'a pas `XACKDEL`).
+  - Champs d'un message : `text` (saisie rapide) ou `task` (objet JSON aux champs de `POST /api/v1/tasks`), et `id`
+    facultatif : un message dont l'`id` (ou, à défaut, l'identifiant dans le stream) a déjà été traité est ignoré (registre
+    `redis_recus.json`, 7 jours).
+  - Refus définitif (JSON invalide, champ inconnu, message de plus de 10 000 octets, projet inconnu) : copie dans
+    `todo:rejets` avec le projet, le stream, l'identifiant, la raison et le contenu, puis acquittement. Échec passager (base
+    verrouillée) : message laissé en attente, repris 30 s plus tard ; au-delà de `[redis] max_deliveries` livraisons (5),
+    rejeté à son tour.
+  - Présence : `SET todo:listener:status <json> EX 90` toutes les 30 s, retirée à l'arrêt propre ; `todo redis status` la montre.
+  - Redis injoignable : nouvelle tentative après 1 s, 2 s, 5 s… jusqu'à 5 min. Refus des ACL : code 1. Ctrl+C, SIGTERM :
+    arrêt propre. `--count`, `--seconds`, `--format json` (un événement par ligne).
+- **`todo redis send`** : ajoute un message au stream du projet (`-p`), texte ou `--json`, avec un `id` ; prévient si le stream
+  n'a pas encore de groupe.
+- **`todo redis rejects`** : liste `todo:rejets` ; `--retry` remet les messages dans leur stream d'origine, `--purge` les
+  supprime ; `--id` vise un rejet par son identifiant, celui du message ou celui du producteur.
+- **Réglages** `[redis] listener_username`, `listener_password` (compte de l'écouteur, limité aux streams ; `config show` masque
+  le mot de passe), `max_deliveries`.
+- **`examples/redis/`** : service systemd de l'écouteur, producteur avec redis-py seul (`envoyer.py`), fichier ACL d'exemple.
+- **`docs/redis.md`** : installation de Redis 8 sur le Pi, fichier `users.acl` (mots de passe et empreintes SHA-256, comptes,
+  erreurs de démarrage et leur cause), réseau, réglages, entrée de tâches, rejets, comparaison MQTT / RabbitMQ / Redis.
+
+### Modifié
+
+- Règle ACL de l'écouteur proposée par `todo redis setup` : `+del` en plus (retirer la présence à l'arrêt) ; son nom suit
+  `[redis] listener_username`.
+- `amqp.executer_cli` et `amqp.creer_taches` prennent la source à noter dans l'historique (`via`), partagés avec Redis.
+
+### Tests
+
+- `tests/test_redis_entree.py` (33) : création, historique, groupes et présence, compte de l'écouteur, doublons, reprises,
+  livraisons, refus, `--count`, reconnexion, ACL, panne, `send`, `rejects`, exemples. Le faux redis-py connaît maintenant les
+  streams (groupes, messages en attente, compteurs de livraisons, `XAUTOCLAIM`).
+- `tests/test_redis_serveur.py` (`-m redis`) : bout en bout `send` → `listen` → `rejects` avec le vrai redis-py ; règles
+  de `users.acl.exemple` acceptées par Redis.
+
 ## [4.52.1] - 2026-12-14
 
 ### Corrigé
@@ -2047,6 +2093,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.53.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.53.0
 [4.52.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.52.1
 [4.52.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.52.0
 [4.51.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.51.0

@@ -1,0 +1,30 @@
+# Écouteur Redis : `todo redis listen` transforme chaque message des streams todo:inbox:<projet> en tâche de la boîte de
+# réception (service utilisateur systemd, sur la machine qui porte la base todo).
+#
+# Installation :
+#   mkdir -p ~/.config/systemd/user ~/.config/todo
+#   cp todo-redis-listen.service ~/.config/systemd/user/
+#   printf 'TODO_REDIS_LISTENER_PASSWORD=son-mot-de-passe\n' > ~/.config/todo/redis.env   # compte de l'écouteur
+#   chmod 600 ~/.config/todo/redis.env
+#   systemctl --user daemon-reload && systemctl --user enable --now todo-redis-listen
+#   loginctl enable-linger "$USER"        # démarrer avec la machine, sans session ouverte
+#   journalctl --user -u todo-redis-listen -f
+#
+# Le serveur et les autres réglages viennent de la section [redis] de la configuration (enabled, url, listener_username…).
+# Adaptez le chemin de `todo` (`command -v todo`).
+[Unit]
+Description=todo-cli : entrée de tâches par Redis (todo redis listen)
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=-%h/.config/todo/redis.env
+ExecStart=%h/.local/bin/todo redis listen --format text --no-color
+# Redis injoignable ou connexion coupée : l'écouteur ne s'arrête pas, il réessaie seul (1 s, 2 s, 5 s… jusqu'à 5 min).
+# SIGTERM (arrêt du service) : le message en cours est fini ; un message lu mais pas acquitté reste « en attente » dans le
+# groupe et sera repris au prochain démarrage. Droits ACL insuffisants : code 1, et systemd réessaie dans 10 s.
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
