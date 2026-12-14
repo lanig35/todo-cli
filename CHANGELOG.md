@@ -3,6 +3,33 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.51.0] - 2026-12-14
+
+**Le menu de l'interface web ne relance plus le CLI quand rien n'a changé.**
+
+Audit de toutes les pages (appels au CLI comptés par Server-Timing) dans quatre situations : cache chaud, après plus de 10 s,
+après une écriture au terminal, après une écriture dans le web. Sur le Raspberry Pi 4, chaque appel coûte ~320 ms.
+
+### Modifié
+
+- **Plus de relecture du menu toutes les 10 s.** Avant, au-delà de 10 s entre deux pages (le cas courant), chaque page relançait
+  `project list` et `view list`. La liste des projets et les vues suivent maintenant, comme le compteur de la boîte, des indices
+  lus sur le disque sans lancer le CLI : dossier `projects/` (création, renommage, suppression), fichier de configuration
+  (projet courant), `projet.json` (description), signature de chaque projet (compteurs) et `views.json`. Un filet de sécurité
+  relit tout au-delà de 5 minutes (`web.DUREE_SECURITE`).
+- **Plus de doublons** : les pages Boîte, Vues et Projets lisent ce que le menu affiche (compteur de la boîte, vues, projets) ;
+  leur lecture remplit le menu, qui ne la refait plus (`_LECTURES_PARTAGEES`). Page Boîte sur le Pi : deux `inbox list` simultanés
+  (410 et 434 ms) remplacés par un seul.
+
+Résultat de l'audit : après 10 s, plus aucun appel du menu sur aucune page (tableau : 4 appels → 2, page des tâches : 3 → 1) ;
+seule une écriture (dans le web ou ailleurs) fait relire, une fois, la liste des projets et le compteur de la boîte, dont les
+nombres affichés ont changé.
+
+### Ajouté
+
+- Tests (`tests/test_web_rapide.py`) : pas de relecture avec le temps, filet de sécurité, vue enregistrée et projet créé au
+  terminal visibles aussitôt, une seule lecture par commande sur les pages Boîte, Vues et Projets.
+
 ## [4.50.0] - 2026-12-14
 
 **Le CLI démarre plus vite : un tiers de moins par appel, pour le terminal, la TUI, les hooks et chaque page web.**
@@ -1977,6 +2004,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.51.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.51.0
 [4.50.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.50.0
 [4.49.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.49.0
 [4.48.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.48.0

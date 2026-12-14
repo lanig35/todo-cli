@@ -1361,8 +1361,10 @@ TODO_SERVER_TOKEN=… python3 examples/perf/mesurer_web.py --url http://127.0.0.
 le fil de la requête et deux fils d'un pool), y compris celles du menu (projets, vues, compte de la boîte), lancées dès le début
 de la requête. Le menu est gardé en cache tant que le projet ne change pas : l'indice est la dernière séquence du journal des
 changements (ou, avec `[changes] enabled = false`, la date et la taille des fichiers de la base), lu sans lancer le CLI. Une
-écriture faite ailleurs (terminal, TUI, synchronisation) se voit donc à la page suivante ; la liste des projets et des vues est
-de plus relue toutes les 10 secondes. Après une action, `last_seq` (garde de « Annuler ») est lu dans `changes.jsonl` : l'action
+écriture faite ailleurs (terminal, TUI, synchronisation) se voit donc à la page suivante. Depuis 4.51.0, la liste des projets
+et les vues suivent aussi des indices lus sur le disque (dossier `projects/`, `projet.json`, `views.json`, fichier de
+configuration) : le menu ne coûte aucun appel au CLI tant que rien n'a changé, et les pages Boîte, Vues et Projets fournissent
+elles-mêmes au menu ce qu'elles lisent. Après une action, `last_seq` (garde de « Annuler ») est lu dans `changes.jsonl` : l'action
 ne lance que sa propre commande. Dans `Server-Timing`, des appels simultanés donnent un `total` plus petit que leur somme.
 
 **Démarrage du CLI** (4.50.0) : chaque appel ne construit que la partie de l'analyseur de commandes qui le concerne, et les
