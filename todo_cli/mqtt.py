@@ -44,8 +44,6 @@ Exemple :
 """
 import os
 import select
-import socket
-import ssl
 import time
 from typing import NamedTuple
 
@@ -478,6 +476,8 @@ class Client:
     # ------------------------------------------------------------------ session
     def connecter(self):
         """Ouvre la connexion TCP (et TLS), envoie CONNECT et attend CONNACK. Lève ErreurMQTT en cas d'échec."""
+        import socket                       # importés ici (4.50.0) : coûteux, et inutiles aux commandes qui ne publient rien
+        import ssl
         try:
             brut = socket.create_connection((self.hote, self.port), timeout=self.delai)
         except OSError as e:
@@ -679,6 +679,7 @@ class Client:
         try:
             self._envoyer(PAQUET_DISCONNECT)
             if not self.tls:
+                import socket
                 self._socket.shutdown(socket.SHUT_WR)
             self._socket.settimeout(self.delai)
             while self._socket.recv(1024):

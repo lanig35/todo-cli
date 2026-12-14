@@ -19,9 +19,6 @@ import os
 import re
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 import uuid
 
 try:
@@ -50,6 +47,7 @@ def url_configuree():
 
 
 def _url_valide(url):
+    import urllib.parse                     # importé ici (4.50.0) : seulement si un webhook est configuré
     analyse = urllib.parse.urlsplit(url)
     if analyse.scheme not in ("http", "https") or not analyse.hostname:
         avertir("webhook_url", f"URL invalide « {url} » (attendu : http://hôte[:port]/chemin ou https://…)")
@@ -80,7 +78,10 @@ def envoyer(url, entree, tentative):
     secret = reglages.obtenir('hooks', 'webhook_secret')
     if secret:
         en_tetes["X-Todo-Signature"] = "sha256=" + hmac.new(secret.encode("utf-8"), corps, hashlib.sha256).hexdigest()
+    import urllib.parse
     hote = urllib.parse.urlsplit(url).netloc
+    import urllib.error                     # importés ici (4.50.0) : coûteux (http.client, email, ssl), et inutiles
+    import urllib.request                   # aux commandes qui n'envoient rien
     requete = urllib.request.Request(url, data=corps, headers=en_tetes, method="POST")
     try:
         with urllib.request.urlopen(requete, timeout=reglages.obtenir('hooks', 'timeout')) as reponse:

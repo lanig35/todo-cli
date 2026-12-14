@@ -3,6 +3,31 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.50.0] - 2026-12-14
+
+**Le CLI démarre plus vite : un tiers de moins par appel, pour le terminal, la TUI, les hooks et chaque page web.**
+
+Troisième étape de l'étude de performance. Sur un Raspberry Pi 4, un appel coûtait ~560 ms, dont ~150 ms pour construire
+l'analyseur de commandes et ~220 ms d'imports, avant tout travail utile. Mesuré ici sur un PC (médiane de 15 appels, mêmes données)
+contre 4.49.0 : `list` 122 → 81 ms, `next` 112 → 72 ms, `project list` 111 → 71 ms, `inbox list` 109 → 70 ms (environ −35 %).
+
+### Modifié
+
+- **Analyseur construit pour la seule commande visée** (`cli._branche`, `cli._construire(mots)`) : l'arbre argparse complet
+  (107 commandes, 11 raccourcis) coûtait ~20 ms sur un PC et ~150 ms sur le Pi ; la branche utile seule ~0,6 ms. L'arbre complet
+  reste construit pour l'aide générale (`todo --help`), la complétion du shell et une commande inconnue ; un groupe sans verbe
+  connu (`todo task --help`, verbe mal écrit) est construit en entier : aide et messages d'erreur inchangés.
+- **Modules coûteux importés à la demande** : `urllib.request` et `urllib.parse` (webhook : seulement à l'envoi), `socket` et
+  `ssl` (MQTT : seulement à la connexion), `diagnostic` (seulement pour `admin doctor`), `statistics` (seulement pour le rapport
+  des délais). Imports de `todo_cli.cli` : ~60 → ~35 ms sur un PC. `http.client`, `email`, `ssl` et `socket` ne sont plus chargés
+  par une commande qui ne publie rien.
+
+### Ajouté
+
+- `tests/test_demarrage.py` : pour chaque commande, la branche construite seule est identique à celle de l'arbre complet (options,
+  défauts, texte d'aide) ; messages d'erreur et aides complets ; options globales avant la commande ; aucun module coûteux chargé
+  au démarrage.
+
 ## [4.49.0] - 2026-12-14
 
 **Interface web plus rapide : lectures en parallèle, cache lié au journal, appels redondants supprimés.**
@@ -1952,6 +1977,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.50.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.50.0
 [4.49.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.49.0
 [4.48.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.48.0
 [4.47.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.47.0

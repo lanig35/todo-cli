@@ -7,7 +7,6 @@ Chaque rapport existe dans les quatre formats habituels :
 Les rapports lisent la base sans la modifier.
 """
 import json
-import statistics
 from datetime import datetime, timedelta
 
 from . import boite, couleurs, dependances, etapes
@@ -225,6 +224,7 @@ def rapport_en_cours(fmt="text", pager=True):
 # ---------------------------------------------------------------------------------------------- délais
 def _resume_delais(nom, minutes):
     """Statistiques d'une série de délais (minutes) : nombre, moyenne, médiane, plus court, plus long (entiers)."""
+    import statistics                       # importé ici (4.50.0) : ~7 ms, pour ce seul rapport
     return {"nom": nom, "nombre": len(minutes), "moyenne": round(statistics.mean(minutes)),
             "mediane": round(statistics.median(minutes)), "min": min(minutes), "max": max(minutes)}
 
