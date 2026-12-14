@@ -131,3 +131,50 @@ def test_vue_enregistree_aussitot_dans_le_menu(nav):
     r = nav.post("/views", {"nom": "urgentes", "prio": "high"})
     assert r.status_code in (302, 303)
     assert "urgentes" in nav.get("/").text
+
+
+# ---------------------------------------------------------------------------------------------- 4.51.0 : indices disque
+@pytest.fixture
+def horloge(monkeypatch):
+    """Avance l'horloge du cache du menu (time.monotonic) sans attendre."""
+    import time
+    vrai, decalage = time.monotonic, [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: vrai() + decalage[0])
+    return decalage
+
+
+def test_pas_de_relecture_du_menu_avec_le_temps(nav, horloge):
+    chauffer(nav)
+    horloge[0] += 60                                                           # bien au-delà des 10 s d'avant 4.51.0
+    assert commandes(nav.get("/")) == ["list"]
+
+
+def test_filet_de_securite(nav, horloge):
+    chauffer(nav)
+    horloge[0] += web.DUREE_SECURITE + 1
+    assert {"project list", "view list"} <= set(commandes(nav.get("/")))
+
+
+def test_vue_enregistree_au_terminal_vue_aussitot(nav):
+    chauffer(nav)
+    nav.todo("view", "save", "au-terminal", "list", "--prio", "high")
+    r = nav.get("/")
+    assert "view list" in commandes(r) and "au-terminal" in r.text
+
+
+def test_projet_cree_au_terminal_vu_aussitot(nav):
+    chauffer(nav)
+    nav.todo("project", "create", "jardin")
+    r = nav.get("/")
+    assert "project list" in commandes(r) and "jardin" in r.text
+
+
+@pytest.mark.parametrize("page, commande", [("/inbox", "inbox list"), ("/views", "view list"), ("/projects", "project list")])
+def test_page_qui_lit_ce_que_le_menu_affiche(nav, horloge, page, commande):
+    """La lecture de la page remplit le menu : jamais deux fois la même commande, même quand le menu est à relire."""
+    chauffer(nav)
+    nav.todo("inbox", "add", "Une idée")                                      # périme compteur et projets
+    nav.todo("view", "save", "nouvelle", "list")                              # périme les vues
+    horloge[0] += web.DUREE_SECURITE + 1
+    noms = commandes(nav.get(page))
+    assert noms.count(commande) == 1, noms

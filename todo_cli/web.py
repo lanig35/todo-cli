@@ -120,9 +120,22 @@ def adresse_sure(cible, defaut="/"):
 
 
 PARALLELE = 3                       # appels au CLI en même temps pour une page : le fil de la requête + 2 fils du pool
-DUREE_NAVIGATION = 10               # secondes : liste des projets et des vues (créations faites ailleurs) ; le reste suit le journal
+DUREE_SECURITE = 300                # secondes : au-delà, le menu est relu même si aucun indice n'a bougé (filet de sécurité)
 # Pages sans menu de navigation : rien à préparer d'avance
 _SANS_NAVIGATION = ("/api/", "/static/", "/events", "/quick-entry", "/favicon", "/login", "/logout")
+
+
+# Pages qui lisent elles-mêmes ce que le menu affiche : leur lecture remplit le cache, le menu ne la refait pas (4.51.0)
+_LECTURES_PARTAGEES = {"page_boite": ("a_trier",), "page_vues": ("vues",), "page_projets": ("projets",)}
+
+
+def etat_fichier(chemin):
+    """(date de modification, taille) d'un fichier ou d'un dossier, None s'il n'existe pas : un `stat`, sans lancer le CLI."""
+    try:
+        st = os.stat(chemin)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
 
 
 def signature(dossier):
@@ -146,9 +159,11 @@ def enregistrer(app, moteur, token):
     web_dates.enregistrer(app)
     app.config.update(SESSION_COOKIE_NAME="todo_session", SESSION_COOKIE_SAMESITE="Lax",
                       PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=12))
-    # Cache de la navigation (4.49.0) : `projets` et `("vues", projet)` gardés DUREE_NAVIGATION secondes ; la liste des projets
-    # (avec leurs compteurs) et `("a_trier", projet)` sont aussi liés à la `signature` de chaque projet : une écriture faite
-    # ailleurs (terminal, TUI, synchronisation) les périme, une page dont les données n'ont pas bougé ne lance aucun appel.
+    # Cache du menu : chaque entrée garde l'indice disque pris avant sa lecture, sans lancer le CLI (4.49.0, 4.51.0) :
+    # - `projets` : dossier projects/, fichier de configuration, signature et projet.json de chaque projet (`signatures`) ;
+    # - `("vues", projet)` : views.json du projet (`signature_vues`) ;
+    # - `("a_trier", projet)` : dernière séquence du journal, ou fichiers de la base (`signature`).
+    # Tant que rien ne bouge sur le disque, le menu ne coûte aucun appel ; DUREE_SECURITE borne l'âge des deux premières.
     cache = {}
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=PARALLELE - 1, thread_name_prefix="todo-web")
 
@@ -207,39 +222,68 @@ def enregistrer(app, moteur, token):
         return next((p.get("dossier") for p in projets.get("projets", []) if p.get("projet") == courant), None)
 
     def signatures(projets):
-        return tuple(signature(p["dossier"]) for p in projets.get("projets", []) if p.get("dossier"))
+        """Indice de la liste des projets : dossier `projects/` (création, renommage, suppression), fichier de configuration
+        (projet courant), et pour chaque projet sa `signature` (compteurs) et son `projet.json` (description)."""
+        racine = dossier_de("default", projets)
+        return (etat_fichier(os.path.join(racine, config._SOUS_DOSSIER)) if racine else None,
+                etat_fichier(reglages.chemin_config()),
+                tuple((p["projet"], signature(p["dossier"]), etat_fichier(os.path.join(p["dossier"], config._FICHIERS["PROJECT_FILE"])))
+                      for p in projets.get("projets", []) if p.get("dossier")))
 
-    def lectures_navigation(projet):
-        """Lectures du menu dont le cache est périmé : liste de fonctions qui le remplissent (sans contexte Flask)."""
+    def signature_vues(projet, projets):
+        """Indice des vues d'un projet : son fichier `views.json` ; None si le dossier du projet n'est pas encore connu."""
+        dossier = dossier_de(projet, projets)
+        return ("vues", etat_fichier(os.path.join(dossier, config._FICHIERS["VIEWS_FILE"]))) if dossier else None
+
+    # Lectures du menu. Chacune prend son indice AVANT de lancer le CLI : une écriture pendant la lecture périme l'entrée,
+    # jamais l'inverse. Les pages qui affichent la même chose les appellent aussi (_LECTURES_PARTAGEES).
+    def lire_projets():
+        avant = cache.get("projets")
+        cle = signatures(avant[1]) if avant else None
+        valeur = moteur.json(["project", "list"])
+        cache["projets"] = (time.monotonic(), valeur, cle if cle is not None else signatures(valeur))
+        return valeur
+
+    def lire_vues(projet):
+        p = cache.get("projets")
+        cle = signature_vues(projet, p[1] if p else None)
+        valeur = moteur.json(["view", "list"], projet).get("vues", [])
+        cache[("vues", projet)] = (cle, valeur)
+        return valeur
+
+    def lire_boite(projet):
+        p = cache.get("projets")
+        dossier = dossier_de(projet, p[1] if p else None)
+        cle = signature(dossier) if dossier else None
+        taches = moteur.json(["inbox", "list"], projet)
+        cache[("a_trier", projet)] = (cle, len(taches))
+        return taches
+
+    def sans_erreur(fonction, *args):
+        """Une lecture du menu qui échoue laisse le menu tel qu'il était (ou vide) : jamais d'erreur de page pour lui."""
+        def lancer():
+            try:
+                fonction(*args)
+            except (ErreurApi, AttributeError, TypeError, KeyError):
+                pass
+        return lancer
+
+    def lectures_navigation(projet, sauf=()):
+        """Lectures du menu dont l'indice a bougé (ou plus vieilles que DUREE_SECURITE) : fonctions sans contexte Flask.
+        `sauf` : celles que la page fera elle-même."""
         maintenant, lectures = time.monotonic(), []
         p = cache.get("projets")
-        if not (p and maintenant - p[0] < DUREE_NAVIGATION and p[2] == signatures(p[1])):
-            def lire_projets(avant=p[1] if p else None):
-                cle = signatures(avant) if avant else None          # indice pris AVANT la lecture : une écriture pendant
-                try:                                                # la lecture périme l'entrée, jamais l'inverse
-                    valeur = moteur.json(["project", "list"])
-                except ErreurApi:
-                    return
-                cache["projets"] = (time.monotonic(), valeur, cle if cle is not None else signatures(valeur))
-            lectures.append(lire_projets)
+        projets = p[1] if p else None
+        if "projets" not in sauf and not (p and maintenant - p[0] < DUREE_SECURITE and p[2] == signatures(p[1])):
+            lectures.append(sans_erreur(lire_projets))
         v = cache.get(("vues", projet))
-        if not (v and maintenant - v[0] < DUREE_NAVIGATION):
-            def lire_vues():
-                try:
-                    cache[("vues", projet)] = (time.monotonic(), moteur.json(["view", "list"], projet).get("vues", []))
-                except (ErreurApi, AttributeError):
-                    pass
-            lectures.append(lire_vues)
-        dossier = dossier_de(projet, p[1] if p else None)
+        if "vues" not in sauf and not (v and v[0] is not None and p and maintenant - p[0] < DUREE_SECURITE
+                                       and v[0] == signature_vues(projet, projets)):
+            lectures.append(sans_erreur(lire_vues, projet))
+        dossier = dossier_de(projet, projets)
         a = cache.get(("a_trier", projet))
-        if not (a and dossier and a[0] == signature(dossier)):
-            def lire_a_trier():
-                cle = signature(dossier) if dossier else None
-                try:
-                    cache[("a_trier", projet)] = (cle, len(moteur.json(["inbox", "list"], projet)))
-                except (ErreurApi, TypeError):
-                    pass
-            lectures.append(lire_a_trier)
+        if "a_trier" not in sauf and not (a and dossier and a[0] == signature(dossier)):
+            lectures.append(sans_erreur(lire_boite, projet))
         return lectures
 
     def navigation():
@@ -430,7 +474,7 @@ def enregistrer(app, moteur, token):
         pool, pendant que la page fait sa propre lecture ; `navigation()` n'a plus qu'à les attendre."""
         if request.method != "GET" or not session.get("ok") or request.path.startswith(_SANS_NAVIGATION) or "/attachments/" in request.path:
             return None
-        lectures = lectures_navigation(projet_actif())
+        lectures = lectures_navigation(projet_actif(), _LECTURES_PARTAGEES.get(request.endpoint, ()))
         if lectures:
             g.nav_futurs = [dans_le_pool(f) for f in lectures]
         return None
@@ -556,7 +600,7 @@ def enregistrer(app, moteur, token):
     @app.get("/projects")
     def page_projets():
         from . import garde
-        r = moteur.json(["project", "list"])
+        r = lire_projets()                                   # remplit aussi le menu (_LECTURES_PARTAGEES)
         for p in r["projets"]:
             p["synchro"] = garde.etats(p["dossier"])
         return render_template("projets.html", projets=r["projets"], actif=projet_actif() or r["courant"])
@@ -849,7 +893,7 @@ def enregistrer(app, moteur, token):
     @app.get("/inbox")
     def page_boite():
         from .boite import tag
-        return render_template("inbox.html", taches=moteur.json(["inbox", "list"], projet_actif()), marque=tag())
+        return render_template("inbox.html", taches=lire_boite(projet_actif()), marque=tag())   # remplit aussi le compteur du menu
 
     @app.get("/views/<nom>")
     def page_vue(nom):
@@ -863,7 +907,7 @@ def enregistrer(app, moteur, token):
     # Les vues sont des préférences (views.json, à côté de la base) : `undo` ne les couvre pas, d'où les confirmations.
     @app.get("/views")
     def page_vues():
-        return render_template("vues.html", vues=moteur.json(["view", "list"], projet_actif()).get("vues", []))
+        return render_template("vues.html", vues=lire_vues(projet_actif()))      # remplit aussi le menu
 
     @app.post("/views")
     def form_enregistrer_vue():
