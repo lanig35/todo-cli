@@ -1076,6 +1076,7 @@ todo redis setup                      # groupes de consommateurs des streams d'e
 - Redis injoignable ne fait échouer aucune commande ordinaire ; seul `todo redis ping` renvoie 1.
 - `todo redis setup` affiche des règles ACL par compte (todo, écouteur, producteur limité à un projet, lecteur), à coller dans
   `users.acl` ; todo ne les applique jamais. Le compte de todo a besoin de `+@connection` (PING, HELLO) en plus de ses clés.
+  Un fichier ACL ne contient que des lignes `user …` : un commentaire (`# …`) empêche Redis de démarrer.
 - `config show` masque le mot de passe ; `admin doctor` signale redis-py absent, une URL ou un préfixe invalides ; `admin status`
   et la page Système montrent le connecteur, sans se connecter.
 

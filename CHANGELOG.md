@@ -3,6 +3,17 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.52.1] - 2026-12-14
+
+### Corrigé
+
+- **`todo redis setup` : des lignes ACL qu'on peut coller telles quelles.** Chaque règle était précédée d'un commentaire
+  `# compte : rôle`. Or un fichier ACL de Redis n'accepte que des lignes `user …` : collé dans `users.acl`, ce commentaire
+  empêchait Redis de démarrer (« should start with user keyword followed by the username »). Les rôles des comptes sont
+  maintenant listés à part, et le bloc à copier ne contient que des lignes `user …`, dont `user default off`.
+- Le bloc propose aussi un compte `admin` (tous les droits) : sans lui, désactiver `default` ne laissait plus aucun compte
+  pour administrer Redis (`ACL LOAD`, `CONFIG`).
+
 ## [4.52.0] - 2026-12-14
 
 **Redis : le connecteur (optionnel).** Première branche de l'intégration Redis : le module, les réglages et les commandes de
@@ -2036,6 +2047,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.52.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.52.1
 [4.52.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.52.0
 [4.51.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.51.0
 [4.50.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.50.0
