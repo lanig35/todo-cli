@@ -111,6 +111,17 @@ def classer_echec(code, stderr):
     return 400, "bad_request"
 
 
+_RE_MOT_COMMANDE = re.compile(r"^[a-z][a-z-]*$")
+_RE_IDENTIFIANT = re.compile(r"^[0-9a-f-]{6,}$")
+
+
+def nom_commande(mots):
+    """Nom d'une commande pour Server-Timing et le journal : ses deux premiers mots-clés, jamais ses arguments
+    (identifiant, titre, nom de vue…), pour ne rien révéler du contenu des tâches."""
+    noms = [m for m in mots if isinstance(m, str) and _RE_MOT_COMMANDE.match(m) and not _RE_IDENTIFIANT.match(m)]
+    return " ".join(noms[:2]) or "todo"
+
+
 def etag_de(tache):
     """Empreinte d'une tâche (valeur de l'en-tête ETag, guillemets compris)."""
     contenu = json.dumps(tache, sort_keys=True, ensure_ascii=False).encode()
@@ -146,12 +157,21 @@ class Moteur:
             argv += ["--", *positionnels]
         argv += list(fin)
         via = getattr(self.contexte, "via", None)
+        debut = time.perf_counter()
         try:
             r = subprocess.run([sys.executable, "-c", self.programme, *argv], capture_output=True, text=True, timeout=delai or self.delai,
                                env={**self.env, "TODO_VIA": via} if via else self.env, **({"input": entree} if entree is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
+            self._mesurer(mots, debut)
             raise ErreurApi(504, "timeout", f"la commande a dépassé {delai or self.delai} s") from None
+        self._mesurer(mots, debut)
         return r.returncode, r.stdout, r.stderr
+
+    def _mesurer(self, mots, debut):
+        """Note la durée d'un appel pour la requête en cours (Server-Timing, journal) ; rien hors d'une requête."""
+        mesures = getattr(self.contexte, "mesures", None)
+        if mesures is not None:
+            mesures.append((nom_commande(mots), (time.perf_counter() - debut) * 1000))
 
     def json(self, mots, projet=None, options=(), positionnels=(), fin=()):
         """Lecture : le JSON de la commande, ou ErreurApi."""
@@ -291,13 +311,13 @@ def options_requete(args, valeurs, booleens, extras=()):
     return options
 
 
-def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_lecture=None):
+def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_lecture=None, timing=None):
     """Application Flask. Sans argument, lit les réglages `[server]` (utilisable par gunicorn : `todo_cli.serveur:creer_application()`)."""
     try:
-        from flask import Flask, Response, jsonify, make_response, request
+        from flask import Flask, Response, jsonify, make_response, request, session
     except ImportError:
         raise RuntimeError("Flask n'est pas installé : pip install flask (ou pip install 'todo-cli[server]')") from None
-    from . import reglages
+    from . import journal, reglages
     token = token if token is not None else reglages.obtenir("server", "token")
     if not token:
         raise RuntimeError("aucun jeton : définir [server] token (todo config set server.token …) ou TODO_SERVER_TOKEN")
@@ -308,6 +328,9 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
     taille_max = taille_max or reglages.obtenir("server", "max_body")
     web = reglages.obtenir("server", "web") if web is None else web
     derriere_proxy = reglages.obtenir("server", "proxy")
+    timing = reglages.obtenir("server", "timing") if timing is None else timing
+    journal.initialiser()
+    journal.definir_commande("serve")
 
     app = Flask(__name__)
     app.json.ensure_ascii = False
@@ -370,6 +393,8 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
     @app.before_request
     def authentifier():
         moteur.contexte.via = None           # rien ne passe d'une requête à l'autre (fils réutilisés)
+        moteur.contexte.mesures = []         # durée de chaque appel au CLI (Server-Timing, journal)
+        moteur.contexte.debut = time.perf_counter()
         if not request.path.startswith(PREFIXE + "/") or request.path in (PREFIXE + "/health", PREFIXE + "/openapi.json", PREFIXE + "/docs"):
             return None                      # l'interface web a sa propre garde (session) : voir web.py
         fourni = request.headers.get("Authorization", "")
@@ -385,12 +410,36 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         if lecture and request.method not in _LECTURES:
             return repondre({"error": {"code": "read_only_token", "message": "ce jeton ne permet que la lecture ([server] read_token)"}}, 403)
         request.environ["todo.lecture_seule"] = lecture
+        request.environ["todo.authentifie"] = True
         via = request.headers.get("X-Todo-Via", "").strip().lower()
         if via:
             if not _RE_VIA.match(via):
                 return repondre({"error": {"code": "invalid_header", "message": "X-Todo-Via : minuscules, chiffres, - et _ (20 caractères au plus)"}}, 400)
             moteur.contexte.via = via
         return None
+
+    @app.after_request
+    def mesurer(reponse):
+        """En-tête Server-Timing (un `cliN` par appel au CLI, puis `total`) et ligne de journal (niveau debug).
+
+        Seulement pour une requête authentifiée (jeton de l'API ou session web) : un inconnu ne doit pas pouvoir mesurer le
+        serveur. Jamais sur un flux (SSE) : ses en-têtes partent avant la fin du travail. Les noms ne portent que la commande,
+        jamais ses arguments (`nom_commande`)."""
+        mesures = getattr(moteur.contexte, "mesures", None) or []
+        debut = getattr(moteur.contexte, "debut", None)
+        moteur.contexte.mesures = None
+        if debut is None or request.path.startswith("/static/") or request.path == "/favicon.ico":
+            return reponse
+        total = (time.perf_counter() - debut) * 1000
+        authentifie = request.environ.get("todo.authentifie") or (not request.path.startswith(PREFIXE) and session.get("ok"))
+        if timing and authentifie and not reponse.is_streamed:
+            entrees = [f'cli{i};desc="{nom}";dur={duree:.1f}' for i, (nom, duree) in enumerate(mesures, 1)]
+            reponse.headers["Server-Timing"] = ", ".join([*entrees, f"total;dur={total:.1f}"])
+        if authentifie:
+            journal.deboguer("requete", methode=request.method, route=request.url_rule.rule if request.url_rule else "?",
+                             statut=reponse.status_code, duree_ms=round(total), appels=len(mesures),
+                             cli=",".join(f"{nom}:{round(duree)}" for nom, duree in mesures))
+        return reponse
 
     def page_html(statut, message):
         """Page d'erreur de l'interface web (None pour l'API, qui répond en JSON)."""

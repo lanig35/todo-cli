@@ -1334,6 +1334,29 @@ version fixée et empreintes SRI, donc le navigateur doit pouvoir joindre ce CDN
 le document décrit exactement les routes réelles et que les réponses respectent ses schémas. Réglage `[server] proxy`
 (`TODO_SERVER_PROXY`) : derrière un proxy HTTPS de confiance seulement.
 
+### Temps de réponse (Server-Timing)
+
+Chaque réponse authentifiée de `todo serve` (API ou page web) porte un en-tête **`Server-Timing`** : la durée de chaque appel au
+CLI, puis le total, par exemple pour la liste à froid :
+
+```
+Server-Timing: cli1;desc="list";dur=127.3, cli2;desc="project list";dur=150.3, cli3;desc="view list";dur=137.1, cli4;desc="inbox list";dur=122.8, total;dur=553.2
+```
+
+Le navigateur l'affiche dans l'onglet Réseau des outils de développement (Chrome : « Timing » d'une requête ; Firefox : « Délais »).
+Seul le nom de la commande y figure, jamais ses arguments (identifiant, titre, nom de vue) ; rien n'est envoyé sans jeton ou
+session valide (`/login`, `/health`, réponses 401), ni sur les flux SSE. Réglage `[server] timing` (`TODO_SERVER_TIMING`, vrai par
+défaut). Avec `[log] level = debug`, chaque requête est aussi notée dans le journal (`serve requete methode=GET route=/ statut=200
+duree_ms=553 appels=4 cli="list:127,project list:150,…"`).
+
+Pour une mesure de référence avant une amélioration, puis une comparaison : [`examples/perf/mesurer_web.py`](examples/perf/mesurer_web.py)
+(lecture seule, bibliothèque standard) affiche chaque page plusieurs fois et donne médiane, pire cas et détail des appels :
+
+```bash
+TODO_SERVER_TOKEN=… python3 examples/perf/mesurer_web.py --url http://127.0.0.1:8765 --enregistrer avant.json
+TODO_SERVER_TOKEN=… python3 examples/perf/mesurer_web.py --url http://127.0.0.1:8765 --comparer avant.json
+```
+
 ### Journal des changements
 
 Chaque projet tient un registre ordonné de ce qui a été modifié, `changes.jsonl` (à côté de la base, hors base : ni sauvegardé, ni touché par `restore`, `reset`
@@ -2576,6 +2599,7 @@ soon = 0
 | `server` | `proxy` | `false` | `TODO_SERVER_PROXY` | — |
 | `server` | `timeout` | `30` (secondes par requête) | `TODO_SERVER_TIMEOUT` | — |
 | `server` | `max_body` | `65536` (octets, minimum 1024) | `TODO_SERVER_MAX_BODY` | — |
+| `server` | `timing` | `true` : en-tête `Server-Timing` sur les réponses authentifiées | `TODO_SERVER_TIMING` | — |
 | `web` | `page_size` | `50` (0 = tout) | `TODO_WEB_PAGE_SIZE` | — |
 | `web` | `board_done_days` | `7` | `TODO_WEB_BOARD_DONE_DAYS` | — |
 | `web` | `theme` | `auto` (`light`, `dark`) | `TODO_WEB_THEME` | — |

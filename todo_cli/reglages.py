@@ -222,6 +222,9 @@ REGLAGES = (
             "Flux SSE : secondes entre deux messages de maintien (`: keepalive`), pour que les proxys ne coupent pas une connexion silencieuse ; "
             "doit rester sous leur délai de lecture.", minimum=1),
     Reglage("server", "max_body", "int", 65536, "Taille maximale du corps d'une requête, en octets.", minimum=1024),
+    Reglage("server", "timing", "bool", True,
+            "En-tête `Server-Timing` sur les réponses authentifiées : durée de chaque appel au CLI (nom de la commande seulement) "
+            "et durée totale, visibles dans l'onglet Réseau du navigateur ; false = pas d'en-tête."),
     Reglage("steps", "on_done", "choix", "warn",
             "Terminer (`done`) une tâche qui a encore des étapes à cocher : warn (on la termine et on prévient), ask (confirmation ; "
             "refus sans terminal), complete (coche toutes les étapes) ou refuse. `done --force` passe outre.",

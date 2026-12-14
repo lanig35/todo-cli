@@ -3,6 +3,24 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.48.0] - 2026-12-14
+
+**Temps de réponse mesurés : en-tête `Server-Timing` et script de mesure de l'interface web.**
+
+Première étape de l'étude de performance : disposer d'une mesure de référence avant d'accélérer l'interface web.
+
+### Ajouté
+
+- **En-tête `Server-Timing`** sur chaque réponse authentifiée de `todo serve` (API et pages web) : une entrée `cliN` par appel au
+  CLI (nom de la commande et durée), puis `total`. Visible dans l'onglet Réseau du navigateur. Seul le nom de la commande est
+  publié, jamais ses arguments (`serveur.nom_commande`) ; rien sans jeton ni session valide (`/login`, `/health`, 401), rien sur
+  les flux SSE. Réglage `[server] timing` (`TODO_SERVER_TIMING`, vrai par défaut).
+- **Durées dans le journal** : avec `[log] level = debug`, une ligne par requête authentifiée (`serve requete`, méthode, route
+  sans paramètres, statut, durée, nombre d'appels et détail). Nouvelle fonction `journal.deboguer`.
+- **`examples/perf/mesurer_web.py`** : se connecte comme un navigateur, affiche chaque page plusieurs fois (lecture seule) et
+  donne médiane, pire cas et détail des appels ; `--enregistrer` garde une référence, `--comparer` montre l'écart.
+- README : section « Temps de réponse (Server-Timing) » ; réglage dans la table des réglages.
+
 ## [4.47.0] - 2026-12-13
 
 **`todo admin seed` produit des données qui couvrent toutes les fonctions de todo.**
@@ -1903,6 +1921,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.48.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.48.0
 [4.47.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.47.0
 [4.46.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.46.0
 [4.45.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.45.0

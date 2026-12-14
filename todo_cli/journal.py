@@ -198,6 +198,11 @@ def bilan():
     return {"commande": _etat["commande"], "ids": list(_etat["ids"]), "ids_complets": list(_etat["ids_complets"]), "raisons": list(_etat["raisons"]), "echecs": _etat["echecs"], "champs": dict(_etat["champs"]), "titres": list(_etat["titres"]), "modifie": _etat["modifie"]}
 
 
+def deboguer(evenement, **champs):
+    """Évènement de mise au point (DEBUG) : écrit seulement avec `[log] level = debug` (durées des requêtes de `todo serve`)."""
+    _emettre("debug", evenement, champs)
+
+
 def informer(evenement, **champs):
     """Évènement d'information (INFO) hors bilan de commande."""
     _emettre("info", evenement, champs)
