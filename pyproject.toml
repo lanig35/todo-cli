@@ -38,10 +38,12 @@ tui = ["requests"]
 ai = ["requests"]
 # amqp : connecteur RabbitMQ (todo amqp …), activé par [amqp] enabled
 amqp = ["pika>=1.2"]
+# redis : connecteur Redis (todo redis …), activé par [redis] enabled ; Redis 8.0 ou plus récent côté serveur
+redis = ["redis>=4.2"]
 # a11y : tests d'accessibilité de l'interface web (pytest -m accessibilite) ; demande aussi Chromium
 # (python -m playwright install chromium) et axe-core (TODO_TEST_AXE, voir tests/test_accessibilite.py)
 a11y = ["playwright"]
-dev = ["pytest", "pytest-xdist", "faker", "argcomplete", "flask", "requests", "jsonschema", "openapi-spec-validator", "pika", "ruff"]
+dev = ["pytest", "pytest-xdist", "faker", "argcomplete", "flask", "requests", "jsonschema", "openapi-spec-validator", "pika", "redis", "ruff"]
 
 [project.scripts]
 todo = "todo_cli.cli:executer"
@@ -76,4 +78,5 @@ testpaths = ["tests"]
 addopts = "-ra"
 markers = ["smoke: sous-ensemble rapide de non-régression (pytest -m smoke)",
            "rabbitmq: demande un vrai RabbitMQ (TODO_TEST_AMQP_URL) ; ignorés sinon",
+           "redis: demande un vrai Redis (TODO_TEST_REDIS_URL) ; ignorés sinon",
            "accessibilite: navigateur (Playwright + Chromium) et axe-core (TODO_TEST_AXE) ; ignorés sinon"]

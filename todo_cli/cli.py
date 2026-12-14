@@ -1193,6 +1193,12 @@ def _args_amqp_installer(p):
                    help="Afficher les exchanges, files et liaisons qui seraient déclarés, sans rien envoyer (ni pika ni broker)")
 
 
+def _args_redis_installer(p):
+    _args_format(p)
+    p.add_argument('--dry-run', action='store_true',
+                   help="Afficher les groupes qui seraient créés et les règles ACL, sans rien envoyer (ni redis-py ni serveur)")
+
+
 def _args_amqp_consommer(p):
     _args_format(p)
     p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N messages traités (essai)")
@@ -1422,6 +1428,13 @@ _GROUPES = [
          "(Re)envoyer aux workers les étapes ouvertes d'une tâche #worker ([amqp] steps)", {}),
         ('flush', 'amqp_flush', _args_format, "Renvoyer les messages restés en file d'attente locale (broker injoignable)", {}),
     ]),
+    ('redis', "Redis : connecteur optionnel, [redis] enabled (pip install 'todo-cli[redis]')", [
+        ('ping', 'redis_ping', _args_format, "Vérifier que Redis répond : latence et version (code 1 sinon)", {}),
+        ('status', 'redis_status', _args_format,
+         "Serveur, utilisateur ACL, mémoire, streams d'entrée par projet, rejets, présence de l'écouteur", {}),
+        ('setup', 'redis_setup', _args_redis_installer,
+         "Créer les groupes de consommateurs des streams d'entrée (idempotent) et montrer les règles ACL à coller", {}),
+    ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
         ('tui', 'tui', _args_tui, "Interface texte (curses), cliente de l'API : todo tui [--url URL] [-p PROJET]", {}),
@@ -1594,7 +1607,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'mqtt_publish', 'mqtt_clear', 'mqtt_check', 'mqtt_watch', 'mqtt_remind', 'mqtt_queue', 'mqtt_flush',
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
                         'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch',
-                        'amqp_publish', 'amqp_ai_worker')
+                        'amqp_publish', 'amqp_ai_worker', 'redis_ping', 'redis_status', 'redis_setup')
 
 
 def _mode_verrou(args):
@@ -1612,7 +1625,9 @@ def _mode_verrou(args):
              'amqp_watch', 'amqp_publish', 'amqp_ai_worker'):
         return None                    # seulement la liste des projets (des dossiers), jamais la base
     if c == 'amqp_consume':
-        return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
+        return None
+    if c in ('redis_ping', 'redis_status', 'redis_setup'):
+        return None                    # seulement la liste des projets (des dossiers), jamais la base                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
     if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
     if c == 'changes':
@@ -2177,6 +2192,14 @@ def main():
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
             sys.exit(1)
         succes = mqtt_etat.commande_ecouter(args.nombre, args.secondes, args.format)
+    elif args.commande.startswith('redis_'):
+        from . import redis_todo
+        if args.commande == 'redis_ping':
+            succes = redis_todo.commande_ping(args.format)
+        elif args.commande == 'redis_status':
+            succes = redis_todo.commande_etat(args.format)
+        else:
+            succes = redis_todo.commande_installer(args.dry_run, args.format)
     elif args.commande.startswith('amqp_'):
         from . import amqp
         if args.commande == 'amqp_check':

@@ -135,6 +135,8 @@
       {% endfor %}
       <tr><th scope="row">RabbitMQ</th><td>{% if k.amqp.actif %}<span class="badge text-bg-success">actif</span>{% else %}<span class="badge text-bg-light border">inactif</span>{% endif %}</td>
         <td class="small text-break">{{ k.amqp.serveur }}{% if k.amqp.actif %} · vérifier : <code>todo amqp status</code>{% endif %}</td></tr>
+      <tr><th scope="row">Redis</th><td>{% if k.redis.actif %}<span class="badge text-bg-success">actif</span>{% else %}<span class="badge text-bg-light border">inactif</span>{% endif %}</td>
+        <td class="small text-break">{{ k.redis.serveur }}{% if k.redis.actif %} · vérifier : <code>todo redis status</code>{% endif %}</td></tr>
       <tr><th scope="row">IA</th><td>{% if k.ia.actif %}<span class="badge text-bg-success">active</span>{% else %}<span class="badge text-bg-light border">inactive</span>{% endif %}</td>
         <td class="small">{% if k.ia.actif %}{{ k.ia.modele }}, {{ 'par des workers RabbitMQ' if k.ia.voie == 'amqp' else 'appel direct' }}{% endif %}</td></tr>
       <tr><th scope="row">Relève IMAP</th><td>{% if k.imap.configure %}<span class="badge text-bg-success">configurée</span>{% else %}<span class="badge text-bg-light border">non configurée</span>{% endif %}</td>

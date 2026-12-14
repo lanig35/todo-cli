@@ -392,7 +392,7 @@ def analyser_environnement():
     url = reglages.obtenir("hooks", "webhook_url")
     if url and not _url_http(url):
         c.append(constat("avertissement", "invalid_webhook_url", f"[hooks] webhook_url : adresse invalide : {url}", "environnement"))
-    return c + _ia() + _amqp()
+    return c + _ia() + _amqp() + _redis()
 
 
 def _amqp():
@@ -401,6 +401,14 @@ def _amqp():
     from . import amqp
     return [constat("avertissement", code, message if message.startswith("[amqp]") else f"[amqp] {message}", "environnement")
             for code, message in amqp.constats_diagnostic()]
+
+
+def _redis():
+    """Section [redis], si le connecteur est activé : redis-py installé, adresse, préfixe (sans se connecter :
+    `todo redis ping` le fait)."""
+    from . import redis_todo
+    return [constat("avertissement", code, message if message.startswith("[redis]") else f"[redis] {message}", "environnement")
+            for code, message in redis_todo.constats_diagnostic()]
 
 
 def _ia():
