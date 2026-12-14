@@ -80,7 +80,7 @@ def test_page_web_un_appel_par_commande(app, todo):
     valeurs = entrees(r.headers["Server-Timing"])
     assert all(_ENTREE.match(v) for v in valeurs), valeurs
     noms = [re.search(r'desc="([^"]+)"', v).group(1) for v in valeurs if v.startswith("cli")]
-    assert noms[0] == "list" and len(noms) >= 1
+    assert "list" in noms                         # l'ordre suit la fin des appels, simultanés depuis 4.49.0
     assert valeurs[-1].startswith("total;")
 
 

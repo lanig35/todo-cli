@@ -3,6 +3,37 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.49.0] - 2026-12-14
+
+**Interface web plus rapide : lectures en parallèle, cache lié au journal, appels redondants supprimés.**
+
+Deuxième étape de l'étude de performance (pistes 1 à 3). Mesuré avec `examples/perf/mesurer_web.py` contre 4.48.0, sur les mêmes
+données (60 tâches, médiane de 5 affichages, cache plein) : tableau 227 → 122 ms, statistiques 328 → 182 ms, Système
+343 → 191 ms ; pages à une seule lecture inchangées. Avec le client de test : liste à froid 635 → 258 ms, fiche 343 → 159 ms,
+action « terminer » 323 → 114 ms (une seule commande au lieu de deux).
+
+### Modifié
+
+- **Lectures en parallèle** : les lectures d'une page partent en même temps, au plus 3 appels au CLI (le fil de la requête et un
+  pool de deux fils, `web.PARALLELE`) : tableau (deux listes), fiche (tâche et liste des dépendances), statistiques (rapport,
+  liste, archive), Système (état, diagnostic, réglages), comparaison de deux versions. Leurs durées restent comptées dans
+  `Server-Timing`.
+- **Menu préparé d'avance** : les lectures du menu dont le cache est périmé (projets, vues, compte de la boîte) partent dès le
+  début de la requête (`prechauffer`), pendant que la page fait sa propre lecture.
+- **Cache lié au journal des changements** : la liste des projets (avec leurs compteurs) et le compte de la boîte sont gardés
+  tant que la `signature` du projet ne change pas (dernière séquence de `changes.jsonl`, ou date et taille des fichiers de la base
+  avec `[changes] enabled = false`). Une écriture n'efface plus tout le cache, et une écriture faite ailleurs (terminal, TUI,
+  synchronisation) se voit à la page suivante au lieu d'attendre jusqu'à 10 s. Projets et vues sont relus toutes les 10 s ; une
+  commande `view …` ou `project …` faite par le web les relit aussitôt.
+- **Un appel de moins par action** : `last_seq` (garde de « Annuler ») est lu directement dans `changes.jsonl`, comme le faisait
+  déjà `GET /changes`, au lieu de lancer `todo changes`.
+- **`examples/perf/mesurer_web.py` réécrit avec `requests`** (plus lisible que `urllib` ; `pip install requests` ou l'extra `tui`).
+
+### Ajouté
+
+- Tests : `tests/test_web_rapide.py` (nombre d'appels par page, écriture faite ailleurs, journal désactivé, action, annulation,
+  lectures parallèles comptées, erreur d'une lecture parallèle) ; `tests/test_exemple_perf.py` (le script contre un vrai serveur).
+
 ## [4.48.0] - 2026-12-14
 
 **Temps de réponse mesurés : en-tête `Server-Timing` et script de mesure de l'interface web.**
@@ -1921,6 +1952,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.49.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.49.0
 [4.48.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.48.0
 [4.47.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.47.0
 [4.46.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.46.0

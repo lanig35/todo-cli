@@ -9,24 +9,29 @@ prendre une mesure de référence avant une amélioration, puis à comparer :
     TODO_SERVER_TOKEN=… python3 mesurer_web.py --url http://127.0.0.1:8765 --comparer avant.json
 
 Pour chaque page : la médiane et le pire du temps total mesuré par le serveur, le nombre d'appels au CLI et leur détail (pour la
-mesure médiane). Bibliothèque standard seule. Le serveur doit avoir `[server] timing = true` (le défaut).
-Les actions (terminer, déplacer…) ne sont pas mesurées ici, pour ne rien modifier : voir l'onglet Réseau du navigateur.
+mesure médiane). Depuis 4.49.0, les appels d'une page peuvent tourner en même temps : le total est alors plus petit que leur somme.
+
+Nécessite `requests` (pip install requests, ou l'extra `todo-cli[tui]`). Le serveur doit avoir `[server] timing = true` (le
+défaut). Les actions (terminer, déplacer…) ne sont pas mesurées ici, pour ne rien modifier : voir l'onglet Réseau du navigateur.
 """
 import argparse
-import http.cookiejar
 import json
 import os
 import re
 import statistics
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
+
+try:
+    import requests
+except ImportError:
+    sys.exit("requests n'est pas installé : pip install requests")
 
 PAGES = ["/", "/agenda", "/inbox", "/board", "/stats", "/archive", "/views", "/system"]
+DELAI = 60                                   # secondes accordées à une page
 
 
 def lire_jeton(args):
+    """Jeton du serveur : --token-file, sinon la variable TODO_SERVER_TOKEN."""
     if args.token_file:
         with open(os.path.expanduser(args.token_file), encoding="utf-8") as f:
             return f.read().strip()
@@ -36,22 +41,22 @@ def lire_jeton(args):
     return jeton
 
 
-def ouvrir(url, jeton):
-    """Ouvreur avec cookies, connecté à l'interface web (formulaire /login et son jeton CSRF)."""
-    ouvreur = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    page = ouvreur.open(url + "/login", timeout=30).read().decode()
-    trouve = re.search(r'name="csrf" value="([^"]+)"', page)
+def connecter(url, jeton):
+    """Session `requests` connectée à l'interface web : formulaire /login, avec son jeton CSRF ; le cookie reste dans la session."""
+    session = requests.Session()
+    page = session.get(f"{url}/login", timeout=DELAI)
+    page.raise_for_status()
+    trouve = re.search(r'name="csrf" value="([^"]+)"', page.text)
     if not trouve:
         sys.exit("page /login inattendue (interface web désactivée ? [server] web)")
-    corps = urllib.parse.urlencode({"jeton": jeton, "csrf": trouve.group(1)}).encode()
-    reponse = ouvreur.open(url + "/login", data=corps, timeout=30)
-    if reponse.geturl().rstrip("/").endswith("/login"):
+    reponse = session.post(f"{url}/login", data={"jeton": jeton, "csrf": trouve.group(1)}, timeout=DELAI)
+    if reponse.url.rstrip("/").endswith("/login"):         # renvoyé vers /login : jeton refusé
         sys.exit("connexion refusée : jeton invalide ?")
-    return ouvreur
+    return session
 
 
 def analyser(entete):
-    """Server-Timing → (total en ms, [(commande, ms), …])."""
+    """En-tête Server-Timing → (total en ms, [(commande, ms), …])."""
     appels, total = [], None
     for entree in filter(None, (e.strip() for e in (entete or "").split(","))):
         nom, _, reste = entree.partition(";")
@@ -64,14 +69,13 @@ def analyser(entete):
     return total, appels
 
 
-def mesurer(ouvreur, url, page, repetitions):
+def mesurer(session, url, page, repetitions):
+    """Affiche `page` `repetitions` fois ; médiane, pire cas et détail des appels de l'essai médian."""
     essais = []
     for _ in range(repetitions):
-        try:
-            reponse = ouvreur.open(url + page, timeout=60)
-            reponse.read()
-        except urllib.error.HTTPError as e:
-            return {"page": page, "erreur": e.code}
+        reponse = session.get(url + page, timeout=DELAI)
+        if not reponse.ok:
+            return {"page": page, "erreur": reponse.status_code}
         total, appels = analyser(reponse.headers.get("Server-Timing"))
         if total is None:
             sys.exit(f"{page} : pas d'en-tête Server-Timing ([server] timing = false, ou serveur antérieur à 4.48.0)")
@@ -84,6 +88,7 @@ def mesurer(ouvreur, url, page, repetitions):
 
 
 def afficher(resultats, reference=None):
+    """Tableau des résultats ; avec une référence, la médiane d'avant et l'écart en pourcentage."""
     avant = {r["page"]: r for r in (reference or {}).get("pages", [])}
     entete = f"{'page':<10} {'médiane':>9} {'pire':>9} {'appels':>6}" + (f" {'avant':>9} {'écart':>8}" if reference else "")
     print(entete)
@@ -93,7 +98,7 @@ def afficher(resultats, reference=None):
             print(f"{r['page']:<10} erreur HTTP {r['erreur']}")
             continue
         ligne = f"{r['page']:<10} {r['mediane_ms']:>7.0f}ms {r['pire_ms']:>7.0f}ms {r['appels']:>6}"
-        if reference and r["page"] in avant and "mediane_ms" in avant[r["page"]]:
+        if reference and "mediane_ms" in avant.get(r["page"], {}):
             a = avant[r["page"]]["mediane_ms"]
             ligne += f" {a:>7.0f}ms {(r['mediane_ms'] - a) / a * 100:>+7.0f}%"
         print(ligne)
@@ -110,9 +115,12 @@ def main():
     p.add_argument("--comparer", metavar="FICHIER", help="comparer à une référence enregistrée")
     args = p.parse_args()
     url = args.url.rstrip("/")
-    ouvreur = ouvrir(url, lire_jeton(args))
-    ouvreur.open(url + "/", timeout=60).read()          # première visite : remplit le cache de navigation
-    resultats = [mesurer(ouvreur, url, page, max(1, args.repetitions)) for page in args.pages]
+    try:
+        session = connecter(url, lire_jeton(args))
+        session.get(url + "/", timeout=DELAI)                  # première visite : remplit le cache de navigation
+        resultats = [mesurer(session, url, page, max(1, args.repetitions)) for page in args.pages]
+    except requests.RequestException as e:
+        sys.exit(f"serveur injoignable ou en erreur : {e}")
     reference = None
     if args.comparer:
         with open(args.comparer, encoding="utf-8") as f:

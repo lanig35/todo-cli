@@ -7,6 +7,7 @@ Sécurité : connexion par le jeton du serveur (formulaire) -> cookie de session
 dérive du jeton (changer le jeton déconnecte tout le monde) ; jeton CSRF sur chaque formulaire POST ; échappement automatique de
 Jinja ; en-têtes CSP (aucun script en ligne), X-Frame-Options, Cache-Control: no-store ; redirections `next` limitées au site.
 """
+import concurrent.futures
 import datetime
 import hashlib
 import hmac
@@ -18,7 +19,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-from . import boite, etapes, pieces_jointes, reglages, sources, web_dates, web_graphiques
+from . import boite, changements, etapes, pieces_jointes, reglages, sources, web_dates, web_graphiques
 from .etat_systeme import hote_seul
 from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
@@ -118,6 +119,24 @@ def adresse_sure(cible, defaut="/"):
     return defaut
 
 
+PARALLELE = 3                       # appels au CLI en même temps pour une page : le fil de la requête + 2 fils du pool
+DUREE_NAVIGATION = 10               # secondes : liste des projets et des vues (créations faites ailleurs) ; le reste suit le journal
+# Pages sans menu de navigation : rien à préparer d'avance
+_SANS_NAVIGATION = ("/api/", "/static/", "/events", "/quick-entry", "/favicon", "/login", "/logout")
+
+
+def signature(dossier):
+    """Indice bon marché qui change à chaque écriture dans le projet, sans lancer le CLI : la dernière séquence du journal
+    des changements ; si le journal est désactivé (`[changes] enabled = false`), la date et la taille des fichiers de la base."""
+    if reglages.obtenir("changes", "enabled"):
+        return ("seq", changements.derniere_sequence(dossier))
+    try:
+        return ("stat", tuple(sorted((e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in os.scandir(dossier)
+                                     if e.name.startswith("todo_") and e.is_file())))
+    except OSError:
+        return ("stat", None)
+
+
 def enregistrer(app, moteur, token):
     from flask import flash, g, make_response, redirect, render_template, request, session, url_for
     from markupsafe import Markup
@@ -127,7 +146,38 @@ def enregistrer(app, moteur, token):
     web_dates.enregistrer(app)
     app.config.update(SESSION_COOKIE_NAME="todo_session", SESSION_COOKIE_SAMESITE="Lax",
                       PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=12))
-    cache = {}                                           # navigation (projets, vues) : 10 s, vidé à chaque écriture
+    # Cache de la navigation (4.49.0) : `projets` et `("vues", projet)` gardés DUREE_NAVIGATION secondes ; la liste des projets
+    # (avec leurs compteurs) et `("a_trier", projet)` sont aussi liés à la `signature` de chaque projet : une écriture faite
+    # ailleurs (terminal, TUI, synchronisation) les périme, une page dont les données n'ont pas bougé ne lance aucun appel.
+    cache = {}
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=PARALLELE - 1, thread_name_prefix="todo-web")
+
+    def dans_le_pool(fonction):
+        """Soumet une lecture au pool ; sa durée est comptée dans la requête en cours (Server-Timing, journal)."""
+        mesures = getattr(moteur.contexte, "mesures", None)
+
+        def lancer():
+            moteur.contexte.mesures = mesures
+            try:
+                return fonction()
+            finally:
+                moteur.contexte.mesures = None
+        return pool.submit(lancer)
+
+    def en_parallele(*fonctions):
+        """Lectures lancées en même temps (la première dans le fil de la requête, les autres dans le pool) ; leurs
+        résultats dans l'ordre. Une exception est relevée après la fin de toutes, pour ne rien laisser tourner."""
+        futurs = [dans_le_pool(f) for f in fonctions[1:]]
+        resultats, erreur = [], None
+        for fonction in [fonctions[0], *futurs]:
+            try:
+                resultats.append(fonction() if callable(fonction) else fonction.result())
+            except Exception as e:                                         # noqa: BLE001 (relevée plus bas)
+                resultats.append(None)
+                erreur = erreur or e
+        if erreur is not None:
+            raise erreur
+        return resultats
 
     # ------------------------------------------------------------------ outils
     def projet_actif():
@@ -149,25 +199,67 @@ def enregistrer(app, moteur, token):
                 lien["quand"] = lien["derniere"].replace("T", " ")[:16] if lien.get("derniere") else None
         return sync
 
+    def dossier_de(projet, projets):
+        """Dossier du projet (actif si `projet` est None) d'après la liste des projets, ou None."""
+        if not projets:
+            return None
+        courant = projet or projets.get("courant", "")
+        return next((p.get("dossier") for p in projets.get("projets", []) if p.get("projet") == courant), None)
+
+    def signatures(projets):
+        return tuple(signature(p["dossier"]) for p in projets.get("projets", []) if p.get("dossier"))
+
+    def lectures_navigation(projet):
+        """Lectures du menu dont le cache est périmé : liste de fonctions qui le remplissent (sans contexte Flask)."""
+        maintenant, lectures = time.monotonic(), []
+        p = cache.get("projets")
+        if not (p and maintenant - p[0] < DUREE_NAVIGATION and p[2] == signatures(p[1])):
+            def lire_projets(avant=p[1] if p else None):
+                cle = signatures(avant) if avant else None          # indice pris AVANT la lecture : une écriture pendant
+                try:                                                # la lecture périme l'entrée, jamais l'inverse
+                    valeur = moteur.json(["project", "list"])
+                except ErreurApi:
+                    return
+                cache["projets"] = (time.monotonic(), valeur, cle if cle is not None else signatures(valeur))
+            lectures.append(lire_projets)
+        v = cache.get(("vues", projet))
+        if not (v and maintenant - v[0] < DUREE_NAVIGATION):
+            def lire_vues():
+                try:
+                    cache[("vues", projet)] = (time.monotonic(), moteur.json(["view", "list"], projet).get("vues", []))
+                except (ErreurApi, AttributeError):
+                    pass
+            lectures.append(lire_vues)
+        dossier = dossier_de(projet, p[1] if p else None)
+        a = cache.get(("a_trier", projet))
+        if not (a and dossier and a[0] == signature(dossier)):
+            def lire_a_trier():
+                cle = signature(dossier) if dossier else None
+                try:
+                    cache[("a_trier", projet)] = (cle, len(moteur.json(["inbox", "list"], projet)))
+                except (ErreurApi, TypeError):
+                    pass
+            lectures.append(lire_a_trier)
+        return lectures
+
     def navigation():
-        cle, maintenant = projet_actif() or "", time.monotonic()
-        trouve = cache.get(cle)
-        if trouve and maintenant - trouve[0] < 10:
-            return trouve[1]
-        try:
-            projets = moteur.json(["project", "list"])
-            vues = moteur.json(["view", "list"], projet_actif()).get("vues", [])
-        except ErreurApi:
-            projets, vues = {"courant": "", "projets": []}, []
-        try:
-            a_trier = len(moteur.json(["inbox", "list"], projet_actif()))
-        except (ErreurApi, TypeError):
-            a_trier = 0
-        courant = projet_actif() or projets.get("courant", "")
-        nav = {"projets": projets.get("projets", []), "courant": courant, "vues": vues, "a_trier": a_trier,
-               "synchro": etat_synchro(next((p["dossier"] for p in projets.get("projets", []) if p["projet"] == courant), None))}
-        cache[cle] = (maintenant, nav)
-        return nav
+        if g.get("nav") is not None:
+            return g.nav
+        projet = projet_actif()
+        futurs = g.pop("nav_futurs", None)
+        if futurs is not None:                               # préparées au début de la requête (prechauffer)
+            for f in futurs:
+                f.result()
+        else:
+            lectures = lectures_navigation(projet)
+            if lectures:
+                en_parallele(*lectures)
+        p, v, a = cache.get("projets"), cache.get(("vues", projet)), cache.get(("a_trier", projet))
+        projets = p[1] if p else {"courant": "", "projets": []}
+        courant = projet or projets.get("courant", "")
+        g.nav = {"projets": projets.get("projets", []), "courant": courant, "vues": v[1] if v else [],
+                 "a_trier": a[1] if a else 0, "synchro": etat_synchro(dossier_de(projet, projets))}
+        return g.nav
 
     def jeton_csrf():
         if "csrf" not in session:
@@ -199,12 +291,18 @@ def enregistrer(app, moteur, token):
         return bool(reglages.obtenir("changes", "enabled"))
 
     def derniere_seq():
-        """Numéro de la dernière entrée du journal des changements du projet actif, ou None s'il ne se lit pas."""
+        """Numéro de la dernière entrée du journal des changements du projet actif, ou None s'il ne se lit pas.
+
+        Lu directement dans `changes.jsonl` (4.49.0), comme le fait déjà `GET /changes` : un appel au CLI de moins par action."""
+        projet = projet_actif()
+        p = cache.get("projets")
+        dossier = dossier_de(projet, p[1] if p else None)
         try:
-            r = moteur.json(["changes"], projet_actif(), ["--since=now"])
-        except ErreurApi:
+            if not dossier:
+                dossier = moteur.json(["project", "current"], projet)["dossier"]
+        except (ErreurApi, KeyError, TypeError):
             return None
-        return r.get("last_seq") if isinstance(r, dict) else None
+        return changements.derniere_sequence(dossier)
 
     def noter_annulable():
         """Appelée sous le verrou d'écriture, juste après une écriture réussie : retient où en est le journal, pour
@@ -229,8 +327,17 @@ def enregistrer(app, moteur, token):
                                     "La tâche a été modifiée depuis l'ouverture du formulaire : relisez-la avant de réessayer.")
             resultat = moteur.ecrire(mots, projet_actif(), list(options), list(positionnels), entree=entree)
             noter_annulable()
-        cache.clear()
+        oublier(mots)
         return resultat
+
+    def oublier(mots):
+        """Après une écriture : seules les vues (hors journal des changements) sont à relire ; projets et boîte suivent la
+        signature du projet. Une commande `project …` relit tout."""
+        if mots[:1] == ["view"]:
+            for cle in [c for c in cache if isinstance(c, tuple) and c[0] == "vues"]:
+                cache.pop(cle, None)
+        elif mots[:1] == ["project"]:
+            cache.clear()
 
     def ecrire_texte(mots, options, ids):
         """Écriture par une commande sans sortie JSON (archive) : le code de sortie décide ; le message d'erreur est la dernière ligne utile."""
@@ -316,6 +423,17 @@ def enregistrer(app, moteur, token):
         if chemin == "/login" or session.get("ok"):
             return None
         return redirect(url_for("connexion", next=request.full_path.rstrip("?")))
+
+    @app.before_request
+    def prechauffer():
+        """Page affichée (GET, session ouverte) : les lectures du menu dont le cache est périmé partent tout de suite dans le
+        pool, pendant que la page fait sa propre lecture ; `navigation()` n'a plus qu'à les attendre."""
+        if request.method != "GET" or not session.get("ok") or request.path.startswith(_SANS_NAVIGATION) or "/attachments/" in request.path:
+            return None
+        lectures = lectures_navigation(projet_actif())
+        if lectures:
+            g.nav_futurs = [dans_le_pool(f) for f in lectures]
+        return None
 
     @app.get("/favicon.ico")
     def favicon():
@@ -550,8 +668,9 @@ def enregistrer(app, moteur, token):
         jours = reglages.obtenir("web", "board_done_days")
         aujourdhui = datetime.date.today()
         depuis = (aujourdhui - datetime.timedelta(days=jours - 1)).isoformat()      # N jours, aujourd'hui compris
-        a_faire = moteur.json(["list"], projet_actif(), [*options, "--status=todo"])
-        termine = moteur.json(["list"], projet_actif(), [*options, "--status=done", f"--done-after={depuis}"])
+        projet = projet_actif()
+        a_faire, termine = en_parallele(lambda: moteur.json(["list"], projet, [*options, "--status=todo"]),
+                                        lambda: moteur.json(["list"], projet, [*options, "--status=done", f"--done-after={depuis}"]))
         colonnes = [
             {"cle": "todo", "titre": "À faire", "taches": sorted((t for t in a_faire if not t.get("demarree")),
                                                                  key=lambda t: _rang(t, aujourdhui))},
@@ -564,9 +683,11 @@ def enregistrer(app, moteur, token):
 
     @app.get("/tasks/<id_>")
     def detail(id_):
-        tache = moteur.json(["show"], projet_actif(), positionnels=[identifiant(id_)])
-        # dépendances (4.43.0) : titres de celles dont elle dépend, tâches qu'elle bloque, et candidates pour en ajouter
-        toutes = moteur.json(["list"], projet_actif(), ["--limit=0", "--with-waiting"])
+        projet, id_ = projet_actif(), identifiant(id_)
+        # dépendances (4.43.0) : titres de celles dont elle dépend, tâches qu'elle bloque, et candidates pour en ajouter ;
+        # les deux lectures en même temps (4.49.0)
+        tache, toutes = en_parallele(lambda: moteur.json(["show"], projet, positionnels=[id_]),
+                                     lambda: moteur.json(["list"], projet, ["--limit=0", "--with-waiting"]))
         par_id = {t["id"]: t for t in toutes if isinstance(t, dict)}
         apres = [par_id.get(d, {"id": d, "titre": d[:8], "statut": "?"}) for d in (tache.get("apres") or [])]
         bloque = [t for t in par_id.values() if tache["id"] in (t.get("apres") or []) and t.get("statut") == "A FAIRE"]
@@ -589,8 +710,10 @@ def enregistrer(app, moteur, token):
                 return redirect(url_for("page_historique", id_=id_))
             n, actuelle = int(choisie), liste[-1]["n"]
             if n != actuelle:
-                avant = moteur.json(["task", "history"], projet_actif(), [f"--version={n}"], positionnels=[id_])
-                apres = moteur.json(["task", "history"], projet_actif(), [f"--version={actuelle}"], positionnels=[id_])
+                projet = projet_actif()
+                avant, apres = en_parallele(
+                    lambda: moteur.json(["task", "history"], projet, [f"--version={n}"], positionnels=[id_]),
+                    lambda: moteur.json(["task", "history"], projet, [f"--version={actuelle}"], positionnels=[id_]))
                 comparaison = {"n": n, "date": avant.get("date"), "lignes": versions_mod._lignes_diff(avant["tache"], apres["tache"])}
             else:
                 comparaison = {"n": n, "date": liste[-1].get("date"), "lignes": None}
@@ -657,15 +780,16 @@ def enregistrer(app, moteur, token):
     def page_systeme():
         """État du système (`admin status`), diagnostic (`admin doctor`, lecture seule) et réglages (`config show`)."""
         projet = projet_actif()
-        etat = moteur.json(["admin", "status"], projet)
-        etat["serveur"] = app.extensions["todo_infos_serveur"]()
         avec_pieces = request.args.get("pj") == "1"
-        code, sortie, erreur = moteur.lancer(["admin", "doctor"], projet, [] if avec_pieces else ["--no-attachments"])
+        etat, (code, sortie, erreur), reglages_ = en_parallele(
+            lambda: moteur.json(["admin", "status"], projet),
+            lambda: moteur.lancer(["admin", "doctor"], projet, [] if avec_pieces else ["--no-attachments"]),
+            lambda: moteur.json(["config", "show"]))
+        etat["serveur"] = app.extensions["todo_infos_serveur"]()
         try:
             diagnostic = json.loads(sortie)
         except ValueError:
             diagnostic = {"echec": (erreur or sortie).strip().splitlines()[-1:] or ["Diagnostic impossible."]}
-        reglages_ = moteur.json(["config", "show"])
         for r in reglages_.get("reglages", []):
             if r.get("cle") == "hooks.webhook_url" and r.get("valeur"):
                 r["valeur"] = hote_seul(str(r["valeur"]))
@@ -703,13 +827,19 @@ def enregistrer(app, moteur, token):
 
     @app.get("/stats")
     def page_stats():
-        brut = moteur.json(["report", "stats"], projet_actif())
-        # graphiques (4.42.0) : liste (toutes, masquées comprises) + archive, telles que le CLI les donne
-        taches = moteur.json(["list"], projet_actif(), ["--limit=0", "--with-waiting"])
-        try:
-            taches = list(taches) + list(moteur.json(["archive", "list"], projet_actif()))
-        except ErreurApi:                                    # archive vide ou absente
-            pass
+        projet = projet_actif()
+
+        def archive():
+            try:
+                return list(moteur.json(["archive", "list"], projet))
+            except ErreurApi:                                # archive vide ou absente
+                return []
+        # graphiques (4.42.0) : liste (toutes, masquées comprises) + archive, telles que le CLI les donne ; les trois
+        # lectures en même temps (4.49.0)
+        brut, taches, archivees = en_parallele(lambda: moteur.json(["report", "stats"], projet),
+                                               lambda: moteur.json(["list"], projet, ["--limit=0", "--with-waiting"]),
+                                               archive)
+        taches = list(taches) + archivees
         donnees = web_graphiques.series([t for t in taches if isinstance(t, dict)], datetime.date.today())
         return render_template("stats.html", s={k: v for k, v in brut.items() if not k.startswith("tag.")},
                                tags=sorted(((k[4:], v) for k, v in brut.items() if k.startswith("tag.")), key=lambda x: -x[1]),

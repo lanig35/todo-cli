@@ -1350,12 +1350,20 @@ défaut). Avec `[log] level = debug`, chaque requête est aussi notée dans le j
 duree_ms=553 appels=4 cli="list:127,project list:150,…"`).
 
 Pour une mesure de référence avant une amélioration, puis une comparaison : [`examples/perf/mesurer_web.py`](examples/perf/mesurer_web.py)
-(lecture seule, bibliothèque standard) affiche chaque page plusieurs fois et donne médiane, pire cas et détail des appels :
+(lecture seule, nécessite `requests`) affiche chaque page plusieurs fois et donne médiane, pire cas et détail des appels :
 
 ```bash
 TODO_SERVER_TOKEN=… python3 examples/perf/mesurer_web.py --url http://127.0.0.1:8765 --enregistrer avant.json
 TODO_SERVER_TOKEN=… python3 examples/perf/mesurer_web.py --url http://127.0.0.1:8765 --comparer avant.json
 ```
+
+**Ce que fait le serveur pour répondre vite** (4.49.0) : les lectures d'une page partent en même temps (au plus 3 appels au CLI :
+le fil de la requête et deux fils d'un pool), y compris celles du menu (projets, vues, compte de la boîte), lancées dès le début
+de la requête. Le menu est gardé en cache tant que le projet ne change pas : l'indice est la dernière séquence du journal des
+changements (ou, avec `[changes] enabled = false`, la date et la taille des fichiers de la base), lu sans lancer le CLI. Une
+écriture faite ailleurs (terminal, TUI, synchronisation) se voit donc à la page suivante ; la liste des projets et des vues est
+de plus relue toutes les 10 secondes. Après une action, `last_seq` (garde de « Annuler ») est lu dans `changes.jsonl` : l'action
+ne lance que sa propre commande. Dans `Server-Timing`, des appels simultanés donnent un `total` plus petit que leur somme.
 
 ### Journal des changements
 
