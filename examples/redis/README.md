@@ -8,7 +8,7 @@ fichier ACL, réseau) : [`docs/redis.md`](../../docs/redis.md).
 |---|---|
 | `todo-redis-listen.service` | service utilisateur systemd de `todo redis listen` (installation en tête du fichier) |
 | `envoyer.py` | producteur avec redis-py seul, sans todo : texte en saisie rapide ou `--json` |
-| `users.acl.exemple` | fichier ACL de Redis : admin, todo, écouteur, un producteur limité au projet `maison`, default désactivé |
+| `users.acl.exemple` | fichier ACL de Redis : admin, todo, écouteur, un producteur limité au projet `maison`, un lecteur des compteurs, default désactivé |
 
 **`users.acl` ne contient que des lignes `user …`** : Redis refuse de démarrer sur une ligne de commentaire. Remplacez chaque
 `>MOT_DE_PASSE_…` par `>le-mot-de-passe`, ou mieux par `#` suivi de son empreinte SHA-256

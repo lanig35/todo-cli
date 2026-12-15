@@ -390,6 +390,9 @@ REGLAGES = (
             "d'entrée, aux rejets et à la présence (règle donnée par `todo redis setup`)."),
     Reglage("redis", "listener_password", "texte", "",
             "Mot de passe du compte de `todo redis listen` (ou TODO_REDIS_LISTENER_PASSWORD) ; vide = password."),
+    Reglage("redis", "stats", "bool", False,
+            "Tenir les compteurs de chaque projet dans <préfixe>stats:<projet> (hash : a_faire, en_retard…, comme l'état "
+            "MQTT) après chaque modification ; `todo redis listen` les recalcule aussi toutes les 30 s."),
     Reglage("redis", "max_deliveries", "int", 5,
             "`todo redis listen` : au-delà de ce nombre de livraisons sans succès (base verrouillée…), un message part dans "
             "<préfixe>rejets.", minimum=1, maximum=100),

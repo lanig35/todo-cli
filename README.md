@@ -1057,7 +1057,8 @@ Un connecteur vers un serveur **Redis** (8.0 ou plus récent), avec la biblioth�
 **désactivé** par défaut et s'installe à part. Depuis la 4.52.0, il pose les réglages et les commandes de contrôle. Depuis la
 4.53.0, des tâches **entrent par un stream par projet** (`todo:inbox:<projet>`) : un script, un automate ou `redis-cli`
 ajoute un message (texte en saisie rapide, ou JSON aux champs de l'API), et `todo redis listen` le range dans la boîte de
-réception. Le miroir de l'état et la limitation des tentatives de connexion suivront.
+réception. Depuis la 4.54.0, Redis peut tenir les **compteurs** de chaque projet (`todo:stats:<projet>`), comme l'état
+retenu sur MQTT. La limitation des tentatives de connexion suivra.
 
 ```ini
 [redis]
@@ -1075,6 +1076,8 @@ todo redis setup                      # groupes de consommateurs des streams d'e
 todo -p maison redis send "Acheter du pain demain #courses"   # ajouter une tâche (--json : objet aux champs de l'API)
 todo redis listen                     # écouteur permanent : chaque message devient une tâche de la boîte (service systemd)
 todo redis rejects                    # messages refusés, avec la raison ; --retry, --purge, --id
+todo config set redis.stats true      # compteurs par projet : HGETALL todo:stats:<projet>
+todo redis resync                     # les recalculer tous (todo redis listen le fait toutes les 30 s)
 redis-cli --user domotique --askpass XADD todo:inbox:maison '*' text 'Arroser les plantes'   # sans todo
 ```
 
@@ -1088,6 +1091,21 @@ redis-cli --user domotique --askpass XADD todo:inbox:maison '*' text 'Arroser le
   repris 30 s plus tard, rejeté après `[redis] max_deliveries` livraisons (5) ; un même `id` de producteur n'est traité
   qu'une fois ; présence dans `todo:listener:status` (expire seule). Service systemd, producteur avec redis-py seul et fichier
   ACL d'exemple : `examples/redis/`.
+
+**Message envoyé à un projet qui n'existe pas.** `XADD todo:inbox:<projet> …` crée le stream s'il n'existe pas : Redis ne
+connaît pas les projets de todo, donc `redis-cli` ne signale rien. L'écouteur ne lit que les streams des projets existants ; le
+message attend, sans être rejeté (`todo redis status` ne montre que les projets connus). Pour faire le ménage :
+
+```sh
+redis-cli --user admin --askpass --scan --pattern 'todo:inbox:*'   # lister les streams, dont ceux des projets inconnus
+redis-cli --user admin --askpass XLEN todo:inbox:inconnu           # nombre de messages en attente
+redis-cli --user admin --askpass XRANGE todo:inbox:inconnu - +     # leur contenu
+redis-cli --user admin --askpass DEL todo:inbox:inconnu            # supprimer le stream et ses messages
+```
+
+Pour garder ces tâches plutôt : `todo project create inconnu` ; dans les 30 s, l'écouteur crée le groupe du stream en partant
+du début et les range dans la boîte. Un producteur limité à ses projets par les ACL (`~todo:inbox:maison`) reçoit, lui, un
+refus `NOPERM` s'il écrit ailleurs.
 
 Installation de Redis 8 sur un Raspberry Pi, fichier `users.acl` (mots de passe, empreintes, erreurs de démarrage), réseau,
 entrée de tâches et comparaison avec MQTT et RabbitMQ : [`docs/redis.md`](docs/redis.md).
