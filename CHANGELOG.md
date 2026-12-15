@@ -24,6 +24,8 @@ miroir de toutes les tâches ; le propriétaire a choisi de s'en tenir aux compt
   fait avancer `en_retard` et `aujourdhui` au passage de minuit.
 - `todo redis status` : colonne « Compteurs (maj) » et pause en cours ; en JSON `stats`, `stats_paused`, `stats_updated`.
 - `docs/redis.md`, section « Les compteurs ».
+- README et `docs/redis.md` : message envoyé à un projet qui n'existe pas (le stream est créé, le message attend) ;
+  commandes `redis-cli` pour lister les streams, voir leur contenu et les supprimer.
 
 ### Modifié
 

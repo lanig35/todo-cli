@@ -187,6 +187,20 @@ de groupe.
 Redis injoignable : l'écouteur réessaie (1 s, 2 s, 5 s… jusqu'à 5 min). Droits ACL insuffisants : il s'arrête avec le code 1.
 `--count N` et `--seconds S` servent aux essais ; `--format json` écrit un événement par ligne.
 
+### Un projet qui n'existe pas
+
+`XADD` crée le stream s'il n'existe pas, sans erreur : Redis ne connaît pas les projets de todo. L'écouteur ne lit que les
+streams des projets existants ; le message attend, ni traité ni rejeté. Ménage à la main :
+
+```sh
+redis-cli --user admin --askpass --scan --pattern 'todo:inbox:*'   # lister les streams
+redis-cli --user admin --askpass XRANGE todo:inbox:inconnu - +     # contenu d'un stream
+redis-cli --user admin --askpass DEL todo:inbox:inconnu            # le supprimer
+```
+
+Ou `todo project create inconnu` : l'écouteur crée le groupe en partant du début du stream et range les messages dans la
+boîte. Un compte producteur limité à ses projets (`~todo:inbox:maison`) reçoit `NOPERM` s'il écrit ailleurs.
+
 ### Les rejets
 
 ```sh

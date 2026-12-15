@@ -1092,6 +1092,21 @@ redis-cli --user domotique --askpass XADD todo:inbox:maison '*' text 'Arroser le
   qu'une fois ; présence dans `todo:listener:status` (expire seule). Service systemd, producteur avec redis-py seul et fichier
   ACL d'exemple : `examples/redis/`.
 
+**Message envoyé à un projet qui n'existe pas.** `XADD todo:inbox:<projet> …` crée le stream s'il n'existe pas : Redis ne
+connaît pas les projets de todo, donc `redis-cli` ne signale rien. L'écouteur ne lit que les streams des projets existants ; le
+message attend, sans être rejeté (`todo redis status` ne montre que les projets connus). Pour faire le ménage :
+
+```sh
+redis-cli --user admin --askpass --scan --pattern 'todo:inbox:*'   # lister les streams, dont ceux des projets inconnus
+redis-cli --user admin --askpass XLEN todo:inbox:inconnu           # nombre de messages en attente
+redis-cli --user admin --askpass XRANGE todo:inbox:inconnu - +     # leur contenu
+redis-cli --user admin --askpass DEL todo:inbox:inconnu            # supprimer le stream et ses messages
+```
+
+Pour garder ces tâches plutôt : `todo project create inconnu` ; dans les 30 s, l'écouteur crée le groupe du stream en partant
+du début et les range dans la boîte. Un producteur limité à ses projets par les ACL (`~todo:inbox:maison`) reçoit, lui, un
+refus `NOPERM` s'il écrit ailleurs.
+
 Installation de Redis 8 sur un Raspberry Pi, fichier `users.acl` (mots de passe, empreintes, erreurs de démarrage), réseau,
 entrée de tâches et comparaison avec MQTT et RabbitMQ : [`docs/redis.md`](docs/redis.md).
 - `config show` masque le mot de passe ; `admin doctor` signale redis-py absent, une URL ou un préfixe invalides ; `admin status`
