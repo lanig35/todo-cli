@@ -73,7 +73,7 @@ def test_parametres_de_chemin_declares(spec):
 
 
 def test_securite_sauf_health_et_description(spec):
-    publics = {("/health", "get"), ("/openapi.json", "get")}
+    publics = {("/health", "get"), ("/openapi.json", "get"), ("/hooks/{source}", "post")}   # webhook entrant : signé, sans jeton
     for chemin, item in spec["paths"].items():
         for methode, op in item.items():
             if methode in METHODES:
@@ -90,7 +90,7 @@ def test_toutes_les_routes_sont_documentees_et_inversement(spec, app):
         chemin = regle.rule.removeprefix(serveur.PREFIXE)
         if chemin == "/docs":  # page HTML de Swagger UI, pas une opération de l'API
             continue
-        chemin = chemin.replace("<id_>", "{id}").replace("<nom>", "{nom}").replace("<etape>", "{etape}")
+        chemin = chemin.replace("<id_>", "{id}").replace("<nom>", "{nom}").replace("<etape>", "{etape}").replace("<source>", "{source}")
         if "<geste>" in chemin:  # done | undone | move sur une étape
             reelles |= {(chemin.replace("<geste>", g), "post") for g in ("done", "undone", "move")}
             continue

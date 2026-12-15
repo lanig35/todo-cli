@@ -36,6 +36,10 @@
     {
       "name": "Étapes",
       "description": "Checklist d'une tâche : étapes à cocher, avec progression (`2/5`)."
+    },
+    {
+      "name": "Webhook entrant",
+      "description": "Recopie dans un projet l'état d'éléments externes (issues GitHub…) poussés par un script ; voir docs/hooks-entrants.md."
     }
   ],
   "paths": {
@@ -2904,6 +2908,106 @@
           }
         }
       }
+    },
+    "/hooks/{source}": {
+      "post": {
+        "security": [],
+        "tags": [
+          "Webhook entrant"
+        ],
+        "operationId": "applyExternalItem",
+        "summary": "Recopier l'état d'un élément externe",
+        "description": "Webhook entrant générique, sans jeton : la requête est authentifiée par la signature `X-Todo-Signature: sha256=<HMAC-SHA256 du corps brut>`, calculée avec le secret de la source (`TODO_INBOUND_SECRET_<SOURCE>`, sinon `[inbound] secret`). La source n'écrit que dans le projet que lui donne `[inbound] sources`. Élément inconnu et ouvert : tâche créée dans la liste du projet (tags reçus + nom de la source). Élément connu et `updated` plus récent : seuls ses changements sont appliqués (titre, tags ajoutés ou retirés, terminée à la fermeture, rouverte à la réouverture, sortie de l'archive au besoin). Élément inconnu déjà fermé, ou tâche supprimée à la main : rien (`ignored`). Historique : `via` = nom de la source.",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,19}$"
+            },
+            "description": "Nom de la source, déclaré dans `[inbound] sources`."
+          },
+          {
+            "name": "X-Todo-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`sha256=` suivi du HMAC-SHA256 (hexadécimal) du corps, avec le secret de la source."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElementExterne"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tâche créée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BilanElement"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Tâche mise à jour, inchangée, ou élément ignoré.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BilanElement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "description": "Signature absente ou fausse (`invalid_signature`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Source inconnue (`unknown_source`) ou projet de la source inexistant (`unknown_project`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "503": {
+            "description": "Aucun secret pour cette source (`no_secret`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4631,6 +4735,121 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ElementExterne": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "updated"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Identifiant stable de l'élément chez la source (ex. `github:lanig35/todo-cli#145`)."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Titre de la tâche."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "default": "open",
+            "description": "`closed` termine la tâche, `open` la rouvre (seulement quand l'état change)."
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "Adresse de l'élément (http ou https), écrite dans la description à la création."
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string"
+            },
+            "description": "Tags (en minuscules) ; seuls les tags ajoutés ou retirés depuis l'envoi précédent sont appliqués."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Texte écrit dans la description à la création seulement."
+          },
+          "updated": {
+            "type": "string",
+            "description": "Date de dernière modification (ISO 8601, `Z` accepté) : un état pas plus récent que le dernier reçu ne change rien."
+          }
+        }
+      },
+      "BilanElement": {
+        "type": "object",
+        "required": [
+          "ok",
+          "source",
+          "project",
+          "id",
+          "action",
+          "task",
+          "changes"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "ignored"
+            ]
+          },
+          "task": {
+            "type": "string",
+            "nullable": true,
+            "description": "Identifiant de la tâche (null si aucune)."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "created",
+                "title",
+                "tags_added",
+                "tags_removed",
+                "done",
+                "reopened",
+                "restored"
+              ]
+            }
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "deleted"
+            ],
+            "description": "Pourquoi rien n'est fait (`ignored`) : élément inconnu déjà fermé, ou tâche supprimée à la main (jamais recréée)."
           }
         }
       }
