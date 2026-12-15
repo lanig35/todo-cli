@@ -3,6 +3,44 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.54.0] - 2026-12-15
+
+**Redis : les compteurs de chaque projet.** Troisième branche de l'intégration Redis. Le document de conception prévoyait un
+miroir de toutes les tâches ; le propriétaire a choisi de s'en tenir aux compteurs, comme l'état retenu sur MQTT.
+
+### Ajouté
+
+- **`[redis] stats`** (faux par défaut) : Redis tient pour chaque projet un hash `todo:stats:<projet>` — `a_faire`, `en_retard`,
+  `aujourdhui`, `en_cours`, `a_trier`, `masquees`, `terminees_aujourdhui`, `prochaine_id`, `prochaine_titre`,
+  `prochaine_echeance`, `active` (JSON), `projet`, `maj` —, calculés comme l'état MQTT (`mqtt_etat.calculer_etat`).
+- Mis à jour **après chaque commande qui modifie des tâches** (projet courant, et destination d'un `task move`), en une
+  transaction `MULTI` / `DEL` / `HSET` / `EXEC`, par un petit client RESP écrit à la main (`redis_todo.envoyer_direct`) :
+  importer redis-py coûte ≈ 140 ms sur un PC (≈ 0,5 s sur le Pi) à chaque écriture ; mesuré sur un PC, `todo add` passe de
+  100 à 104 ms avec les compteurs (262 ms avec redis-py). Projet renommé ou supprimé : la clé suit.
+- **Panne** : un avertissement, jamais une commande en échec ; délai de 0,5 s ; après un échec, plus d'essai pendant 60 s
+  (`redis_pause.json`), signalé par `todo redis status`.
+- **`todo redis resync`** : recalcule les compteurs de tous les projets, retire les clés des projets disparus, lève la pause.
+- **`todo redis listen`** lance `resync` toutes les 30 s (sous-processus, avec le compte de l'écouteur) : rattrape une panne,
+  fait avancer `en_retard` et `aujourdhui` au passage de minuit.
+- `todo redis status` : colonne « Compteurs (maj) » et pause en cours ; en JSON `stats`, `stats_paused`, `stats_updated`.
+- `docs/redis.md`, section « Les compteurs ».
+
+### Modifié
+
+- **Règles ACL** (`todo redis setup`) : `todo` gagne `+multi +exec` ; `todo-listen` gagne `~todo:stats:*` et
+  `+hset +multi +exec +scan` ; `lecteur` ne lit plus que `~todo:stats:*`. **À reporter dans `users.acl`**, puis `ACL LOAD`.
+- `examples/redis/users.acl.exemple` : règles à jour, compte `lecteur`.
+- `examples/hooks/redis_hook.py` : renvoie vers les compteurs intégrés.
+- Nettoyage d'un commentaire dupliqué dans `cli.py` (4.53.0).
+
+### Tests
+
+- `tests/test_redis_compteurs.py` (18) : faux serveur RESP (AUTH, SELECT, MULTI / EXEC, DEL, HSET) pour l'envoi direct ;
+  chiffres identiques à MQTT, `task move`, projets renommés et supprimés, pas d'envoi sans le réglage ni pour une lecture,
+  préfixe et base, redis-py jamais importé, panne puis pause, refus (NOAUTH, NOPERM, WRONGPASS), `resync`, `status`,
+  rattrapage par l'écouteur, règles ACL. Le faux redis-py connaît les hashes, `SCAN` et les transactions.
+- `tests/test_redis_serveur.py` (`-m redis`) : écriture directe puis `resync` contre un vrai Redis.
+
 ## [4.53.0] - 2026-12-14
 
 **Redis : l'entrée de tâches par les Streams.** Deuxième branche de l'intégration Redis : un message ajouté au stream
@@ -2093,6 +2131,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.54.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.54.0
 [4.53.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.53.0
 [4.52.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.52.1
 [4.52.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.52.0

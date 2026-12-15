@@ -72,6 +72,10 @@ def cle_ecouteur():
     return f"{prefixe()}listener:status"
 
 
+def cle_compteurs(projet):
+    return f"{prefixe()}stats:{projet}"
+
+
 class Cible(NamedTuple):
     hote: str
     port: int
@@ -187,12 +191,13 @@ class Connexion:
         self.fermer()
 
 
-def connecter(compte="todo", attente=0):
+def connecter(compte="todo", attente=0, delai=None):
     """Se connecte et envoie PING (un seul essai, `[redis] timeout` secondes au plus) ; ErreurRedis avec une raison lisible.
-    `attente` : secondes de plus permises à chaque commande (lecture bloquante de `listen`, XREADGROUP … BLOCK)."""
+    `attente` : secondes de plus permises à chaque commande (lecture bloquante de `listen`, XREADGROUP … BLOCK) ; `delai` :
+    à la place de `[redis] timeout` (compteurs après une écriture : 0,5 s)."""
     redis = redis_()
     c = cible(compte)
-    delai = reglages.obtenir("redis", "timeout")
+    delai = reglages.obtenir("redis", "timeout") if delai is None else delai
     client = redis.Redis(host=c.hote, port=c.port, db=c.base, username=c.utilisateur or None, password=c.mot_de_passe or None,
                          ssl=c.tls, socket_timeout=delai + attente, socket_connect_timeout=delai, decode_responses=True,
                          **_sans_nouvel_essai(redis))
@@ -331,9 +336,11 @@ def collecter_etat(conn, projets=None):
         existe = bool(_commande(conn, lambda r, cle=cle: r.exists(cle), 0))
         longueur = _commande(conn, lambda r, cle=cle: r.xlen(cle), 0) if existe else 0
         groupe = _groupe(_commande(conn, lambda r, cle=cle: r.xinfo_groups(cle), [])) if existe else None
+        compteurs = (_texte(_commande(conn, lambda r, projet=projet: r.hget(cle_compteurs(projet), "maj"), None)) or None
+                     if reglages.obtenir("redis", "stats") else None)
         flux.append({"project": projet, "key": cle, "exists": existe, "length": longueur, "group": groupe is not None,
                      "pending": int(groupe.get("pending", 0)) if groupe else None,
-                     "consumers": int(groupe.get("consumers", 0)) if groupe else None})
+                     "consumers": int(groupe.get("consumers", 0)) if groupe else None, "stats_updated": compteurs})
     rejets = cle_rejets()
     return {
         "server": conn.cible.adresse(), "tls": conn.cible.tls, "version": conn.version, "supported": conn.version_suffisante(),
@@ -342,6 +349,7 @@ def collecter_etat(conn, projets=None):
         "latency_ms": round(conn.latence, 2), "prefix": prefixe(), "streams": flux,
         "rejects": {"key": rejets, "length": _commande(conn, lambda r: r.xlen(rejets), 0) or 0},
         "listener": _ecouteur(_commande(conn, lambda r: client.get(cle_ecouteur()), None)),
+        "stats": bool(reglages.obtenir("redis", "stats")), "stats_paused": _en_pause(),
     }
 
 
@@ -369,9 +377,13 @@ def commande_etat(fmt="text"):
     if avertissement:
         print(f" {couleurs.CLR_DEL}⚠️  {avertissement}{couleurs.CLR_RESET}")
     print()
-    print(tableau(["Stream", "Messages", "En attente", "Consommateurs"],
+    compteurs = etat["stats"]
+    print(tableau(["Stream", "Messages", "En attente", "Consommateurs"] + (["Compteurs (maj)"] if compteurs else []),
                   [[f["key"], str(f["length"]) if f["exists"] else "absent",
-                    str(f["pending"]) if f["group"] else "-", str(f["consumers"]) if f["group"] else "-"] for f in etat["streams"]]))
+                    str(f["pending"]) if f["group"] else "-", str(f["consumers"]) if f["group"] else "-"]
+                   + ([(f["stats_updated"] or "absents")[:19].replace("T", " ")] if compteurs else []) for f in etat["streams"]]))
+    if etat["stats_paused"]:
+        print(f"\n {couleurs.CLR_DEL}⚠️  Compteurs en pause après un échec : {etat['stats_paused']}{couleurs.CLR_RESET}")
     print(f"\n Rejets ({etat['rejects']['key']}) : {etat['rejects']['length']} message(s).")
     e = etat["listener"]
     print(" Écouteur : " + (f"présent ({', '.join(f'{k} {v}' for k, v in e.items())})" if e
@@ -394,14 +406,14 @@ def regles_acl():
         ("admin", "administration (redis-cli, ACL LOAD) : tous les droits, à garder quand default est désactivé",
          "user admin on >MOT_DE_PASSE ~* &* +@all"),
         (principal, "CLI et web : toutes les clés de todo",
-         f"user {principal} on >MOT_DE_PASSE ~{p}* +@read +@write {base} +info +acl|whoami"),
-        (ecouteur, "`todo redis listen` : streams d'entrée, rejets et présence",
-         f"user {ecouteur} on >MOT_DE_PASSE ~{p}inbox:* ~{p}rejets ~{p}listener:* {base} +xreadgroup +xack +xdel "
-         "+xautoclaim +xpending +xadd +xlen +set +get +del +xgroup|create +xinfo|groups"),
+         f"user {principal} on >MOT_DE_PASSE ~{p}* +@read +@write {base} +info +acl|whoami +multi +exec"),
+        (ecouteur, "`todo redis listen` : streams d'entrée, rejets, présence et compteurs",
+         f"user {ecouteur} on >MOT_DE_PASSE ~{p}inbox:* ~{p}rejets ~{p}listener:* ~{p}stats:* {base} +xreadgroup +xack "
+         "+xdel +xautoclaim +xpending +xadd +xlen +set +get +del +hset +multi +exec +scan +xgroup|create +xinfo|groups"),
         ("domotique", f"un producteur, limité au projet « {exemple} »",
          f"user domotique on >MOT_DE_PASSE ~{p}inbox:{exemple} {base} +xadd"),
-        ("lecteur", "lecture seule du miroir et des compteurs (4.54.0)",
-         f"user lecteur on >MOT_DE_PASSE ~{p}tasks:* ~{p}stats:* +@read {base}"),
+        ("lecteur", "lecture seule des compteurs ([redis] stats)",
+         f"user lecteur on >MOT_DE_PASSE ~{p}stats:* +@read {base}"),
     ]
 
 
@@ -800,6 +812,19 @@ def _boucle(conn, noter, stats, nombre, fin):
             reponse = conn.client.xautoclaim(cle, GROUPE, nom, min_idle_time=INACTIF_MS, start_id="0-0", count=LOT)
             traiter_lot(_entrees([(cle, reponse[1] if reponse and len(reponse) > 1 else [])]), False)
 
+    def rattraper_compteurs():
+        """Compteurs recalculés toutes les PERIODE secondes ([redis] stats) : rattrape une panne, fait avancer les dates."""
+        if not reglages.obtenir("redis", "stats"):
+            return
+        reussi, raison = resync_par_sous_processus()
+        if not reussi and etat_compteurs.get("ok", True):
+            noter("stats_failed", f"⚠️  compteurs non recalculés : {raison}", error=raison)
+            journal.avertir("redis_stats_resync", detail=raison)
+        elif reussi and not etat_compteurs.get("ok", True):
+            noter("stats_ok", "·  compteurs de nouveau à jour")
+        etat_compteurs["ok"] = reussi
+
+    etat_compteurs = {}
     synchroniser()
     presence()
     noter("connected", f"✅ Connecté à {conn.cible.adresse()} (Redis {conn.version}) ; {len(projets)} stream(s) : "
@@ -807,6 +832,7 @@ def _boucle(conn, noter, stats, nombre, fin):
           streams=[cle_entree(p) for p in projets])
     journal.informer("redis_listen_connected", server=conn.cible.adresse(), streams=len(projets))
     reprendre()
+    rattraper_compteurs()
     prochaine = time.monotonic() + PERIODE
     while nombre is None or stats["messages"] < nombre:
         if fin is not None and time.monotonic() >= fin:
@@ -815,6 +841,7 @@ def _boucle(conn, noter, stats, nombre, fin):
             synchroniser()
             presence()
             reprendre()
+            rattraper_compteurs()
             prochaine = time.monotonic() + PERIODE
         bloc = BLOC_MS if fin is None else max(1, min(BLOC_MS, int((fin - time.monotonic()) * 1000)))
         bloc = max(1, min(bloc, int((prochaine - time.monotonic()) * 1000) or 1))
@@ -933,3 +960,255 @@ def commande_rejets(ident=None, reessayer=False, supprimer=False, fmt="text"):
         print(f"\n {couleurs.CLR_DIM}--retry : remettre dans le stream d'origine ; --purge : supprimer ; --id : n'en viser "
               f"qu'un.{couleurs.CLR_RESET}")
     return True
+
+
+# ================================================================================================ compteurs (4.54.0)
+# Avec `[redis] stats = true`, Redis tient pour chaque projet un hash <préfixe>stats:<projet> : les mêmes compteurs que l'état
+# retenu sur MQTT (même calcul : `mqtt_etat.calculer_etat`), à lire par n'importe quel programme sans jeton ni CLI :
+#
+#     HGET todo:stats:maison en_retard          → 3
+#     HGETALL todo:stats:maison
+#
+# Champs : a_faire, en_retard, aujourdhui, en_cours, a_trier, masquees, terminees_aujourdhui, prochaine_id, prochaine_titre,
+# prochaine_echeance, active (JSON, vide s'il n'y en a pas), projet, maj.
+#
+# Mis à jour à la fin de chaque commande qui modifie des tâches (`hooks.declencher`, au même endroit que MQTT) : un seul
+# envoi atomique (MULTI : DEL puis HSET), par `envoyer_direct`, sans importer redis-py. Redis injoignable : un avertissement, jamais une commande en échec ; le délai est
+# court (DELAI_COMPTEURS) et, après un échec, plus d'essai pendant PAUSE_COMPTEURS secondes (fichier redis_pause.json), pour
+# qu'une panne de Redis ne ralentisse pas chaque commande. `todo redis resync` recalcule tout ; `todo redis listen` le lance
+# toutes les 30 s, ce qui rattrape une panne et fait avancer en_retard / aujourdhui quand rien n'est modifié (passage à minuit).
+DELAI_COMPTEURS = 0.5
+PAUSE_COMPTEURS = 60
+FICHIER_PAUSE = "redis_pause.json"
+
+
+# --- envoi direct, sans redis-py : importer redis-py coûte ≈ 140 ms sur un PC (≈ 0,5 s sur le Pi), à chaque commande qui
+# modifie des tâches. Pour ces quelques commandes (AUTH, SELECT, MULTI, DEL, HSET, EXEC), quelques lignes de protocole RESP
+# suffisent, comme le client MQTT écrit à la main. `resync`, `listen` et les autres commandes gardent redis-py.
+def _resp(mots):
+    morceaux = [str(m).encode("utf-8") for m in mots]
+    return b"*%d\r\n" % len(morceaux) + b"".join(b"$%d\r\n%s\r\n" % (len(m), m) for m in morceaux)
+
+
+def _lire_resp(lecteur):
+    """Une réponse RESP2 ; une erreur (-ERR, -NOPERM, -WRONGPASS…) lève ErreurRedis."""
+    ligne = lecteur.readline()
+    if not ligne:
+        raise ErreurRedis("connexion fermée par le serveur", "redis_unreachable")
+    type_, reste = ligne[:1], ligne[1:].rstrip(b"\r\n").decode("utf-8", "replace")
+    if type_ == b"-":
+        code = "redis_auth" if reste.startswith(("WRONGPASS", "NOAUTH")) else (
+            "redis_no_permission" if reste.startswith("NOPERM") else "redis_refused")
+        raise ErreurRedis(f"refus de Redis : {reste}", code)
+    if type_ in (b"+", b":"):
+        return reste
+    if type_ == b"$":
+        return None if reste == "-1" else lecteur.read(int(reste) + 2)[:-2].decode("utf-8", "replace")
+    if type_ == b"*":
+        return None if reste == "-1" else [_lire_resp(lecteur) for _ in range(int(reste))]
+    raise ErreurRedis(f"réponse illisible : {ligne[:40]!r}", "redis_refused")
+
+
+def envoyer_direct(commandes, delai=None):
+    """Envoie `commandes` (listes de mots) en une transaction MULTI / EXEC, sur une connexion ouverte pour l'occasion avec
+    le compte de todo ; ErreurRedis en cas d'échec. Délai : `delai` secondes pour la connexion et la réponse."""
+    import socket
+    c = cible()
+    delai = reglages.obtenir("redis", "timeout") if delai is None else delai
+    try:
+        sock = socket.create_connection((c.hote, c.port), timeout=delai)
+    except OSError as e:
+        raise ErreurRedis(f"serveur injoignable ({c.adresse()}) : {_raison(e)}") from None
+    try:
+        if c.tls:
+            import ssl
+            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=c.hote)
+        tout = []
+        if c.mot_de_passe:
+            tout.append(["AUTH", c.utilisateur, c.mot_de_passe] if c.utilisateur else ["AUTH", c.mot_de_passe])
+        if c.base:
+            tout.append(["SELECT", c.base])
+        tout += [["MULTI"], *commandes, ["EXEC"]]
+        sock.sendall(b"".join(_resp(m) for m in tout))
+        lecteur = sock.makefile("rb")
+        for _ in tout[:-1]:
+            _lire_resp(lecteur)
+        resultat = _lire_resp(lecteur)
+        if resultat is None:
+            raise ErreurRedis("transaction annulée par Redis (EXEC)", "redis_refused")
+        return resultat
+    except OSError as e:
+        raise ErreurRedis(f"échange interrompu avec {c.adresse()} : {_raison(e)}") from None
+    finally:
+        sock.close()
+
+
+def _commandes_compteurs(tous):
+    commandes = []
+    for projet, champs in tous.items():
+        commandes.append(["DEL", cle_compteurs(projet)])
+        commandes.append(["HSET", cle_compteurs(projet), *[x for kv in champs.items() for x in kv]])
+    return commandes
+
+
+def compteurs_actifs():
+    return actif() and bool(reglages.obtenir("redis", "stats"))
+
+
+def champs_compteurs(projet, maintenant=None):
+    """Hash des compteurs d'un projet (valeurs en texte), calculés comme l'état MQTT ; la base est lue en lecture seule."""
+    from .mqtt_etat import COMPTEURS, _taches, calculer_etat
+    etat = calculer_etat(_taches(projet), maintenant)
+    champs = {cle: str(etat[cle]) for cle in COMPTEURS}
+    champs.update({f"prochaine_{cle}": str(valeur or "") for cle, valeur in etat["prochaine"].items()})
+    champs["active"] = json.dumps(etat["active"], ensure_ascii=False) if etat["active"] else ""
+    champs.update(projet=projet, maj=etat["maj"])
+    return champs
+
+
+def ecrire_compteurs(conn, tous):
+    """Écrit {projet: champs} en un seul envoi atomique (DEL puis HSET par projet)."""
+    pipe = conn.client.pipeline(transaction=True)
+    for projet, champs in tous.items():
+        pipe.delete(cle_compteurs(projet))
+        pipe.hset(cle_compteurs(projet), mapping=champs)
+    pipe.execute()
+
+
+def _chemin_pause():
+    import os
+    return os.path.join(config.dossier(), FICHIER_PAUSE)
+
+
+def _en_pause():
+    """Raison de la pause en cours (échec récent), ou None."""
+    try:
+        with open(_chemin_pause(), encoding="utf-8") as f:
+            pause = json.load(f)
+        return pause.get("raison", "?") if time.time() < float(pause.get("jusqua", 0)) else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def _noter_pause(raison):
+    import os
+    try:
+        chemin = _chemin_pause()
+        with open(chemin + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"jusqua": time.time() + PAUSE_COMPTEURS, "raison": raison}, f, ensure_ascii=False)
+        os.replace(chemin + ".tmp", chemin)
+    except OSError:
+        pass
+
+
+def _lever_pause():
+    import os
+    try:
+        os.remove(_chemin_pause())
+    except OSError:
+        pass
+
+
+def apres_modification(bilan):
+    """Compteurs du projet modifié (et du projet de destination d'un `task move`). Ne lève jamais, n'échoue jamais.
+
+    Appelé par `hooks.declencher` à la fin d'une commande qui a modifié quelque chose, avant MQTT : les compteurs sont
+    calculés tant que le verrou de la base est tenu, et l'envoi (DELAI_COMPTEURS au plus) se fait sans le relâcher, pour que
+    MQTT puisse encore lire la base après."""
+    try:
+        if not (bilan.get("modifie") and bilan.get("commande")) or not compteurs_actifs():
+            return
+        if bilan["commande"].startswith("view_") or bilan["commande"] in ("project_delete", "project_rename"):
+            return                                       # les vues ne changent pas les tâches ; projets : `apres_projet`
+        raison = _en_pause()
+        if raison:
+            journal.avertir("redis_stats_paused", detail=raison)
+            return
+        courant = config.projet()
+        projets = [courant]
+        destination = (bilan.get("champs") or {}).get("to")
+        if destination and destination != courant:
+            projets.append(destination)
+        tous = {p: champs_compteurs(p) for p in projets if config.existe(p)}
+        envoyer_direct(_commandes_compteurs(tous), delai=DELAI_COMPTEURS)
+    except Exception as e:
+        raison = str(e) if isinstance(e, ErreurRedis) else f"{type(e).__name__} : {_raison(e)}"
+        _noter_pause(raison)
+        avertir(f"compteurs non mis à jour ({raison}) ; nouvel essai dans {PAUSE_COMPTEURS} s au plus tôt, rattrapage par "
+                "`todo redis resync` ou par `todo redis listen`")
+
+
+def apres_projet(ancien, nouveau=None):
+    """Projet supprimé (`nouveau` None) ou renommé : retire la clé de l'ancien nom, écrit celle du nouveau. Ne lève jamais."""
+    try:
+        if not compteurs_actifs() or _en_pause():
+            return
+        nouveaux = {nouveau: champs_compteurs(nouveau)} if nouveau and config.existe(nouveau) else {}
+        envoyer_direct([["DEL", cle_compteurs(ancien)], *_commandes_compteurs(nouveaux)], delai=DELAI_COMPTEURS)
+    except Exception as e:
+        _noter_pause(str(e))
+        avertir(f"compteurs du projet « {ancien} » non mis à jour ({e}) ; `todo redis resync` rattrapera")
+
+
+def commande_resync(fmt="text"):
+    """`redis resync` : recalcule les compteurs de tous les projets, et retire ceux des projets qui n'existent plus."""
+    if not _prerequis():
+        return False
+    if not reglages.obtenir("redis", "stats"):
+        return _erreur("les compteurs sont désactivés : todo config set redis.stats true", "redis_stats_disabled")
+    projets = config.projets()
+    try:
+        tous = {p: champs_compteurs(p) for p in projets}
+    except Exception as e:                               # base illisible : rien n'est envoyé
+        return _erreur(f"lecture de la base impossible : {e}", "db_error")
+    from . import verrou
+    verrou.liberer()
+    retires = []
+    try:
+        with connecter() as conn:
+            ecrire_compteurs(conn, tous)
+            debut = cle_compteurs("")
+            for cle in conn.client.scan_iter(match=debut.replace("*", r"\*") + "*", count=100):
+                cle = _texte(cle)
+                if cle[len(debut):] not in tous:
+                    conn.client.delete(cle)
+                    retires.append(cle)
+    except ErreurRedis as e:
+        return _erreur(str(e), e.code)
+    except Exception as e:
+        exceptions = getattr(sys.modules.get("redis"), "exceptions", None)
+        if exceptions is not None and isinstance(e, exceptions.RedisError):
+            return _erreur(f"écriture refusée ou interrompue : {_raison(e)}", "redis_refused")
+        raise
+    _lever_pause()
+    journal.informer("redis_resync", projets=len(tous), retires=len(retires))
+    if fmt == "json":
+        print(json.dumps({"ok": True, "projects": {p: {"key": cle_compteurs(p), **c} for p, c in tous.items()}, "removed": retires},
+                         indent=2, ensure_ascii=False))
+    elif fmt == "plain":
+        imprimer_plain([[cle_compteurs(p), c["a_faire"], c["en_retard"], c["aujourdhui"], c["a_trier"]] for p, c in tous.items()])
+    else:
+        print(tableau(["Clé", "À faire", "En retard", "Aujourd'hui", "À trier", "Prochaine"],
+                      [[cle_compteurs(p), c["a_faire"], c["en_retard"], c["aujourdhui"], c["a_trier"], _court(c["prochaine_titre"], 30)]
+                       for p, c in tous.items()]))
+        print(f"\n ✅ Compteurs de {len(tous)} projet(s) écrits" + (f" ; {len(retires)} clé(s) de projets disparus retirée(s)."
+                                                                    if retires else "."))
+    return True
+
+
+def resync_par_sous_processus():
+    """Pour `todo redis listen` : `todo redis resync` dans un sous-processus (il prend le verrou de la base en lecture, comme
+    toute commande), avec le compte de l'écouteur. (succès, message)."""
+    import os
+    import subprocess
+    c = cible("listener")
+    env = dict(os.environ, NO_COLOR="1", TODO_REDIS_USERNAME=c.utilisateur, TODO_REDIS_PASSWORD=c.mot_de_passe)
+    try:
+        from .amqp import _programme_cli
+        r = subprocess.run([sys.executable, "-c", _programme_cli(), "redis", "resync", "--format=json", "--color=never"],
+                           capture_output=True, text=True, env=env, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+    if r.returncode == 0:
+        return True, ""
+    return False, (r.stderr.strip().splitlines() or ["échec"])[-1]

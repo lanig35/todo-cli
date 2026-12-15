@@ -11,6 +11,7 @@ que le test prépare puis inspecte. Comme le faux pika, il est écrit sans rien 
     refuses      commandes refusées par les ACL (NoPermissionError), en minuscules : ["info", "acl whoami", …]
     interdites   clés interdites (NoPermissionError à toute commande qui les touche)
     chaines      {clé: valeur}
+    hashes       {clé: {champ: valeur}} (compteurs, 4.54.0)
     streams      {clé: {"entrees": [[id, {champ: valeur}]], "groupes": {nom: {"last": id, "pel": {id: {"consumer": c,
                  "count": n, "time": ms}}}}}} ; un groupe peut aussi donner "pending" et "consumers" tout faits (status)
     expirations  {clé: secondes} demandées par SET … EX
@@ -37,7 +38,7 @@ def _lire():
     with open(os.environ["FAUX_REDIS"], encoding="utf-8") as f:
         etat = json.load(f)
     for cle, defaut in (("mode", "ok"), ("version", "8.0.2"), ("refuses", []), ("interdites", []), ("chaines", {}),
-                        ("streams", {}), ("connexions", []), ("commandes", []), ("fermetures", 0), ("expirations", {})):
+                        ("streams", {}), ("connexions", []), ("commandes", []), ("fermetures", 0), ("expirations", {}), ("hashes", {})):
         etat.setdefault(cle, defaut)
     return etat
 
@@ -164,7 +165,8 @@ class Redis:
 
     def delete(self, *noms):
         etat = self._commande("del", *noms, cles=noms)
-        n = sum(1 for x in noms if etat["chaines"].pop(x, None) is not None or etat["streams"].pop(x, None) is not None)
+        n = sum(1 for x in noms if etat["chaines"].pop(x, None) is not None or etat["streams"].pop(x, None) is not None
+                or etat["hashes"].pop(x, None) is not None)
         _ecrire(etat)
         return n
 
@@ -252,6 +254,57 @@ class Redis:
             pel[i].update(consumer=consumername, count=pel[i]["count"] + 1, time=maintenant)
         _ecrire(etat)
         return ["0-0", [(i, entrees.get(i)) for i in pris], []]
+
+
+
+    # --------------------------------------------------------------------------------------- hashes, transactions (4.54.0)
+    def hset(self, nom, key=None, value=None, mapping=None):
+        champs = dict(mapping or {})
+        if key is not None:
+            champs[key] = value
+        etat = self._commande("hset", nom, *[x for kv in champs.items() for x in kv], cles=(nom,))
+        etat["hashes"].setdefault(nom, {}).update({str(k): str(v) for k, v in champs.items()})
+        _ecrire(etat)
+        return len(champs)
+
+    def hget(self, nom, champ):
+        etat = self._commande("hget", nom, champ, cles=(nom,))
+        return etat["hashes"].get(nom, {}).get(champ)
+
+    def hgetall(self, nom):
+        etat = self._commande("hgetall", nom, cles=(nom,))
+        return dict(etat["hashes"].get(nom, {}))
+
+    def scan_iter(self, match=None, count=None):
+        import fnmatch
+        etat = self._commande("scan", "0", *(["MATCH", match] if match else []))
+        cles = list(etat["chaines"]) + list(etat["streams"]) + list(etat["hashes"])
+        return [c for c in cles if match is None or fnmatch.fnmatchcase(c, match.replace("\\*", "[*]"))]
+
+    def pipeline(self, transaction=True):
+        return _Pipeline(self, transaction)
+
+
+
+class _Pipeline:
+    """MULTI … EXEC : les commandes sont gardées puis jouées d'un bloc ; `multi` et `exec` sont notés dans les commandes."""
+
+    def __init__(self, client, transaction):
+        self.client, self.transaction, self.appels = client, transaction, []
+
+    def __getattr__(self, nom):
+        def differer(*args, **kwargs):
+            self.appels.append((nom, args, kwargs))
+            return self
+        return differer
+
+    def execute(self):
+        if self.transaction:
+            self.client._commande("multi")
+        resultats = [getattr(self.client, nom)(*args, **kwargs) for nom, args, kwargs in self.appels]
+        if self.transaction:
+            self.client._commande("exec")
+        return resultats
 
 
 def _cle(ident):

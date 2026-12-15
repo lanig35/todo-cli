@@ -148,6 +148,9 @@ def declencher():
         if bilan["modifie"] and bilan["commande"]:         # le journal des changements est tenu même sans hook, même depuis un hook
             ids_complets = bilan["ids_complets"] if len(bilan["ids_complets"]) == len(bilan["ids"]) else []
             changements.enregistrer(bilan["commande"], ids_complets, vers=bilan["champs"].get("to"))
+            if reglages.obtenir('redis', 'enabled') and reglages.obtenir('redis', 'stats'):
+                from . import redis_todo                    # redis-py n'est importé que si les compteurs Redis servent
+                redis_todo.apres_modification(bilan)        # avant MQTT, qui relâche le verrou de la base avant le réseau
             mqtt_etat.apres_modification(bilan)             # état retenu sur le broker, lui aussi même sans hook ni webhook
             if reglages.obtenir('amqp', 'enabled') and (reglages.obtenir('amqp', 'steps') or reglages.obtenir('amqp', 'events')):
                 from . import amqp                          # pika n'est importé que si événements ou étapes servent

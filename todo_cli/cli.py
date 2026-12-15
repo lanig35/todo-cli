@@ -1463,6 +1463,8 @@ _GROUPES = [
          "Écouter les streams des projets en permanence : chaque message devient une tâche de la boîte (service systemd)", {}),
         ('send', 'redis_send', _args_redis_envoyer, "Ajouter une tâche au stream du projet (-p), texte ou JSON", {}),
         ('rejects', 'redis_rejects', _args_redis_rejets, "Messages refusés, avec la raison (--retry, --purge, --id)", {}),
+        ('resync', 'redis_resync', _args_format,
+         "Recalculer les compteurs de tous les projets dans <préfixe>stats:<projet> ([redis] stats)", {}),
     ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
@@ -1623,6 +1625,13 @@ def _completer_ligne():
     sys.exit(0)
 
 
+def _redis_apres_projet(ancien, nouveau=None):
+    """Compteurs Redis d'un projet renommé ou supprimé ; redis-py n'est importé que si les compteurs servent."""
+    if reglages.obtenir('redis', 'enabled') and reglages.obtenir('redis', 'stats'):
+        from . import redis_todo
+        redis_todo.apres_projet(ancien, nouveau)
+
+
 def _amqp_apres_projet(ancien=None, nouveau=None):
     """File RabbitMQ du projet créé, renommé ou supprimé, si le connecteur est activé (pika importé seulement dans ce cas)."""
     if reglages.obtenir('amqp', 'enabled'):
@@ -1637,7 +1646,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
                         'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch',
                         'amqp_publish', 'amqp_ai_worker', 'redis_ping', 'redis_status', 'redis_setup',
-                        'redis_listen', 'redis_send', 'redis_rejects')
+                        'redis_listen', 'redis_send', 'redis_rejects', 'redis_resync')
 
 
 def _mode_verrou(args):
@@ -1659,7 +1668,9 @@ def _mode_verrou(args):
     if c in ('redis_ping', 'redis_status', 'redis_setup', 'redis_send', 'redis_rejects'):
         return None
     if c == 'redis_listen':
-        return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou                    # seulement la liste des projets (des dossiers), jamais la base                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
+        return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
+    if c == 'redis_resync':
+        return verrou.PARTAGE          # lecture de tous les projets ; relâché avant l'accès au réseau
     if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
     if c == 'changes':
@@ -2183,11 +2194,13 @@ def main():
         if succes and config.existe(args.nouveau) and not config.existe(args.ancien):   # renommé (pas un refus)
             mqtt_etat.apres_projet(args.ancien, args.nouveau)
             _amqp_apres_projet(args.ancien, args.nouveau)
+            _redis_apres_projet(args.ancien, args.nouveau)
     elif args.commande == 'project_delete':
         succes = projets.supprimer(args.nom, args.courant, args.yes, args.force, args.format)
         if succes and not config.existe(args.nom):            # supprimé (pas une confirmation déclinée)
             mqtt_etat.apres_projet(args.nom)
             _amqp_apres_projet(args.nom)
+            _redis_apres_projet(args.nom)
     elif args.commande == 'tui':
         from . import tui
         succes = tui.lancer(args.url, getattr(args, 'projet', None)) == 0
@@ -2240,6 +2253,8 @@ def main():
             succes = redis_todo.commande_envoyer(config.projet(), args.textes, args.json_, args.format)
         elif args.commande == 'redis_rejects':
             succes = redis_todo.commande_rejets(args.ident, args.reessayer, args.supprimer, args.format)
+        elif args.commande == 'redis_resync':
+            succes = redis_todo.commande_resync(args.format)
         else:
             succes = redis_todo.commande_installer(args.dry_run, args.format)
     elif args.commande.startswith('amqp_'):

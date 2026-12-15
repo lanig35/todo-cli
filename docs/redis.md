@@ -7,6 +7,7 @@ un Redis injoignable ne fait échouer aucune commande ordinaire. La base locale 
 |---|---|
 | 4.52.0 | le connecteur : réglages `[redis]`, `todo redis ping`, `status`, `setup` |
 | 4.53.0 | l'**entrée de tâches** : un message ajouté au stream `todo:inbox:<projet>` devient une tâche de la boîte (`todo redis listen`, `send`, `rejects`) |
+| 4.54.0 | les **compteurs** de chaque projet dans `todo:stats:<projet>`, comme l'état retenu sur MQTT (`[redis] stats`, `todo redis resync`) |
 
 Ce document décrit la mise en place sur la machine qui porte la base (un Raspberry Pi qui fait tourner `todo serve`), puis
 l'entrée de tâches. Les exemples sont dans [`examples/redis/`](../examples/redis/).
@@ -62,7 +63,7 @@ Pour écrire une ligne sans faute de copie (le mot de passe est demandé sans ê
 
 ```sh
 read -rs -p "Mot de passe de todo : " MDP; echo
-echo "user todo on #$(echo -n "$MDP" | sha256sum | cut -d' ' -f1) ~todo:* +@read +@write +@connection -@dangerous +info +acl|whoami" \
+echo "user todo on #$(echo -n "$MDP" | sha256sum | cut -d' ' -f1) ~todo:* +@read +@write +@connection -@dangerous +info +acl|whoami +multi +exec" \
   | sudo tee -a /etc/redis/users.acl
 unset MDP
 ```
@@ -75,13 +76,17 @@ unset MDP
 | Compte | Pour qui | Droits |
 |---|---|---|
 | `admin` | vous (`redis-cli`, `ACL LOAD`) | tout : `~* &* +@all` |
-| `todo` | les commandes todo et le web | les clés `todo:*` ; `+@connection` (PING, HELLO), `+info`, `+acl\|whoami` |
-| `todo-listen` | `todo redis listen` | streams d'entrée, rejets, présence ; seulement les commandes des streams |
+| `todo` | les commandes todo et le web | les clés `todo:*` ; `+@connection` (PING, HELLO), `+info`, `+acl\|whoami`, `+multi +exec` (compteurs) |
+| `todo-listen` | `todo redis listen` | streams d'entrée, rejets, présence, compteurs ; seulement les commandes qu'il utilise |
 | `domotique` | un producteur | `XADD` sur `todo:inbox:<son projet>` seulement |
+| `lecteur` | un tableau de bord, un script | lecture des compteurs `todo:stats:*` seulement |
 | `default` | — | `user default off` |
 
 `+@read +@write -@dangerous` seul ne suffit pas : PING et HELLO sont dans la catégorie `@connection`, INFO et ACL WHOAMI dans
-`@dangerous`. Sans `+@connection`, todo ne peut même pas vérifier la connexion.
+`@dangerous`, MULTI et EXEC dans `@transaction`. Sans `+@connection`, todo ne peut même pas vérifier la connexion.
+
+**Depuis 4.54.0**, les règles de `todo` (`+multi +exec`) et de `todo-listen` (`~todo:stats:*`, `+hset +multi +exec +scan`) ont
+changé : remplacez ces deux lignes de `users.acl` par celles de `todo redis setup --dry-run`, puis `ACL LOAD`.
 
 ### Mettre en service
 
@@ -137,6 +142,7 @@ todo redis status        # streams, messages en attente, rejets, présence de l'
 | `timeout` | 3 | secondes pour se connecter, puis pour chaque commande, sans nouvel essai |
 | `prefix` | `todo:` | début de toutes les clés |
 | `max_deliveries` | 5 | au-delà, un message en échec part dans les rejets |
+| `stats` | `false` | tenir les compteurs de chaque projet dans `todo:stats:<projet>` (section 5) |
 
 ## 4. L'entrée de tâches
 
@@ -189,7 +195,40 @@ todo redis rejects --id garage --retry # remettre dans le stream d'origine (comp
 todo redis rejects --purge             # supprimer
 ```
 
-## 5. MQTT, RabbitMQ et Redis pour l'entrée de tâches
+## 5. Les compteurs
+
+Avec `todo config set redis.stats true`, Redis tient pour chaque projet un hash `todo:stats:<projet>` : les mêmes compteurs que
+l'état retenu sur MQTT (même calcul), à lire par n'importe quel programme, sans jeton ni appel au CLI, avec le compte `lecteur` :
+
+```sh
+redis-cli --user lecteur --askpass HGET todo:stats:maison en_retard      # 3
+redis-cli --user lecteur --askpass HGETALL todo:stats:maison
+```
+
+| Champ | Contenu |
+|---|---|
+| `a_faire` | tâches à faire visibles (hors tâches masquées par une date de début) |
+| `en_retard`, `aujourdhui` | dont l'échéance est passée / aujourd'hui |
+| `en_cours` | démarrées (`task start`), pas terminées |
+| `a_trier` | dans la boîte de réception |
+| `masquees` | masquées jusqu'à leur date de début |
+| `terminees_aujourdhui` | terminées aujourd'hui |
+| `prochaine_id`, `prochaine_titre`, `prochaine_echeance` | la tâche que `todo next` propose (vides s'il n'y en a pas) |
+| `active` | la dernière tâche démarrée, en JSON (`{"id", "titre", "depuis"}`), vide sinon |
+| `projet`, `maj` | le projet, l'heure du calcul |
+
+- **Après chaque commande qui modifie des tâches**, les compteurs du projet (et du projet de destination d'un `task move`)
+  partent en une transaction (`MULTI`, `DEL`, `HSET`, `EXEC`), par un petit client écrit à la main : importer redis-py
+  coûterait ≈ 140 ms sur un PC, ≈ 0,5 s sur le Pi, à chaque écriture ; ainsi, le surcoût mesuré est de quelques
+  millisecondes. Un projet renommé ou supprimé : sa clé suit.
+- **Redis injoignable ou refus** (mot de passe, droits) : un avertissement, jamais une commande en échec ; délai de 0,5 s ;
+  après un échec, plus d'essai pendant 60 s (fichier `redis_pause.json` du dossier de stockage), pour qu'une panne de Redis
+  ne ralentisse pas chaque commande. `todo redis status` signale la pause.
+- **`todo redis resync`** recalcule les compteurs de tous les projets, retire les clés des projets disparus et lève la pause.
+- **`todo redis listen`** lance ce `resync` toutes les 30 s, avec son propre compte : il rattrape une panne, et fait avancer
+  `en_retard` et `aujourdhui` au passage de minuit, quand rien n'est modifié. Sans écouteur, un `resync` en cron fait l'affaire.
+
+## 6. MQTT, RabbitMQ et Redis pour l'entrée de tâches
 
 | | `mqtt listen` | `amqp consume` | `redis listen` |
 |---|---|---|---|
@@ -205,10 +244,11 @@ todo redis rejects --purge             # supprimer
 Pub/Sub seul a été écarté pour l'entrée : il ne stocke rien et n'acquitte rien, un message publié pendant que l'écouteur est
 arrêté est perdu sans erreur. Comparaison détaillée de MQTT et RabbitMQ : [`mqtt-vs-amqp.md`](mqtt-vs-amqp.md).
 
-## 6. Tests
+## 7. Tests
 
-- `tests/test_redis.py`, `tests/test_redis_entree.py` : faux redis-py (`tests/faux_redis/`, placé devant le vrai par
-  PYTHONPATH), aucun réseau.
+- `tests/test_redis.py`, `tests/test_redis_entree.py`, `tests/test_redis_compteurs.py` : faux redis-py
+  (`tests/faux_redis/`, placé devant le vrai par PYTHONPATH) ; pour l'envoi direct des compteurs, un faux serveur RESP sur un
+  port local.
 - `tests/test_redis_serveur.py` : contre un vrai Redis, avec le vrai redis-py, si `TODO_TEST_REDIS_URL` désigne une base de
   test (clés `todotest:*`, supprimées après chaque test ; le test des règles ACL demande un compte qui a le droit `ACL`) :
 

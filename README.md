@@ -1057,7 +1057,8 @@ Un connecteur vers un serveur **Redis** (8.0 ou plus récent), avec la biblioth�
 **désactivé** par défaut et s'installe à part. Depuis la 4.52.0, il pose les réglages et les commandes de contrôle. Depuis la
 4.53.0, des tâches **entrent par un stream par projet** (`todo:inbox:<projet>`) : un script, un automate ou `redis-cli`
 ajoute un message (texte en saisie rapide, ou JSON aux champs de l'API), et `todo redis listen` le range dans la boîte de
-réception. Le miroir de l'état et la limitation des tentatives de connexion suivront.
+réception. Depuis la 4.54.0, Redis peut tenir les **compteurs** de chaque projet (`todo:stats:<projet>`), comme l'état
+retenu sur MQTT. La limitation des tentatives de connexion suivra.
 
 ```ini
 [redis]
@@ -1075,6 +1076,8 @@ todo redis setup                      # groupes de consommateurs des streams d'e
 todo -p maison redis send "Acheter du pain demain #courses"   # ajouter une tâche (--json : objet aux champs de l'API)
 todo redis listen                     # écouteur permanent : chaque message devient une tâche de la boîte (service systemd)
 todo redis rejects                    # messages refusés, avec la raison ; --retry, --purge, --id
+todo config set redis.stats true      # compteurs par projet : HGETALL todo:stats:<projet>
+todo redis resync                     # les recalculer tous (todo redis listen le fait toutes les 30 s)
 redis-cli --user domotique --askpass XADD todo:inbox:maison '*' text 'Arroser les plantes'   # sans todo
 ```
 

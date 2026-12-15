@@ -82,3 +82,13 @@ def test_exemple_users_acl_charge_par_redis(serveur, tmp_path):
             assert serveur.execute_command("ACL", "SETUSER", nom, *[m for m in mots[1:]]) in ("OK", True, b"OK")
         finally:
             serveur.execute_command("ACL", "DELUSER", nom)
+
+
+def test_compteurs_ecriture_directe_puis_resync(todo, serveur):
+    """Les compteurs partent après une écriture par le petit client RESP (sans redis-py), puis `resync` les réécrit."""
+    e = env(TODO_REDIS_STATS="1")
+    assert todo("add", "Compteur", env=e).code == 0
+    assert serveur.hget(f"{PREFIXE}stats:default", "a_faire") == "1"
+    serveur.hset(f"{PREFIXE}stats:fantome", "a_faire", "9")
+    d = todo("redis", "resync", "--format", "json", env=e).json()
+    assert d["removed"] == [f"{PREFIXE}stats:fantome"] and serveur.hget(f"{PREFIXE}stats:default", "projet") == "default"

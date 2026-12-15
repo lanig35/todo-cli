@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Hook todo-cli : envoie chaque modification dans Redis (sans dépendance : petit client RESP intégré).
 
+Depuis todo-cli 4.54.0, le connecteur Redis intégré tient les compteurs de chaque projet (`[redis] stats`, hash
+todo:stats:<projet>), et les événements passent par MQTT ou RabbitMQ ; ce hook reste un exemple de hook, et une façon de
+garder aussi chaque tâche dans Redis (docs/redis.md).
+
 Pour chaque tâche touchée :
   - XADD todo:events * event … project … id … title … task <json>   (journal d'événements, un « stream »)
   - HSET todo:tasks:<projet> <id> <json>                            (état courant de la tâche ; HDEL si supprimée/déplacée)

@@ -171,7 +171,7 @@ def test_setup_cree_les_groupes(todo, serveur):
 def test_setup_montre_les_regles_acl_sans_les_appliquer(todo, serveur):
     r = todo("redis", "setup", "--format", "text", env=serveur.env())
     assert r.code == 0
-    assert "user todo on >MOT_DE_PASSE ~todo:* +@read +@write +@connection -@dangerous +info +acl|whoami" in r.sortie
+    assert "user todo on >MOT_DE_PASSE ~todo:* +@read +@write +@connection -@dangerous +info +acl|whoami +multi +exec" in r.sortie
     assert "user todo-listen on" in r.sortie and "user domotique on >MOT_DE_PASSE ~todo:inbox:default" in r.sortie
     assert not any(c.startswith("acl") and c != "acl whoami" for c in serveur.commandes())
 
@@ -226,9 +226,10 @@ def test_status(todo, serveur):
     d = todo("redis", "status", "--format", "json", env=serveur.env()).json()
     assert d["server"] == "redis.local:6380/2" and d["version"] == "8.0.2" and d["username"] == "todo" and d["memory"] == "1.21M"
     assert d["streams"] == [
-        {"project": "default", "key": "todo:inbox:default", "exists": True, "length": 2, "group": True, "pending": 1, "consumers": 1},
+        {"project": "default", "key": "todo:inbox:default", "exists": True, "length": 2, "group": True, "pending": 1, "consumers": 1,
+         "stats_updated": None},
         {"project": "maison", "key": "todo:inbox:maison", "exists": False, "length": 0, "group": False, "pending": None,
-         "consumers": None}]
+         "consumers": None, "stats_updated": None}]
     assert d["rejects"] == {"key": "todo:rejets", "length": 1}
     assert d["listener"] == {"machine": "pi", "depuis": "2026-12-14T21:30"}
     r = todo("redis", "status", "--format", "text", env=serveur.env())

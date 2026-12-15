@@ -1,5 +1,6 @@
 user admin on >MOT_DE_PASSE_ADMIN ~* &* +@all
-user todo on >MOT_DE_PASSE_TODO ~todo:* +@read +@write +@connection -@dangerous +info +acl|whoami
-user todo-listen on >MOT_DE_PASSE_ECOUTEUR ~todo:inbox:* ~todo:rejets ~todo:listener:* +@connection -@dangerous +xreadgroup +xack +xdel +xautoclaim +xpending +xadd +xlen +set +get +del +xgroup|create +xinfo|groups
+user todo on >MOT_DE_PASSE_TODO ~todo:* +@read +@write +@connection -@dangerous +info +acl|whoami +multi +exec
+user todo-listen on >MOT_DE_PASSE_ECOUTEUR ~todo:inbox:* ~todo:rejets ~todo:listener:* ~todo:stats:* +@connection -@dangerous +xreadgroup +xack +xdel +xautoclaim +xpending +xadd +xlen +set +get +del +hset +multi +exec +scan +xgroup|create +xinfo|groups
 user domotique on >MOT_DE_PASSE_DOMOTIQUE ~todo:inbox:maison +@connection -@dangerous +xadd
+user lecteur on >MOT_DE_PASSE_LECTEUR ~todo:stats:* +@read +@connection -@dangerous
 user default off
