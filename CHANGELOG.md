@@ -23,11 +23,20 @@ ajouter de commande propre à GitHub : un script interroge GitHub avec `gh` et p
   `github-issues.env.exemple`, `examples/hooks/README.md`.
 - Documentation : `docs/hooks-entrants.md` (section 7, mise en place sur le Pi), README.
 
+### Corrigé
+
+- Webhook entrant : `todo config set inbound.sources …` fait pendant que `todo serve` tourne était ignoré jusqu'au
+  redémarrage du serveur (réponse 404 `unknown_source`), le fichier de configuration n'étant lu qu'une fois par processus.
+  La route le relit désormais quand il a changé (date ou taille : `reglages.relire_si_change`). La lecture du fichier remplit
+  le cache d'un coup, pour qu'un autre fil du serveur ne voie jamais une lecture à moitié faite. Les variables
+  d'environnement restent lues au démarrage.
+
 ### Tests
 
 - `tests/test_exemple_github_issues.py` (6) : le script contre un vrai serveur, avec un faux `gh` dont le filtre passe par
   le vrai `jq` — premier passage (PR écartée, issue fermée non créée), reprise, changements, même état renvoyé, `--dry-run`,
   `--full`, filtres, mauvais secret, GitHub en panne, serveur injoignable, issue refusée, réglages manquants.
+- `tests/test_hooks_entrants.py` : `config set inbound.sources` pris en compte par un serveur déjà lancé (régression).
 
 ## [4.55.0] - 2026-12-15
 

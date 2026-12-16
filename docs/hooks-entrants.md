@@ -22,6 +22,9 @@ secret =                                   # secret commun, facultatif (TODO_INB
   propre à une source ; sinon `[inbound] secret`, commun à toutes. **Sans secret, la source est refusée** (503 `no_secret`) :
   une source non signée n'est jamais acceptée. `config show` masque `[inbound] secret`.
 - Le projet doit exister (`todo project create todo-dev`) ; sinon 404 `unknown_project`.
+- **Changer `[inbound]` sans redémarrer** (depuis 4.56.0) : `todo serve` relit le fichier de configuration quand il a changé,
+  à la requête suivante du webhook. Les variables d'environnement (`TODO_INBOUND_SOURCES`, `TODO_INBOUND_SECRET_…`), elles,
+  ne sont lues qu'au démarrage du serveur : après les avoir changées, redémarrer `todo serve`.
 
 Pour un service systemd, mettre le secret dans un fichier d'environnement lisible par le seul compte du service :
 
