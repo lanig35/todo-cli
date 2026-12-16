@@ -507,14 +507,30 @@ def enregistrer(app, moteur, token):
     @app.route("/login", methods=["GET", "POST"])
     def connexion():
         if request.method == "POST":
+            limiteur = app.extensions.get("todo_limiteur")
+            ip = request.remote_addr or "?"
+            echecs = 0
+            if limiteur is not None:
+                echecs, reste = limiteur.etat(ip)
+                if reste:                                # bloquée : le jeton n'est même pas comparé
+                    minutes = max(1, (reste + 59) // 60)
+                    flash(f"Trop d'essais depuis cette adresse : réessayez dans {minutes} min.", "danger")
+                    r = make_response(render_template("login.html", suivant=request.form.get("next", "")), 429)
+                    r.headers["Retry-After"] = str(reste)
+                    return r
             if hmac.compare_digest(request.form.get("jeton", "").encode(), token.encode()):
+                if echecs and limiteur is not None:
+                    limiteur.succes(ip)
                 suite = adresse_sure(request.form.get("next"))
                 session.clear()
                 session.permanent = True
                 session["ok"] = True
                 jeton_csrf()
                 return redirect(suite)
-            time.sleep(1)                                # ralentit les essais en rafale
+            if limiteur is not None and limiteur.echec(ip):
+                pass                                     # compté dans Redis : pas d'attente qui bloquerait un fil du serveur
+            else:
+                time.sleep(1)                            # sans Redis : ralentit les essais en rafale
             flash("Jeton invalide.", "danger")
             return make_response(render_template("login.html", suivant=request.form.get("next", "")), 401)
         return render_template("login.html", suivant=request.args.get("next", ""))

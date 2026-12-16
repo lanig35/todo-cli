@@ -3015,7 +3015,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Jeton du serveur (`[server] token` / `TODO_SERVER_TOKEN`)."
+        "description": "Jeton du serveur (`[server] token` / `TODO_SERVER_TOKEN`). Avec Redis (`[redis] enabled`, 4.57.0), les échecs sont comptés par adresse IP : au-delà de `[redis] login_limit` dans la fenêtre `[redis] login_window`, toute requête de cette adresse reçoit 429 `too_many_attempts` avec `Retry-After`, même avec le bon jeton."
       }
     },
     "parameters": {

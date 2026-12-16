@@ -390,6 +390,11 @@ REGLAGES = (
             "d'entrée, aux rejets et à la présence (règle donnée par `todo redis setup`)."),
     Reglage("redis", "listener_password", "texte", "",
             "Mot de passe du compte de `todo redis listen` (ou TODO_REDIS_LISTENER_PASSWORD) ; vide = password."),
+    Reglage("redis", "login_limit", "int", 10,
+            "`todo serve` : échecs d'authentification permis par adresse IP (/login et jeton de l'API) avant un refus 429 ; "
+            "0 = pas de limitation. Demande [redis] enabled.", minimum=0, maximum=10000),
+    Reglage("redis", "login_window", "int", 900,
+            "Secondes de la fenêtre de comptage, à partir du premier échec ; c'est aussi la durée du blocage.", minimum=10),
     Reglage("redis", "stats", "bool", False,
             "Tenir les compteurs de chaque projet dans <préfixe>stats:<projet> (hash : a_faire, en_retard…, comme l'état "
             "MQTT) après chaque modification ; `todo redis listen` les recalcule aussi toutes les 30 s."),

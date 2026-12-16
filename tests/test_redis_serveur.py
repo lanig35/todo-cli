@@ -92,3 +92,20 @@ def test_compteurs_ecriture_directe_puis_resync(todo, serveur):
     serveur.hset(f"{PREFIXE}stats:fantome", "a_faire", "9")
     d = todo("redis", "resync", "--format", "json", env=e).json()
     assert d["removed"] == [f"{PREFIXE}stats:fantome"] and serveur.hget(f"{PREFIXE}stats:default", "projet") == "default"
+
+
+def test_limitation_des_connexions(todo, serveur, monkeypatch):
+    """Échecs comptés dans le vrai Redis (INCR, EXPIRE NX, TTL), puis 429 ; `todo redis logins --unblock` débloque."""
+    for k, v in {**todo.env, **env(TODO_REDIS_LOGIN_LIMIT="2", TODO_REDIS_LOGIN_WINDOW="120")}.items():
+        monkeypatch.setenv(k, v)
+    from todo_cli import serveur as module
+    c = module.creer_application(token="bon").test_client()
+
+    def essai(jeton):
+        return c.get("/api/v1/tasks", headers={"Authorization": f"Bearer {jeton}"}, environ_base={"REMOTE_ADDR": "192.0.2.50"})
+    assert [essai("faux").status_code for _ in range(2)] == [401, 401]
+    r = essai("bon")
+    assert r.status_code == 429 and 100 < int(r.headers["Retry-After"]) <= 120
+    assert 100 < serveur.ttl(f"{PREFIXE}login:192.0.2.50") <= 120
+    assert todo("redis", "logins", "--unblock", "192.0.2.50", env=env()).code == 0
+    assert essai("bon").status_code == 200

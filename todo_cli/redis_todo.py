@@ -1212,3 +1212,143 @@ def resync_par_sous_processus():
     if r.returncode == 0:
         return True, ""
     return False, (r.stderr.strip().splitlines() or ["échec"])[-1]
+
+
+# ================================================================================================ tentatives de connexion (4.57.0)
+# `todo serve` compte les échecs d'authentification par adresse IP dans <préfixe>login:<ip> (fenêtre fixe) :
+#
+#   - avant de comparer le jeton : GET ; au-delà de `[redis] login_limit`, 429 + Retry-After (TTL de la clé), sans comparer
+#     le jeton (sinon un bon jeton passerait et l'attaquant verrait la différence) ;
+#   - jeton faux : MULTI, INCR, EXPIRE <login_window> NX, EXEC (la fenêtre part du premier échec ; la clé disparaît seule) ;
+#   - jeton bon : DEL, seulement si un compteur existait (pas d'écriture à chaque requête de l'API).
+#
+# `todo serve` est un processus durable : redis-py est importé une fois, au démarrage, et le client garde ses connexions
+# (≈ 0,2 ms par vérification en local). Redis injoignable : pas de limitation (on ne bloque jamais le propriétaire hors de son
+# interface), un avertissement dans le journal, puis plus d'essai pendant PAUSE_LIMITEUR secondes.
+DELAI_LIMITEUR = 0.3
+PAUSE_LIMITEUR = 60
+
+
+def cle_connexion(ip):
+    return f"{prefixe()}login:{ip}"
+
+
+class Limiteur:
+    """Compteur d'échecs d'authentification par IP (thread-safe : redis-py partage un pool de connexions)."""
+
+    def __init__(self, client, redis, limite, fenetre):
+        self.client, self.redis, self.limite, self.fenetre = client, redis, limite, fenetre
+        self._pause_jusqua = 0.0
+
+    def _possible(self):
+        return time.monotonic() >= self._pause_jusqua
+
+    def _panne(self, e):
+        self._pause_jusqua = time.monotonic() + PAUSE_LIMITEUR
+        journal.avertir("redis_login_unavailable", detail=f"{type(e).__name__} : {_raison(e)} ; limitation suspendue {PAUSE_LIMITEUR} s")
+
+    def etat(self, ip):
+        """(échecs, secondes de blocage restantes) ; (0, 0) si Redis ne répond pas (pas de limitation)."""
+        if not self._possible():
+            return 0, 0
+        try:
+            valeur = self.client.get(cle_connexion(ip))
+            echecs = int(valeur or 0)
+            if echecs < self.limite:
+                return echecs, 0
+            reste = self.client.ttl(cle_connexion(ip))
+            return echecs, max(1, int(reste) if reste and int(reste) > 0 else self.fenetre)
+        except (self.redis.exceptions.RedisError, OSError, ValueError) as e:
+            self._panne(e)
+            return 0, 0
+
+    def echec(self, ip):
+        """Un échec de plus ; retourne le nombre d'échecs dans la fenêtre (0 si Redis ne répond pas)."""
+        if not self._possible():
+            return 0
+        try:
+            pipe = self.client.pipeline(transaction=True)
+            pipe.incr(cle_connexion(ip))
+            pipe.expire(cle_connexion(ip), self.fenetre, nx=True)
+            echecs = int(pipe.execute()[0])
+        except (self.redis.exceptions.RedisError, OSError, ValueError) as e:
+            self._panne(e)
+            return 0
+        if echecs == self.limite:
+            journal.avertir("login_blocked", ip=ip, detail=f"{echecs} échecs ; bloquée {self.fenetre} s")
+        return echecs
+
+    def succes(self, ip):
+        try:
+            self.client.delete(cle_connexion(ip))
+        except (self.redis.exceptions.RedisError, OSError) as e:
+            self._panne(e)
+
+
+def limiteur_connexions():
+    """Le Limiteur de `todo serve`, ou None : connecteur désactivé, `login_limit` à 0, redis-py absent, adresse invalide.
+    Ne se connecte pas encore (la première vérification le fera) ; n'échoue jamais."""
+    if not actif() or reglages.obtenir("redis", "login_limit") <= 0:
+        return None
+    try:
+        redis = redis_()
+        c = cible()
+    except ErreurRedis as e:
+        journal.avertir("redis_login_disabled", detail=str(e))
+        print(f" ⚠️  Redis : limitation des tentatives de connexion désactivée ({e})", file=sys.stderr)
+        return None
+    client = redis.Redis(host=c.hote, port=c.port, db=c.base, username=c.utilisateur or None, password=c.mot_de_passe or None,
+                         ssl=c.tls, socket_timeout=DELAI_LIMITEUR, socket_connect_timeout=DELAI_LIMITEUR, decode_responses=True,
+                         **_sans_nouvel_essai(redis))
+    return Limiteur(client, redis, reglages.obtenir("redis", "login_limit"), reglages.obtenir("redis", "login_window"))
+
+
+def commande_connexions(debloquer=None, tout=False, fmt="text"):
+    """`redis logins` : adresses suivies (échecs, temps restant, bloquée ou non) ; `--unblock IP` / `--unblock-all`."""
+    if not _prerequis():
+        return False
+    limite = reglages.obtenir("redis", "login_limit")
+    debut = cle_connexion("")
+    lignes, retirees = [], []
+    try:
+        with connecter() as conn:
+            if debloquer:
+                if conn.client.delete(cle_connexion(debloquer)):
+                    retirees.append(debloquer)
+            for cle in conn.client.scan_iter(match=debut.replace("*", r"\*") + "*", count=100):
+                cle = _texte(cle)
+                ip = cle[len(debut):]
+                if tout:
+                    conn.client.delete(cle)
+                    retirees.append(ip)
+                    continue
+                echecs = int(_commande(conn, lambda r, cle=cle: r.get(cle), 0) or 0)
+                reste = int(_commande(conn, lambda r, cle=cle: r.ttl(cle), -1) or -1)
+                lignes.append({"ip": ip, "failures": echecs, "expires_in": reste if reste > 0 else None,
+                               "blocked": bool(limite) and echecs >= limite})
+    except ErreurRedis as e:
+        return _erreur(str(e), e.code)
+    if retirees:
+        journal.informer("redis_logins_unblocked", ips=retirees)
+    lignes.sort(key=lambda l: (-l["failures"], l["ip"]))
+    if fmt == "json":
+        print(json.dumps({"limit": limite, "window": reglages.obtenir("redis", "login_window"), "addresses": lignes,
+                          "unblocked": retirees}, indent=2, ensure_ascii=False))
+        return True
+    if fmt == "plain":
+        imprimer_plain([[l["ip"], l["failures"], l["expires_in"] or "", "blocked" if l["blocked"] else ""] for l in lignes])
+        return True
+    if debloquer and not retirees:
+        print(f" Aucun compteur pour {debloquer}.")
+    for ip in retirees:
+        print(f" 🔓 {ip} débloquée.")
+    if lignes:
+        print(tableau(["Adresse", "Échecs", "Expire dans", "État"],
+                      [[l["ip"], f"{l['failures']} / {limite}", f"{l['expires_in']} s" if l["expires_in"] else "-",
+                        "bloquée" if l["blocked"] else "suivie"] for l in lignes]))
+    elif not retirees:
+        print(f" Aucune adresse suivie ({debut}*) : aucun échec de connexion dans les {reglages.obtenir('redis', 'login_window')} "
+              "dernières secondes.")
+    if not limite:
+        print(f" {couleurs.CLR_DIM}Limitation désactivée ([redis] login_limit = 0).{couleurs.CLR_RESET}")
+    return True

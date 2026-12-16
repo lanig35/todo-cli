@@ -1058,7 +1058,8 @@ Un connecteur vers un serveur **Redis** (8.0 ou plus récent), avec la biblioth�
 4.53.0, des tâches **entrent par un stream par projet** (`todo:inbox:<projet>`) : un script, un automate ou `redis-cli`
 ajoute un message (texte en saisie rapide, ou JSON aux champs de l'API), et `todo redis listen` le range dans la boîte de
 réception. Depuis la 4.54.0, Redis peut tenir les **compteurs** de chaque projet (`todo:stats:<projet>`), comme l'état
-retenu sur MQTT. La limitation des tentatives de connexion suivra.
+retenu sur MQTT. Depuis la 4.57.0, `todo serve` **limite les tentatives de connexion** par adresse IP (`/login` et jeton
+de l'API) : au-delà de `[redis] login_limit` échecs (10) en `login_window` secondes (900), réponse 429.
 
 ```ini
 [redis]
@@ -1078,6 +1079,7 @@ todo redis listen                     # écouteur permanent : chaque message dev
 todo redis rejects                    # messages refusés, avec la raison ; --retry, --purge, --id
 todo config set redis.stats true      # compteurs par projet : HGETALL todo:stats:<projet>
 todo redis resync                     # les recalculer tous (todo redis listen le fait toutes les 30 s)
+todo redis logins                     # adresses suivies par la limitation des connexions ; --unblock IP, --unblock-all
 redis-cli --user domotique --askpass XADD todo:inbox:maison '*' text 'Arroser les plantes'   # sans todo
 ```
 

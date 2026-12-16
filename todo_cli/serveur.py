@@ -343,6 +343,11 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         app.config["SESSION_COOKIE_SECURE"] = True
     moteur = Moteur(delai)
     app.extensions["todo_moteur"] = moteur
+    limiteur = None
+    if reglages.obtenir("redis", "enabled") and reglages.obtenir("redis", "login_limit") > 0:
+        from . import redis_todo                     # redis-py importé une fois, au démarrage du serveur
+        limiteur = redis_todo.limiteur_connexions()
+    app.extensions["todo_limiteur"] = limiteur
     demarrage = time.time()          # pour GET /system (depuis quand ce serveur tourne)
 
     def repondre(donnees, statut=200, etag=None, **entetes):
@@ -399,6 +404,15 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             return None                      # l'interface web a sa propre garde (session) : voir web.py
         if request.path.startswith(PREFIXE + "/hooks/"):
             return None                      # webhook entrant : signé par le secret de la source, pas par le jeton (hooks_entrants)
+        ip = request.remote_addr or "?"
+        echecs = 0
+        if limiteur is not None:
+            echecs, reste = limiteur.etat(ip)
+            if reste:                        # bloquée : on ne compare même pas le jeton
+                r = repondre({"error": {"code": "too_many_attempts",
+                                        "message": f"trop d'échecs d'authentification depuis cette adresse ; réessayer dans {reste} s"}}, 429)
+                r.headers["Retry-After"] = str(reste)
+                return r
         fourni = request.headers.get("Authorization", "")
         schema, _, valeur = fourni.partition(" ")
         valeur = valeur.strip().encode()
@@ -406,9 +420,13 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         lecture = (schema.lower() == "bearer" and bool(jeton_lecture) and not complet
                    and hmac.compare_digest(valeur, jeton_lecture.encode()))
         if not complet and not lecture:
+            if limiteur is not None:
+                limiteur.echec(ip)
             r = repondre({"error": {"code": "unauthorized", "message": "jeton manquant ou invalide"}}, 401)
             r.headers["WWW-Authenticate"] = 'Bearer realm="todo"'
             return r
+        if echecs and limiteur is not None:
+            limiteur.succes(ip)              # bon jeton : le compteur de l'adresse repart à zéro
         if lecture and request.method not in _LECTURES:
             return repondre({"error": {"code": "read_only_token", "message": "ce jeton ne permet que la lecture ([server] read_token)"}}, 403)
         request.environ["todo.lecture_seule"] = lecture

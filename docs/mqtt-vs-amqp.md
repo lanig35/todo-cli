@@ -161,4 +161,4 @@ todo amqp rejects             # la seconde est dans todo.inconnu ; la première 
 ---
 
 Redis (4.53.0) est une troisième entrée de tâches, par les Streams : tableau comparatif des trois écouteurs dans
-[`redis.md`](redis.md#6-mqtt-rabbitmq-et-redis-pour-lentrée-de-tâches).
+[`redis.md`](redis.md#7-mqtt-rabbitmq-et-redis-pour-lentrée-de-tâches).

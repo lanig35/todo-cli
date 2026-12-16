@@ -167,6 +167,8 @@ class Redis:
         etat = self._commande("del", *noms, cles=noms)
         n = sum(1 for x in noms if etat["chaines"].pop(x, None) is not None or etat["streams"].pop(x, None) is not None
                 or etat["hashes"].pop(x, None) is not None)
+        for x in noms:
+            etat["expirations"].pop(x, None)
         _ecrire(etat)
         return n
 
@@ -280,6 +282,28 @@ class Redis:
         etat = self._commande("scan", "0", *(["MATCH", match] if match else []))
         cles = list(etat["chaines"]) + list(etat["streams"]) + list(etat["hashes"])
         return [c for c in cles if match is None or fnmatch.fnmatchcase(c, match.replace("\\*", "[*]"))]
+
+    # --------------------------------------------------------------------------------------- compteurs (4.57.0)
+    def incr(self, nom, quantite=1):
+        etat = self._commande("incr", nom, cles=(nom,))
+        valeur = int(etat["chaines"].get(nom, 0)) + quantite
+        etat["chaines"][nom] = str(valeur)
+        _ecrire(etat)
+        return valeur
+
+    def expire(self, nom, secondes, nx=False, xx=False, gt=False, lt=False):
+        etat = self._commande("expire", nom, secondes, *(["NX"] if nx else []), cles=(nom,))
+        if nom not in etat["chaines"] or (nx and nom in etat["expirations"]):
+            return False
+        etat["expirations"][nom] = int(secondes)
+        _ecrire(etat)
+        return True
+
+    def ttl(self, nom):
+        etat = self._commande("ttl", nom, cles=(nom,))
+        if nom not in etat["chaines"]:
+            return -2
+        return etat["expirations"].get(nom, -1)
 
     def pipeline(self, transaction=True):
         return _Pipeline(self, transaction)

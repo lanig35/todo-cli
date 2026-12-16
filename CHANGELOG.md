@@ -3,6 +3,42 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.57.0] - 2026-12-16
+
+**Redis : limiter les tentatives de connexion.** Quatrième branche de l'intégration Redis : `todo serve` compte les échecs
+d'authentification par adresse IP et refuse une adresse qui en accumule trop.
+
+### Ajouté
+
+- **`[redis] login_limit`** (10 ; 0 = pas de limitation) et **`login_window`** (900 s) : dès que le connecteur Redis est activé,
+  `todo serve` compte dans `todo:login:<ip>` les jetons faux reçus sur `/login` et par l'API. Au-delà de la limite, toute
+  requête de l'adresse reçoit **429** (`too_many_attempts` dans l'API, message « Trop d'essais… réessayez dans N min » sur la
+  page de connexion) avec `Retry-After`, **sans que le jeton soit comparé**.
+  - Fenêtre fixe à partir du premier échec : `INCR` puis `EXPIRE … NX` dans une transaction ; la clé disparaît seule.
+  - Bon jeton : le compteur est effacé (`DEL`), seulement s'il existait ; une requête ordinaire ne coûte qu'un `GET`.
+  - Un jeton de lecture n'est pas un échec, même quand une écriture est refusée (403). `/api/v1/health` et la documentation ne
+    sont pas comptés.
+  - `todo serve` importe redis-py une fois au démarrage et garde ses connexions (délai 0,3 s, aucun nouvel essai).
+  - Redis injoignable : pas de limitation, avertissement dans le journal (`redis_login_unavailable`), plus d'essai pendant 60 s ;
+    `/login` retrouve alors l'attente d'une seconde après un échec. Une adresse qui atteint la limite est notée
+    (`login_blocked`).
+- **`todo redis logins`** : adresses suivies (échecs, temps restant, bloquée ou non) ; `--unblock IP`, `--unblock-all`.
+- `docs/redis.md`, section « Les tentatives de connexion » (dont l'adresse IP derrière un proxy : `[server] proxy`) ;
+  description du jeton dans `openapi.json`.
+
+### Modifié
+
+- `/login` : avec Redis, plus d'attente d'une seconde après un jeton faux (elle immobilisait un fil du serveur) ; le compteur
+  la remplace.
+
+### Tests
+
+- `tests/test_redis_connexions.py` (16) : application Flask dans le processus du test avec le faux redis-py (qui connaît
+  maintenant `INCR`, `EXPIRE NX`, `TTL`) — blocage même avec le bon jeton, remise à zéro, pas d'écriture pour une requête
+  ordinaire, jeton de lecture, adresses indépendantes, fenêtre, `/login`, compteur partagé avec l'API, panne, réglages,
+  proxy et `X-Forwarded-For`, `todo redis logins`.
+- `tests/test_redis_serveur.py` (`-m redis`) : limitation contre un vrai Redis.
+
 ## [4.56.1] - 2026-12-16
 
 ### Corrigé
@@ -2215,6 +2251,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.57.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.57.0
 [4.56.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.56.1
 [4.56.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.56.0
 [4.55.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.55.0
