@@ -1377,7 +1377,8 @@ donc que le serveur lui-même (`'self'`). Pratique sur un réseau local sans Int
 
 `POST /api/v1/hooks/<source>` recopie dans un projet l'**état** d'éléments venus d'ailleurs, envoyés par un script dans un
 format neutre ; rien n'y est propre à GitHub. Premier usage : les issues d'un dépôt, qu'un script interroge avec `gh` à
-intervalle régulier et pousse en local, sans ouvrir le serveur à Internet (script d'exemple à venir dans `examples/hooks/`).
+intervalle régulier et pousse en local, sans ouvrir le serveur à Internet
+([`examples/hooks/github-issues.sh`](examples/hooks/github-issues.sh), plus bas).
 
 ```ini
 [inbound]
@@ -1402,6 +1403,20 @@ curl -sS -X POST http://127.0.0.1:8765/api/v1/hooks/github -H 'Content-Type: app
   écrasé : une tâche terminée à la main reste terminée tant que l'élément ne change pas d'état, un tag ajouté à la main reste.
 - **Renvoyer le même état ne fait rien** (pas de doublon) ; une **tâche supprimée à la main n'est jamais recréée**.
 - Réponse : `action` (`created`, `updated`, `unchanged`, `ignored`), `task`, `changes`. Historique : `add (via github)`.
+
+**Recopier les issues GitHub** (4.56.0) : [`examples/hooks/github-issues.sh`](examples/hooks/github-issues.sh) demande à
+`gh` les issues modifiées depuis son dernier passage (`state=all`, pull requests écartées) et les pousse au webhook ; un timer
+systemd le lance toutes les 10 minutes (`github-issues.service`, `github-issues.timer`, `github-issues.env.exemple`, à côté).
+
+```bash
+export GITHUB_REPO=lanig35/todo-cli                 # et TODO_INBOUND_SECRET_GITHUB, le même que pour todo serve
+sh examples/hooks/github-issues.sh --dry-run        # ce qui serait envoyé
+sh examples/hooks/github-issues.sh                  # github-issues : … 3 créée(s), 0 mise(s) à jour…
+```
+
+Filtres de GitHub dans `GITHUB_QUERY` (`assignee=lanig35&labels=bug`), texte des issues avec `GITHUB_WITH_BODY=1`, `--full`
+pour tout relire. La date de reprise n'avance que si tout est passé : GitHub ou todo injoignable, mauvais secret, le
+passage suivant recommence ; une issue refusée seule (titre trop long…) est signalée sans bloquer les autres.
 
 Format, règles et cas limites : [`docs/hooks-entrants.md`](docs/hooks-entrants.md).
 

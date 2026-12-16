@@ -22,6 +22,9 @@ secret =                                   # secret commun, facultatif (TODO_INB
   propre à une source ; sinon `[inbound] secret`, commun à toutes. **Sans secret, la source est refusée** (503 `no_secret`) :
   une source non signée n'est jamais acceptée. `config show` masque `[inbound] secret`.
 - Le projet doit exister (`todo project create todo-dev`) ; sinon 404 `unknown_project`.
+- **Changer `[inbound]` sans redémarrer** (depuis 4.56.0) : `todo serve` relit le fichier de configuration quand il a changé,
+  à la requête suivante du webhook. Les variables d'environnement (`TODO_INBOUND_SOURCES`, `TODO_INBOUND_SECRET_…`), elles,
+  ne sont lues qu'au démarrage du serveur : après les avoir changées, redémarrer `todo serve`.
 
 Pour un service systemd, mettre le secret dans un fichier d'environnement lisible par le seul compte du service :
 
@@ -130,3 +133,51 @@ reste de `todo serve`).
 Pour GitHub, le choix retenu est de **ne pas exposer** la machine : le script tourne à côté de `todo serve` et lui parle en
 local. Un vrai webhook GitHub (GitHub qui appelle todo) demanderait d'exposer le serveur à Internet (tunnel) et de traduire le
 JSON de GitHub dans le format neutre ; la logique d'application resterait la même.
+
+## 7. Recopier les issues GitHub : `examples/hooks/github-issues.sh`
+
+Le script d'exemple (4.56.0) tourne sur la machine de `todo serve`, à intervalle régulier :
+
+1. il lit la date de son dernier passage réussi (`~/.local/state/todo/github-<propriétaire>-<nom>.since` ; aucune la
+   première fois) ;
+2. il demande à `gh` les issues modifiées depuis (`gh api --paginate "repos/…/issues?state=all&since=…"`) et les met au
+   format neutre avec le jq intégré à `gh` : pull requests écartées (l'API `issues` les renvoie aussi), titre `#<numéro>
+   <titre>`, labels en tags (20 au plus), texte de l'issue en description si `GITHUB_WITH_BODY=1` ;
+3. il envoie chaque issue, signée (HMAC calculé par `python3`, le secret ne passe pas sur la ligne de commande) ;
+4. si tout est passé, il enregistre l'heure du **début** du passage moins 5 minutes (écart d'horloge avec GitHub) comme
+   prochaine date de reprise. Relire quelques issues deux fois ne coûte rien : todo ignore un état qu'il a déjà.
+
+| Réponse de todo | Le script |
+|---|---|
+| 200 / 201 | compte l'issue (créée, mise à jour, inchangée, ignorée) |
+| 400 / 422 (cette issue seulement : titre trop long…) | la signale et passe à la suivante ; la reprise avance |
+| 401, 404, 503, 5xx, serveur injoignable | s'arrête avec le code 1 ; la reprise **n'avance pas**, le passage suivant recommence |
+
+GitHub injoignable : code 1, la reprise n'avance pas non plus. Deux passages ne se chevauchent pas (`flock`).
+
+**Réglages** (variables d'environnement ; fichier `github-issues.env` pour le service) : `GITHUB_REPO` (obligatoire),
+`GITHUB_QUERY` (filtres de l'API GitHub, ajoutés à la requête : `assignee=lanig35`, `labels=bug`, `milestone=3`…),
+`GITHUB_WITH_BODY`, `TODO_URL` (défaut `http://127.0.0.1:8765`), `TODO_HOOK_SOURCE` (défaut `github`), le secret
+(`TODO_HOOK_SECRET`, sinon `TODO_INBOUND_SECRET_<SOURCE>`, la même variable que pour `todo serve`), `GITHUB_STATE_FILE`.
+Options : `--dry-run` (affiche les corps, n'envoie rien, n'avance pas la reprise), `--full` (tout relire).
+
+**Mise en place sur le Pi** (installation détaillée en tête de `github-issues.service`) :
+
+```bash
+todo project create todo-dev
+todo config set inbound.sources github=todo-dev
+# même secret pour todo serve (son fichier d'environnement) et pour le script (github-issues.env) :
+openssl rand -hex 24
+cp examples/hooks/github-issues.sh ~/.local/bin/ && chmod +x ~/.local/bin/github-issues.sh
+cp examples/hooks/github-issues.{service,timer} ~/.config/systemd/user/
+cp examples/hooks/github-issues.env.exemple ~/.config/todo/github-issues.env && chmod 600 ~/.config/todo/github-issues.env
+systemctl --user daemon-reload && systemctl --user enable --now github-issues.timer
+systemctl --user start github-issues && journalctl --user -u github-issues -n 20
+```
+
+`gh` doit être connecté pour le compte qui lance le service (`gh auth status`) ; si son jeton est dans un trousseau que le
+service ne voit pas, mettre `GH_TOKEN=…` dans `github-issues.env`. Dépôt public : aucun droit particulier ; dépôt privé :
+lecture des issues. Un passage sans changement coûte une requête à l'API GitHub (5 000 par heure pour un compte connecté).
+
+Même principe pour d'autres sources : un script qui sait lire la source (Gitea avec `tea` ou `curl`, un flux RSS, Home
+Assistant) et pousse le même format à `/api/v1/hooks/<source>`, avec sa propre ligne dans `[inbound] sources`.

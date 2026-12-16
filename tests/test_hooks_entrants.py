@@ -236,3 +236,19 @@ def test_config_show_masque_le_secret(todo):
     todo.config("[inbound]\nsources = github=gh\nsecret = tres-secret\n")
     sortie = todo("config", "show").texte
     assert "tres-secret" not in sortie and "github=gh" in sortie
+
+
+def test_config_set_pris_en_compte_sans_redemarrer(todo_gh, monkeypatch):
+    """Régression : `todo config set inbound.sources …` pendant que le serveur tourne (le fichier de configuration
+    était lu une seule fois, au premier réglage demandé)."""
+    for k in [k for k in os.environ if k.startswith("TODO_")]:
+        monkeypatch.delenv(k)
+    for k, v in todo_gh.env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("TODO_INBOUND_SECRET_GITHUB", SECRET)
+    c = serveur.creer_application(token="jeton", web=False).test_client()
+    assert envoyer(c, ISSUE).get_json()["error"]["code"] == "unknown_source"        # fichier lu, sans la source
+    assert todo_gh("config", "set", "inbound.sources", "github=gh").code == 0
+    assert envoyer(c, ISSUE).status_code == 201
+    assert todo_gh("config", "set", "inbound.sources", "autre=gh").code == 0
+    assert envoyer(c, plus_tard("11")).get_json()["error"]["code"] == "unknown_source"

@@ -956,7 +956,8 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
     @app.post(PREFIXE + "/hooks/<source>")
     def recevoir_element(source):
         """Webhook entrant générique : applique l'état d'un élément externe au projet de la source (voir hooks_entrants)."""
-        from . import hooks_entrants
+        from . import hooks_entrants, reglages
+        reglages.relire_si_change()               # `todo config set inbound.…` pris en compte sans redémarrer le serveur
         projet = hooks_entrants.sources().get(source) if hooks_entrants.RE_SOURCE.match(source) else None
         if projet is None:
             raise ErreurApi(404, "unknown_source", "source inconnue (réglage [inbound] sources)")

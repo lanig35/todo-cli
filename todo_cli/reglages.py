@@ -554,6 +554,22 @@ def convertir(reglage, texte):
 
 # --------------------------------------------------------------------------- fichier
 _cache = None
+_empreinte = None     # (date, taille) du fichier lu, pour relire_si_change()
+
+
+def relire_si_change():
+    """Oublie le fichier déjà lu si sa date ou sa taille ont changé depuis.
+
+    Pour les processus qui durent (`todo serve`) : un réglage changé par `todo config set` pendant qu'ils tournent est
+    pris en compte sans les redémarrer. Appelé là où c'est utile (webhook entrant), pas à chaque lecture d'un réglage."""
+    global _cache, _empreinte
+    try:
+        etat = os.stat(chemin_config())
+        empreinte = (etat.st_mtime_ns, etat.st_size)
+    except OSError:
+        empreinte = None
+    if empreinte != _empreinte:
+        _cache, _empreinte = None, empreinte
 
 
 def _charger_fichier():
@@ -561,17 +577,23 @@ def _charger_fichier():
     global _cache
     if _cache is not None:
         return _cache
-    _cache = {}
+    lu = _lire_fichier()           # dictionnaire complet d'un coup : un autre fil ne voit jamais une lecture à moitié faite
+    _cache = lu
+    return lu
+
+
+def _lire_fichier():
+    lu = {}
     chemin = chemin_config()
     if not os.path.isfile(chemin):
-        return _cache
+        return lu
     lecteur = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"), strict=False)
     try:
         with open(chemin, encoding="utf-8") as f:
             lecteur.read_file(f)
     except (configparser.Error, OSError, UnicodeDecodeError) as e:
         _avertir(f"Configuration {chemin} ignorée : {' '.join(str(e).split())}")
-        return _cache
+        return lu
 
     for section in lecteur.sections():
         nom_section = section.strip().lower()
@@ -588,10 +610,10 @@ def _charger_fichier():
                          + (f" (vouliez-vous dire '{proches[0]}' ?)" if proches else "") + ".")
                 continue
             try:
-                _cache[(nom_section, cle)] = convertir(reglage, valeur)
+                lu[(nom_section, cle)] = convertir(reglage, valeur)
             except ValueError as e:
                 _avertir(f"Configuration {chemin} : [{section}] {cle} ignorée : {e}.")
-    return _cache
+    return lu
 
 
 # --------------------------------------------------------------------------- résolution
