@@ -8,6 +8,7 @@ un Redis injoignable ne fait échouer aucune commande ordinaire. La base locale 
 | 4.52.0 | le connecteur : réglages `[redis]`, `todo redis ping`, `status`, `setup` |
 | 4.53.0 | l'**entrée de tâches** : un message ajouté au stream `todo:inbox:<projet>` devient une tâche de la boîte (`todo redis listen`, `send`, `rejects`) |
 | 4.54.0 | les **compteurs** de chaque projet dans `todo:stats:<projet>`, comme l'état retenu sur MQTT (`[redis] stats`, `todo redis resync`) |
+| 4.57.0 | la **limitation des tentatives de connexion** de `todo serve` (`/login` et jeton de l'API), par adresse IP (`todo redis logins`) |
 
 Ce document décrit la mise en place sur la machine qui porte la base (un Raspberry Pi qui fait tourner `todo serve`), puis
 l'entrée de tâches. Les exemples sont dans [`examples/redis/`](../examples/redis/).
@@ -143,6 +144,8 @@ todo redis status        # streams, messages en attente, rejets, présence de l'
 | `prefix` | `todo:` | début de toutes les clés |
 | `max_deliveries` | 5 | au-delà, un message en échec part dans les rejets |
 | `stats` | `false` | tenir les compteurs de chaque projet dans `todo:stats:<projet>` (section 5) |
+| `login_limit` | 10 | échecs d'authentification permis par adresse IP avant un refus 429 ; `0` = pas de limitation (section 6) |
+| `login_window` | 900 | secondes de la fenêtre de comptage, à partir du premier échec ; aussi la durée du blocage |
 
 ## 4. L'entrée de tâches
 
@@ -242,7 +245,33 @@ redis-cli --user lecteur --askpass HGETALL todo:stats:maison
 - **`todo redis listen`** lance ce `resync` toutes les 30 s, avec son propre compte : il rattrape une panne, et fait avancer
   `en_retard` et `aujourdhui` au passage de minuit, quand rien n'est modifié. Sans écouteur, un `resync` en cron fait l'affaire.
 
-## 6. MQTT, RabbitMQ et Redis pour l'entrée de tâches
+## 6. Les tentatives de connexion
+
+Dès que le connecteur est activé (et `login_limit` > 0), `todo serve` compte les **échecs d'authentification par adresse
+IP** — mauvais jeton sur `/login` (interface web) ou sur l'API (`Authorization: Bearer …`) — dans `todo:login:<ip>` :
+
+1. avant de comparer le jeton, il lit le compteur (`GET`) ; à partir de `login_limit`, il répond **429** avec `Retry-After`
+   (durée restante, `TTL`), **sans comparer le jeton** : sinon un bon jeton passerait et l'attaquant verrait la différence ;
+2. jeton faux : `INCR`, puis `EXPIRE <login_window> NX` dans la même transaction — la fenêtre part du premier échec, les
+   suivants ne la repoussent pas, et la clé disparaît seule ;
+3. jeton bon : `DEL` si un compteur existait (rien n'est écrit pour les requêtes ordinaires).
+
+```sh
+todo redis logins                         # adresses suivies : échecs, temps restant, bloquée ou non
+todo redis logins --unblock 192.168.1.30  # débloquer une adresse (dix fautes de frappe, TUI avec un jeton faux…)
+todo redis logins --unblock-all
+```
+
+- `todo serve` importe redis-py une fois, au démarrage, et garde ses connexions : environ 0,2 ms par vérification en local.
+- Un jeton de lecture (`[server] read_token`) n'est pas un échec, même quand une écriture est refusée (403).
+- **Redis injoignable** : pas de limitation (une panne ne doit pas fermer l'interface au propriétaire), un avertissement dans
+  le journal, plus d'essai pendant 60 s ; `/login` retrouve alors son ancienne attente d'une seconde après un échec.
+- **L'adresse IP** : sans proxy, celle de la connexion (impossible à falsifier). Derrière un proxy (nginx, Caddy…), réglez
+  `[server] proxy = true` : l'adresse vient alors de `X-Forwarded-For`. **Sans ce réglage, toutes les requêtes semblent
+  venir du proxy (127.0.0.1) : un seul attaquant bloquerait tout le monde.** Sans proxy, `X-Forwarded-For` est ignoré.
+- Aucun droit ACL nouveau : `INCR`, `EXPIRE`, `TTL`, `GET`, `DEL` font partie de `@read` / `@write` du compte `todo`.
+
+## 7. MQTT, RabbitMQ et Redis pour l'entrée de tâches
 
 | | `mqtt listen` | `amqp consume` | `redis listen` |
 |---|---|---|---|
@@ -258,9 +287,9 @@ redis-cli --user lecteur --askpass HGETALL todo:stats:maison
 Pub/Sub seul a été écarté pour l'entrée : il ne stocke rien et n'acquitte rien, un message publié pendant que l'écouteur est
 arrêté est perdu sans erreur. Comparaison détaillée de MQTT et RabbitMQ : [`mqtt-vs-amqp.md`](mqtt-vs-amqp.md).
 
-## 7. Tests
+## 8. Tests
 
-- `tests/test_redis.py`, `tests/test_redis_entree.py`, `tests/test_redis_compteurs.py` : faux redis-py
+- `tests/test_redis.py`, `tests/test_redis_entree.py`, `tests/test_redis_compteurs.py`, `tests/test_redis_connexions.py` : faux redis-py
   (`tests/faux_redis/`, placé devant le vrai par PYTHONPATH) ; pour l'envoi direct des compteurs, un faux serveur RESP sur un
   port local.
 - `tests/test_redis_serveur.py` : contre un vrai Redis, avec le vrai redis-py, si `TODO_TEST_REDIS_URL` désigne une base de

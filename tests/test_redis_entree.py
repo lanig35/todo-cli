@@ -76,7 +76,8 @@ def test_listen_cree_les_groupes_et_se_signale(todo, serveur):
     assert set(etat["streams"]) == {"todo:inbox:default", "todo:inbox:maison"}
     assert all("todo" in f["groupes"] for f in etat["streams"].values())
     assert ["set", "todo:listener:status"] == etat["commandes"][[c[0] for c in etat["commandes"]].index("set")][:2]
-    assert etat["expirations"]["todo:listener:status"] == 90
+    (pose,) = [c for c in etat["commandes"] if c[:2] == ["set", "todo:listener:status"]][:1]
+    assert pose[-2:] == ["EX", "90"]
     assert "todo:listener:status" not in etat["chaines"]                                 # arrêt propre : présence retirée
     assert evts[1]["event"] == "connected" and evts[1]["streams"] == ["todo:inbox:default", "todo:inbox:maison"]
 

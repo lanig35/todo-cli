@@ -1224,6 +1224,13 @@ def _args_redis_rejets(p):
                    help="Ne viser que le(s) rejet(s) dont l'identifiant (du rejet, du message ou du producteur) commence ainsi")
 
 
+def _args_redis_connexions(p):
+    _args_format(p)
+    g = p.add_mutually_exclusive_group()
+    g.add_argument('--unblock', dest='debloquer', metavar='IP', help="Effacer le compteur de cette adresse (débloquer)")
+    g.add_argument('--unblock-all', dest='tout', action='store_true', help="Effacer tous les compteurs")
+
+
 def _args_amqp_consommer(p):
     _args_format(p)
     p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N messages traités (essai)")
@@ -1463,6 +1470,8 @@ _GROUPES = [
          "Écouter les streams des projets en permanence : chaque message devient une tâche de la boîte (service systemd)", {}),
         ('send', 'redis_send', _args_redis_envoyer, "Ajouter une tâche au stream du projet (-p), texte ou JSON", {}),
         ('rejects', 'redis_rejects', _args_redis_rejets, "Messages refusés, avec la raison (--retry, --purge, --id)", {}),
+        ('logins', 'redis_logins', _args_redis_connexions,
+         "Adresses suivies par la limitation des tentatives de connexion ; --unblock IP, --unblock-all", {}),
         ('resync', 'redis_resync', _args_format,
          "Recalculer les compteurs de tous les projets dans <préfixe>stats:<projet> ([redis] stats)", {}),
     ]),
@@ -1646,7 +1655,8 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'mqtt_listen', 'amqp_check', 'amqp_setup', 'amqp_status', 'amqp_consume', 'amqp_send',
                         'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch',
                         'amqp_publish', 'amqp_ai_worker', 'redis_ping', 'redis_status', 'redis_setup',
-                        'redis_listen', 'redis_send', 'redis_rejects', 'redis_resync')
+                        'redis_listen', 'redis_send', 'redis_rejects', 'redis_resync',
+                        'redis_logins')
 
 
 def _mode_verrou(args):
@@ -1665,7 +1675,7 @@ def _mode_verrou(args):
         return None                    # seulement la liste des projets (des dossiers), jamais la base
     if c == 'amqp_consume':
         return None
-    if c in ('redis_ping', 'redis_status', 'redis_setup', 'redis_send', 'redis_rejects'):
+    if c in ('redis_ping', 'redis_status', 'redis_setup', 'redis_send', 'redis_rejects', 'redis_logins'):
         return None
     if c == 'redis_listen':
         return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
@@ -2255,6 +2265,8 @@ def main():
             succes = redis_todo.commande_rejets(args.ident, args.reessayer, args.supprimer, args.format)
         elif args.commande == 'redis_resync':
             succes = redis_todo.commande_resync(args.format)
+        elif args.commande == 'redis_logins':
+            succes = redis_todo.commande_connexions(args.debloquer, args.tout, args.format)
         else:
             succes = redis_todo.commande_installer(args.dry_run, args.format)
     elif args.commande.startswith('amqp_'):
