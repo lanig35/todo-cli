@@ -3,6 +3,32 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.56.0] - 2026-12-16
+
+**Recopier les issues GitHub dans un projet**, par le webhook entrant de 4.55.0, sans exposer le serveur à Internet ni
+ajouter de commande propre à GitHub : un script interroge GitHub avec `gh` et pousse en local.
+
+### Ajouté
+
+- **`examples/hooks/github-issues.sh`** (sh, `gh`, curl, python3) : demande les issues modifiées depuis le dernier passage
+  (`state=all`, `since`, pages suivies), écarte les pull requests, envoie chacune au format neutre (`#<numéro> <titre>`,
+  labels en tags, texte de l'issue avec `GITHUB_WITH_BODY=1`), signée ; résumé « n créée(s), n mise(s) à jour… ».
+  Réglages par l'environnement : `GITHUB_REPO`, `GITHUB_QUERY` (filtres de GitHub : `assignee=`, `labels=`…), `TODO_URL`,
+  `TODO_HOOK_SOURCE`, `TODO_HOOK_SECRET` ou `TODO_INBOUND_SECRET_<SOURCE>`, `GITHUB_STATE_FILE`. Options `--dry-run`,
+  `--full`.
+- Reprise sûre : la date du passage (son début, moins 5 minutes) n'est enregistrée que si tout est passé ; GitHub ou todo
+  injoignable, secret refusé : code 1 et le passage suivant recommence. Une issue refusée seule (400 / 422) est signalée
+  sans bloquer les autres. Pas de passages qui se chevauchent (`flock`). Secret jamais sur la ligne de commande.
+- **`github-issues.service`** et **`github-issues.timer`** (toutes les 10 minutes, service utilisateur systemd),
+  `github-issues.env.exemple`, `examples/hooks/README.md`.
+- Documentation : `docs/hooks-entrants.md` (section 7, mise en place sur le Pi), README.
+
+### Tests
+
+- `tests/test_exemple_github_issues.py` (6) : le script contre un vrai serveur, avec un faux `gh` dont le filtre passe par
+  le vrai `jq` — premier passage (PR écartée, issue fermée non créée), reprise, changements, même état renvoyé, `--dry-run`,
+  `--full`, filtres, mauvais secret, GitHub en panne, serveur injoignable, issue refusée, réglages manquants.
+
 ## [4.55.0] - 2026-12-15
 
 **Webhook entrant générique.** Une source extérieure (un script, Home Assistant, n8n…) pousse l'**état** de ses éléments dans un
@@ -2165,6 +2191,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.56.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.56.0
 [4.55.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.55.0
 [4.54.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.54.0
 [4.53.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.53.0

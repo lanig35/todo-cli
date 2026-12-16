@@ -1,0 +1,11 @@
+# Lance github-issues.service toutes les 10 minutes, et 2 minutes après le démarrage de la machine (rien n'est perdu
+# pendant un arrêt : le passage suivant relit tout ce qui a changé depuis le dernier passage réussi).
+[Unit]
+Description=todo-cli : recopie des issues GitHub toutes les 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

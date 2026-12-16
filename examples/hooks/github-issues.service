@@ -1,0 +1,25 @@
+# Un passage de github-issues.sh : recopie dans todo les issues GitHub modifiées depuis le passage précédent.
+# Lancé par github-issues.timer (service utilisateur systemd, sur la machine de `todo serve`).
+#
+# Installation :
+#   mkdir -p ~/.config/systemd/user ~/.config/todo ~/.local/bin
+#   cp github-issues.sh ~/.local/bin/ && chmod +x ~/.local/bin/github-issues.sh
+#   cp github-issues.service github-issues.timer ~/.config/systemd/user/
+#   cp github-issues.env.exemple ~/.config/todo/github-issues.env && chmod 600 ~/.config/todo/github-issues.env
+#   (remplir GITHUB_REPO et le secret)
+#   systemctl --user daemon-reload && systemctl --user enable --now github-issues.timer
+#   loginctl enable-linger "$USER"          # tourner sans session ouverte
+#   systemctl --user start github-issues    # un passage tout de suite
+#   journalctl --user -u github-issues      # ce qu'il a fait
+#
+# `gh` doit être connecté pour ce compte (`gh auth status`). Si son jeton est rangé dans un trousseau que le service ne voit
+# pas, mettre GH_TOKEN dans le fichier d'environnement.
+[Unit]
+Description=todo-cli : recopie des issues GitHub dans un projet (webhook entrant)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/todo/github-issues.env
+ExecStart=/bin/sh %h/.local/bin/github-issues.sh
