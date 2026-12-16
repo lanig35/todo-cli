@@ -396,6 +396,13 @@ REGLAGES = (
     Reglage("redis", "max_deliveries", "int", 5,
             "`todo redis listen` : au-delà de ce nombre de livraisons sans succès (base verrouillée…), un message part dans "
             "<préfixe>rejets.", minimum=1, maximum=100),
+    Reglage("inbound", "sources", "texte", "",
+            "Webhook entrant `POST /api/v1/hooks/<source>` : sources acceptées et projet de chacune, « source=projet » séparés "
+            "par des virgules (ex. github=todo-dev) ; vide = désactivé. Voir docs/hooks-entrants.md."),
+    Reglage("inbound", "secret", "texte", "",
+            "Secret commun du webhook entrant (signature `X-Todo-Signature: sha256=<HMAC-SHA256 du corps>`) ; "
+            "TODO_INBOUND_SECRET_<SOURCE> (ex. TODO_INBOUND_SECRET_GITHUB) donne un secret propre à une source, prioritaire. "
+            "Sans secret, la source est refusée."),
     Reglage("changes", "enabled", "bool", True,
             "Tient à jour le journal des changements (changes.jsonl, un par projet) : séquence ordonnée des tâches modifiées, "
             "sans leur contenu. Base du flux `todo changes` et de `GET /changes`."),

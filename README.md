@@ -1373,6 +1373,38 @@ serveur n'est pas sur `127.0.0.1`.
 (`todo_cli/static/vendor/`, avec leurs licences MIT et SIL OFL) et servis par `todo serve` ; la politique de sécurité des contenus (CSP) n'autorise
 donc que le serveur lui-même (`'self'`). Pratique sur un réseau local sans Internet, et aucune requête ne part vers un service extérieur. `[server] web = false` (ou `TODO_SERVER_WEB=0`) ne sert que l'API.
 
+### Webhook entrant : recopier des éléments externes (issues GitHub…)
+
+`POST /api/v1/hooks/<source>` recopie dans un projet l'**état** d'éléments venus d'ailleurs, envoyés par un script dans un
+format neutre ; rien n'y est propre à GitHub. Premier usage : les issues d'un dépôt, qu'un script interroge avec `gh` à
+intervalle régulier et pousse en local, sans ouvrir le serveur à Internet (script d'exemple à venir dans `examples/hooks/`).
+
+```ini
+[inbound]
+sources = github=todo-dev          # source=projet, séparés par des virgules ; vide = désactivé
+```
+
+```bash
+export TODO_INBOUND_SECRET_GITHUB="$(openssl rand -hex 24)"     # un secret par source (sinon [inbound] secret, commun)
+corps='{"id":"github:lanig35/todo-cli#145","title":"#145 Le menu déborde","state":"open",
+        "url":"https://github.com/lanig35/todo-cli/issues/145","tags":["bug"],"updated":"2026-12-15T19:40:00Z"}'
+sig=$(printf %s "$corps" | openssl dgst -sha256 -hmac "$TODO_INBOUND_SECRET_GITHUB" -r | cut -d' ' -f1)
+curl -sS -X POST http://127.0.0.1:8765/api/v1/hooks/github -H 'Content-Type: application/json' \
+     -H "X-Todo-Signature: sha256=$sig" --data-binary "$corps"
+```
+
+- **Pas de jeton** : la requête est signée (`X-Todo-Signature: sha256=<HMAC-SHA256 du corps>`, comme le webhook sortant) avec
+  le secret de la source, qui n'écrit que dans son projet. Sans secret, la source est refusée (503).
+- **Élément inconnu et ouvert** : tâche créée dans la **liste** du projet (pas dans la boîte), avec ses tags et le nom de la
+  source en tag ; l'adresse va dans la description. **Déjà fermé** : rien n'est créé (il le sera s'il est rouvert).
+- **Élément connu, `updated` plus récent** : seuls ses **changements** sont appliqués — titre, tags ajoutés ou retirés, tâche
+  terminée à la fermeture, rouverte à la réouverture (sortie de l'archive au besoin). Ce que vous avez fait dans todo n'est pas
+  écrasé : une tâche terminée à la main reste terminée tant que l'élément ne change pas d'état, un tag ajouté à la main reste.
+- **Renvoyer le même état ne fait rien** (pas de doublon) ; une **tâche supprimée à la main n'est jamais recréée**.
+- Réponse : `action` (`created`, `updated`, `unchanged`, `ignored`), `task`, `changes`. Historique : `add (via github)`.
+
+Format, règles et cas limites : [`docs/hooks-entrants.md`](docs/hooks-entrants.md).
+
 ### Déploiement (production) et OpenAPI
 
 `todo serve` est le serveur de développement de Flask. Pour un usage permanent : **gunicorn** (un seul processus, plusieurs

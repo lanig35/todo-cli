@@ -397,6 +397,8 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         moteur.contexte.debut = time.perf_counter()
         if not request.path.startswith(PREFIXE + "/") or request.path in (PREFIXE + "/health", PREFIXE + "/openapi.json", PREFIXE + "/docs"):
             return None                      # l'interface web a sa propre garde (session) : voir web.py
+        if request.path.startswith(PREFIXE + "/hooks/"):
+            return None                      # webhook entrant : signé par le secret de la source, pas par le jeton (hooks_entrants)
         fourni = request.headers.get("Authorization", "")
         schema, _, valeur = fourni.partition(" ")
         valeur = valeur.strip().encode()
@@ -950,6 +952,29 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             verifier_etag(id_, projet)
             resultat = moteur.ecrire(mots, projet, options, [id_])
         return resultat_ecriture(resultat)
+
+    @app.post(PREFIXE + "/hooks/<source>")
+    def recevoir_element(source):
+        """Webhook entrant générique : applique l'état d'un élément externe au projet de la source (voir hooks_entrants)."""
+        from . import hooks_entrants
+        projet = hooks_entrants.sources().get(source) if hooks_entrants.RE_SOURCE.match(source) else None
+        if projet is None:
+            raise ErreurApi(404, "unknown_source", "source inconnue (réglage [inbound] sources)")
+        secret = hooks_entrants.secret(source)
+        if not secret:
+            raise ErreurApi(503, "no_secret", f"aucun secret pour cette source ({hooks_entrants.variable_secret(source)} "
+                                              "ou [inbound] secret)")
+        if not hooks_entrants.verifier_signature(secret, request.get_data(), request.headers.get("X-Todo-Signature", "")):
+            raise ErreurApi(401, "invalid_signature", "signature X-Todo-Signature absente ou fausse")
+        try:
+            element = hooks_entrants.lire_element(corps_json())
+            moteur.contexte.via = source          # historique et journal : « via github »
+            with moteur.ecriture:
+                bilan = hooks_entrants.appliquer(moteur, source, projet, element)
+        except hooks_entrants.Refus as e:
+            raise ErreurApi(e.statut, e.code, e.message) from None
+        return repondre({"ok": True, "source": source, "project": projet, "id": element["id"], **bilan},
+                        201 if bilan["action"] == "created" else 200)
 
     if web:
         from . import web as interface

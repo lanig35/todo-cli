@@ -3,6 +3,38 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.55.0] - 2026-12-15
+
+**Webhook entrant générique.** Une source extérieure (un script, Home Assistant, n8n…) pousse l'**état** de ses éléments dans un
+format neutre ; todo le recopie dans un projet. Premier usage visé : répliquer les issues GitHub d'un dépôt, poussées en local
+par un script qui interroge GitHub avec `gh` (script d'exemple dans une prochaine branche), sans exposer le serveur à Internet.
+
+### Ajouté
+
+- **`POST /api/v1/hooks/<source>`** : corps `{"id", "title", "state", "url", "tags", "description", "updated"}` (`id`, `title`
+  et `updated` obligatoires). Élément inconnu et ouvert : tâche créée dans la **liste** du projet de la source (pas dans la
+  boîte), avec ses tags et le nom de la source en tag, l'adresse et la description dans la description. Élément connu et
+  `updated` plus récent : seuls ses changements sont appliqués — titre, tags ajoutés ou retirés, tâche terminée à la
+  fermeture (`done --force`), rouverte à la réouverture (sortie de l'archive au besoin). Réponse : `action` (`created`,
+  `updated`, `unchanged`, `ignored`), `task`, `changes`, `reason`.
+- Ce qui a été fait à la main n'est pas écrasé : une tâche terminée à la main reste terminée tant que l'élément ne change pas
+  d'état ; un tag ajouté à la main reste. Un élément inconnu déjà fermé n'est pas créé ; une tâche supprimée à la main n'est
+  jamais recréée ; renvoyer le même état ne fait rien.
+- **Signature au lieu du jeton** : `X-Todo-Signature: sha256=<HMAC-SHA256 du corps>` (comme le webhook sortant), avec le secret
+  de la source (`TODO_INBOUND_SECRET_<SOURCE>`, sinon `[inbound] secret`) ; sans secret, la source est refusée (503). Une
+  source n'écrit que dans son projet.
+- Réglages **`[inbound] sources`** (`source=projet`, séparés par des virgules ; vide = désactivé) et **`[inbound] secret`**
+  (masqué par `config show`).
+- Correspondances élément → tâche et dernier état reçu dans `entrees_externes.json`, dans le dossier du projet.
+- Écritures par le CLI, comme le reste de l'API : hooks, journal, sauvegardes, `undo`, historique `add (via github)`.
+- `docs/hooks-entrants.md`, section du README, route décrite dans `openapi.json` (étiquette « Webhook entrant »).
+
+### Tests
+
+- `tests/test_hooks_entrants.py` (29) : signature, sources, secrets, création, idempotence, changements, fermeture et
+  réouverture (archive comprise), tâche terminée ou supprimée à la main, validation du corps.
+- `tests/test_openapi.py` : la route est publique (signée, sans jeton).
+
 ## [4.54.0] - 2026-12-15
 
 **Redis : les compteurs de chaque projet.** Troisième branche de l'intégration Redis. Le document de conception prévoyait un
@@ -2133,6 +2165,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.55.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.55.0
 [4.54.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.54.0
 [4.53.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.53.0
 [4.52.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.52.1
