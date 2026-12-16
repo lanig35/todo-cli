@@ -3,6 +3,21 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.56.1] - 2026-12-16
+
+### Corrigé
+
+- `examples/hooks/github-issues.sh` : le premier passage (et `--full`) ne trouvait **aucune issue**. Il demandait
+  `since=1970-01-01T00:00:00Z`, et GitHub ne renvoie rien pour cet instant 0 (alors que `since=1970-01-02…` ou l'absence du
+  paramètre renvoient tout). Désormais, pas de paramètre `since` au premier passage. Les passages suivants n'étaient pas
+  touchés, mais aucun n'arrivait jusque-là avec des issues. Signalé par le propriétaire, essayé de bout en bout contre le vrai
+  dépôt (issue #148 recopiée, second passage sans rien à envoyer).
+
+### Tests
+
+- `tests/test_exemple_github_issues.py` : le premier passage et `--full` n'envoient pas de `since`. Le faux `gh` ne pouvait
+  pas montrer le comportement de GitHub ; il vérifie maintenant la requête envoyée.
+
 ## [4.56.0] - 2026-12-16
 
 **Recopier les issues GitHub dans un projet**, par le webhook entrant de 4.55.0, sans exposer le serveur à Internet ni
@@ -2200,6 +2215,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.56.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.56.1
 [4.56.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.56.0
 [4.55.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.55.0
 [4.54.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.54.0

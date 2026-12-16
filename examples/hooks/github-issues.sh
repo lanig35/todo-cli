@@ -70,7 +70,9 @@ if command -v flock >/dev/null 2>&1 && [ -z "${GITHUB_ISSUES_VERROU:-}" ]; then
     GITHUB_ISSUES_VERROU=1 exec flock -n -E 0 "$etat.lock" sh "$0" "$@"     # déjà en cours : on laisse faire
 fi
 
-since=1970-01-01T00:00:00Z
+# Premier passage (ou --full) : pas de paramètre since du tout. GitHub ne renvoie RIEN pour since=1970-01-01T00:00:00Z
+# (l'instant 0), constaté le 2026-12-16 : c'était la valeur par défaut de 4.56.0.
+since=
 if [ "$full" = 0 ] && [ -s "$etat" ]; then
     since=$(cat "$etat")
 fi
@@ -96,7 +98,8 @@ filtre=".[] | select(.pull_request | not) | {
     tags: ([.labels[].name] | .[0:20]),
     $corps_issue
     updated: .updated_at } | tojson"
-chemin="repos/$repo/issues?state=all&per_page=100&sort=updated&direction=asc&since=$since"
+chemin="repos/$repo/issues?state=all&per_page=100&sort=updated&direction=asc"
+[ -n "$since" ] && chemin="$chemin&since=$since"
 [ -n "${GITHUB_QUERY:-}" ] && chemin="$chemin&$GITHUB_QUERY"
 
 if ! "${GH:-gh}" api --paginate "$chemin" --jq "$filtre" > "$tmp/issues" 2> "$tmp/erreur"; then
@@ -105,7 +108,7 @@ fi
 
 if [ "$essai" = 1 ]; then
     cat "$tmp/issues"
-    log "$(wc -l < "$tmp/issues") issue(s) modifiée(s) depuis $since (essai : rien n'est envoyé)"
+    log "$(wc -l < "$tmp/issues") issue(s) modifiée(s) depuis ${since:-le début} (essai : rien n'est envoyé)"
     exit 0
 fi
 
@@ -147,4 +150,4 @@ done < "$tmp/issues"
 
 printf '%s\n' "$debut" > "$etat.tmp" && mv "$etat.tmp" "$etat"
 total=$((crees + maj + inchangees + ignorees + refusees))
-echo "github-issues : $repo depuis $since — $total issue(s) : $crees créée(s), $maj mise(s) à jour, $inchangees inchangée(s), $ignorees ignorée(s), $refusees refusée(s)"
+echo "github-issues : $repo depuis ${since:-le début} — $total issue(s) : $crees créée(s), $maj mise(s) à jour, $inchangees inchangée(s), $ignorees ignorée(s), $refusees refusée(s)"
