@@ -71,7 +71,7 @@ def test_premier_passage_puis_changements(github):
     taches = github.taches()
     assert list(taches) == ["#1 Le menu déborde"]                        # la PR écartée, l'issue fermée pas créée
     assert sorted(taches["#1 Le menu déborde"]["tags"]) == ["bug", "github"]
-    assert "since=1970-01-01T00:00:00Z" in github.appels()[0] and "state=all" in github.appels()[0]
+    assert "since=" not in github.appels()[0] and "state=all" in github.appels()[0]   # GitHub ne rend rien pour since=1970…
     reprise = github.etat.read_text().strip()
     assert reprise.endswith("Z") and reprise != "1970-01-01T00:00:00Z"
 
@@ -96,7 +96,7 @@ def test_full_et_dry_run(github):
     github.etat.parent.mkdir(parents=True, exist_ok=True)
     github.etat.write_text("2026-12-01T00:00:00Z\n")
     github.lancer("--full", GITHUB_QUERY="labels=bug")
-    assert "since=1970-01-01T00:00:00Z" in github.appels()[-1] and github.appels()[-1].count("&labels=bug") == 1
+    assert "since=" not in github.appels()[-1] and github.appels()[-1].count("&labels=bug") == 1
 
 
 def test_mauvais_secret_ou_github_en_panne_la_reprise_n_avance_pas(github):
