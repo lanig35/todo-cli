@@ -73,7 +73,7 @@ def _jour(valeur):
 
 def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None, archive_apres=None, archive_avant=None,
            anciennete=None, tags=None, un_tag=None, sans_tag=False, pas_tags=None, prios=None, pas_prios=None,
-           recurrente=None, cree_apres=None, cree_avant=None, ids=None, bloquee=None, fichiers=None, demarree=None, etapes=None,
+           recurrente=None, cree_apres=None, cree_avant=None, ids=None, bloquee=None, fichiers=None, demarree=None, en_cours=None, etapes=None,
            en_attente=None, aujourdhui=None):
     """Vrai si la tâche satisfait tous les filtres donnés (les filtres absents ne retiennent rien).
 
@@ -85,7 +85,8 @@ def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None,
     tags ; prios / pas_prios : priorité dans / hors de ces valeurs ; recurrente : True/False ; cree_* : bornes
     incluses sur la date de création ; ids : début de l'identifiant (l'un d'eux suffit) ; bloquee : True =
     à faire et en attente d'une dépendance, False = à faire et prête (voir dependances.annoter) ; fichiers : True = au moins
-    une pièce jointe, False = aucune ; demarree : True = démarrée (champ `demarree` renseigné), False = jamais démarrée ;
+    une pièce jointe, False = aucune ; demarree : True = démarrée (champ `demarree` renseigné, terminée ou non), False = jamais démarrée ;
+    en_cours : True = à faire et démarrée, False = tout le reste ;
     etapes : `none` (aucune étape), `open` (au moins une étape à cocher), `done` (des étapes, toutes cochées) ;
     en_attente : True = masquée jusqu'à sa date de début (à faire, `date_debut` à venir), False = visible ; `aujourdhui` : date de référence.
     """
@@ -118,6 +119,8 @@ def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None,
     if fichiers is not None and bool(t.get('pieces_jointes')) != fichiers:
         return False
     if demarree is not None and bool(t.get('demarree')) != demarree:
+        return False
+    if en_cours is not None and (t['statut'] == STATUT_A_FAIRE and bool(t.get('demarree'))) != en_cours:
         return False
     if etapes is not None and etat_etapes(t) != etapes:
         return False

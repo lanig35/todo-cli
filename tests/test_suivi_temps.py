@@ -222,9 +222,69 @@ def test_filtres_started(deux):
     assert [l[5] for l in plain(todo, "list", "--started")] == ["Rapport"]
     assert [l[5] for l in plain(todo, "list", "--not-started")] == ["Courses"]
     assert todo("list", "--started", "--not-started").code == 2
+    assert todo("list", "--started", "--was-started").code == 2
+    assert todo("list", "--was-started", "--not-started").code == 2
     todo("done", a)
-    assert [l[5] for l in plain(todo, "list", "--started", "--status", "done")] == ["Rapport"]
-    assert plain(todo, "list", "--started", "--status", "todo") == []     # « en cours » = démarrée et à faire
+    # « en cours » = démarrée et à faire : une tâche terminée n'en fait plus partie (4.59.0)
+    assert plain(todo, "list", "--started") == []
+    assert plain(todo, "list", "--started", "--status", "done") == []
+    assert plain(todo, "list", "--started", "--status", "todo") == []
+    # --was-started : démarrée un jour, terminée ou non
+    assert [l[5] for l in plain(todo, "list", "--was-started", "--status", "done")] == ["Rapport"]
+
+
+def test_was_started_garde_les_terminees_et_les_en_cours(deux):
+    todo, a, b = deux
+    todo("task", "start", a, b)
+    todo("done", b)
+    assert [l[5] for l in plain(todo, "list", "--started")] == ["Rapport"]
+    assert [l[5] for l in plain(todo, "list", "--status", "done", "--was-started")] == ["Courses"]
+    assert sorted(l[5] for l in plain(todo, "list", "--status", "todo", "--was-started")) == ["Rapport"]
+
+
+def test_colonne_state_et_status_inchange(deux):
+    todo, a, b = deux
+    colonnes = ("--columns", "id,state,status,title")
+    assert {l[3]: l[1:3] for l in plain(todo, "list", *colonnes)} == {"Rapport": ["todo", "todo"], "Courses": ["todo", "todo"]}
+    todo("task", "start", a)
+    # `status` garde son contrat (todo / done) ; `state` distingue les tâches en cours
+    assert {l[3]: l[1:3] for l in plain(todo, "list", *colonnes)} == {"Rapport": ["doing", "todo"], "Courses": ["todo", "todo"]}
+    todo("done", a)
+    assert [l[1:] for l in plain(todo, "list", "--status", "done", *colonnes)] == [["done", "done", "Rapport"]]
+
+
+def test_show_indique_en_cours(deux):
+    todo, a, b = deux
+    assert "À faire" in todo("show", a).sortie
+    todo("task", "start", a)
+    sortie = todo("show", a).sortie
+    assert "En cours" in sortie and "À faire" not in sortie
+    todo("done", a)
+    assert "Terminée" in todo("show", a).sortie
+    assert todo("show", a, "--format", "plain").sortie.count("statut\tdone") == 1     # le format plain ne change pas
+
+
+def test_api_started_et_was_started(todo, monkeypatch):
+    import os
+    from todo_cli import serveur
+    todo("add", "Rapport")
+    todo("add", "Courses")
+    ids = {t: todo.id_de(t) for t in ("Rapport", "Courses")}
+    todo("task", "start", ids["Rapport"], ids["Courses"])
+    todo("done", ids["Courses"])
+    for k in [k for k in os.environ if k.startswith("TODO_")]:
+        monkeypatch.delenv(k)
+    for k, v in todo.env.items():
+        monkeypatch.setenv(k, v)
+    c = serveur.creer_application(token="x", web=False).test_client()
+    h = {"Authorization": "Bearer x"}
+
+    def titres(requete):
+        return sorted(t["titre"] for t in c.get(requete, headers=h).get_json()["tasks"])
+
+    assert titres("/api/v1/tasks?started=1") == ["Rapport"]
+    assert titres("/api/v1/tasks?was_started=1&status=done") == ["Courses"]
+    assert c.get("/api/v1/tasks?started=1&was_started=1", headers=h).status_code == 400
 
 
 def test_colonne_started(deux):

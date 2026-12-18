@@ -3,6 +3,36 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.59.0] - 2026-12-18
+
+**Tâches « en cours » : un filtre et un affichage cohérents.** `task start` ne change toujours pas le statut (`A FAIRE` /
+`TERMINE` : aucun troisième statut stocké) ; « en cours » se déduit (à faire et démarrée) et s'affiche désormais comme tel.
+Première étape, sans toucher au format des données, d'une réflexion plus large sur le cycle de vie des tâches.
+
+### Modifié
+
+- **`--started` ne retourne plus que les tâches en cours** (à faire et démarrées). Il retournait aussi les tâches terminées qui
+  avaient été démarrées, ce qui obligeait à écrire `--started --status todo`. `--not-started` ne change pas.
+  - Même changement pour le paramètre `started` de `GET /api/v1/tasks` et des routes qui l'acceptent.
+  - Pour l'ancien comportement : `--was-started` (ou `was_started=1` dans l'API).
+  - `--started --status todo` donne le même résultat qu'avant ; `--started --status done` ne retourne plus rien
+    (utiliser `--was-started --status done`).
+- `todo show` affiche **« [▶] En cours »** pour une tâche à faire et démarrée (la sortie `--format plain` / `json` ne change pas).
+
+### Ajouté
+
+- **`--was-started`** : tâches qui ont été démarrées, terminées ou non. Incompatible avec `--started` et `--not-started`.
+- **Colonne `state`** pour `--columns` (`ÉTAT`) : `todo`, `doing` ou `done`. La colonne `status` garde ses valeurs `todo` / `done`.
+- Paramètre `was_started` de l'API (décrit dans `openapi.json`).
+
+### Compatibilité
+
+- Aucune migration : le champ `demarree` et le statut stocké sont inchangés (base, export/import, synchronisation, JSON, MQTT,
+  RabbitMQ, webhook, web et TUI).
+- Les scripts qui appelaient `list --started` pour retrouver aussi des tâches terminées doivent passer à `--was-started`.
+- Webhook entrant (4.58.0) : une tâche démarrée par `started: true` (carte *In progress* d'un tableau GitHub) est désormais
+  affichée « en cours » et retournée par `--started`.
+
 ## [4.58.0] - 2026-12-18
 
 **La colonne d'un tableau GitHub démarre ou arrête la tâche.** Demande du propriétaire : son tableau d'issues a les colonnes
@@ -2280,6 +2310,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.59.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.59.0
 [4.58.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.58.0
 [4.57.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.57.0
 [4.56.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.56.1

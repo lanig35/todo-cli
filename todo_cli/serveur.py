@@ -37,7 +37,7 @@ _PROGRAMME = "from todo_cli.cli import executer; executer()"
 # Paramètres de filtre de GET /tasks (et de /next, /agenda pour ceux qui y existent) -> option du CLI
 _FILTRES_VALEUR = ("status", "search", "search_in", "tag", "any_tag", "not_tag", "prio", "not_prio", "created_after",
                    "created_before", "done_after", "done_before", "due_before", "due_after", "sort", "limit", "start", "steps")
-_FILTRES_BOOLEENS = ("no_tag", "overdue", "today", "no_due", "blocked", "ready", "started", "not_started", "recurring",
+_FILTRES_BOOLEENS = ("no_tag", "overdue", "today", "no_due", "blocked", "ready", "started", "was_started", "not_started", "recurring",
                      "no_recurring", "has_notes", "no_notes", "has_files", "no_files", "waiting", "with_waiting", "all_projects")
 PAS_SURVEILLANCE = changements.PAS_SURVEILLANCE      # secondes entre deux regards sur le journal (long polling)
 _ENTIERS = ("limit", "start", "days", "n")
