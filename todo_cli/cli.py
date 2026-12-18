@@ -120,7 +120,8 @@ def _args_filtres_notes(p):
     p.add_argument('--steps', choices=['open', 'done', 'none'], default=None,
                    help="Selon la checklist : open (étapes restant à cocher), done (toutes cochées), none (aucune étape)")
     g = p.add_mutually_exclusive_group()
-    g.add_argument('--started', action='store_true', help="Seulement les tâches démarrées (`task start` ; avec --status todo : les tâches en cours)")
+    g.add_argument('--started', action='store_true', help="Seulement les tâches en cours : à faire et démarrées (`task start`)")
+    g.add_argument('--was-started', action='store_true', help="Seulement les tâches qui ont été démarrées, terminées ou non (les terminées : --was-started --status done)")
     g.add_argument('--not-started', action='store_true', help="Seulement les tâches jamais démarrées")
 
 
@@ -190,8 +191,12 @@ def _filtres_communs(args, archive=False, sans_prio=False):
         f['notes'] = bool(args.has_notes)
     if args.has_files or args.no_files:
         f['fichiers'] = bool(args.has_files)
-    if args.started or args.not_started:
-        f['demarree'] = bool(args.started)
+    if args.started:
+        f['en_cours'] = True
+    if getattr(args, 'was_started', False):
+        f['demarree'] = True
+    if args.not_started:
+        f['demarree'] = False
     if args.steps:
         f['etapes'] = args.steps
     if not archive:     # tâches masquées jusqu'à leur date de début : exclues, sauf --waiting (elles seules) ou --with-waiting
@@ -229,12 +234,12 @@ def _args_archive_filtres(p):
 
 
 def _filtres_archive_actifs(args):
-    return any([*(getattr(args, a) for a in _ATTRS_SELECTION), args.has_notes, args.no_notes, args.has_files, args.no_files, args.steps, args.started, args.not_started, args.done_after, args.done_before,
+    return any([*(getattr(args, a) for a in _ATTRS_SELECTION), args.has_notes, args.no_notes, args.has_files, args.no_files, args.steps, args.started, getattr(args, 'was_started', False), args.not_started, args.done_after, args.done_before,
                 args.archived_after, args.archived_before, args.sort, args.limit, args.start, args.columns])
 
 
 _ATTRS_LOT = ('status', 'search', 'search_in', 'overdue', 'today', 'due_before', 'due_after', 'no_due', 'blocked', 'ready',
-              'has_notes', 'no_notes', 'has_files', 'no_files', 'steps', 'started', 'not_started', 'waiting', 'done_after', 'done_before',
+              'has_notes', 'no_notes', 'has_files', 'no_files', 'steps', 'started', 'was_started', 'not_started', 'waiting', 'done_after', 'done_before',
               *_ATTRS_SELECTION)
 
 
@@ -337,7 +342,7 @@ def _colonnes(valeur):
 
 def _args_colonnes(p):
     p.add_argument('--columns', type=_colonnes, default=None, metavar='COLONNES',
-                   help="Colonnes des formats table et plain, séparées par des virgules, dans cet ordre : id, status, prio, due, "
+                   help="Colonnes des formats table et plain, séparées par des virgules, dans cet ordre : id, status, state, prio, due, "
                         "wait, tags, title, notes, files, started, created, done, archived, recurrence, description, after, blocked. L'id est toujours présent "
                         "(placé en tête s'il manque). Défaut : id,status,prio,due,tags,title,notes (ou [general] columns)")
 
@@ -1327,7 +1332,7 @@ def _args_vue_renommer(p):
 _RAPPEL_DEFAUTS = dict(limit=None, soon=None, once_a_day=False, write_status=False, disable=False, enable=False, status=False)
 _ARCHIVE_DEFAUTS = dict(ids=[], anciennete=None, tags_archive=None, purge=False, lister=False, search=None, search_in=None, yes=False, pager=None, format=None,
                      tag=None, any_tag=None, no_tag=False, not_tag=None, prio=None, not_prio=None, recurring=False,
-                     no_recurring=False, created_after=None, created_before=None, filtre_id=None, has_notes=False, no_notes=False, has_files=False, no_files=False, steps=None, started=False, not_started=False, done_after=None, done_before=None,
+                     no_recurring=False, created_after=None, created_before=None, filtre_id=None, has_notes=False, no_notes=False, has_files=False, no_files=False, steps=None, started=False, was_started=False, not_started=False, done_after=None, done_before=None,
                      archived_after=None, archived_before=None, sort=None, limit=None, start=None, columns=None, with_total=False)
 
 # (groupe, aide, [(verbe, canon, constructeur, aide, valeurs par défaut)])

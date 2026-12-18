@@ -96,7 +96,12 @@ def afficher_tache(id_recherche, fmt="text"):
 
     maintenant = datetime.now().date()
     a_faire = t['statut'] == STATUT_A_FAIRE
-    statut = f"{couleurs.CLR_TODO}[⏳] À faire{couleurs.CLR_RESET}" if a_faire else f"{couleurs.CLR_DONE}[✅] Terminée{couleurs.CLR_RESET}"
+    if not a_faire:
+        statut = f"{couleurs.CLR_DONE}[✅] Terminée{couleurs.CLR_RESET}"
+    elif t['demarree']:
+        statut = f"{couleurs.CLR_TODO}[▶] En cours{couleurs.CLR_RESET}"
+    else:
+        statut = f"{couleurs.CLR_TODO}[⏳] À faire{couleurs.CLR_RESET}"
     couleur_prio = couleurs.CLR_P_HIGH if t['priorite'] == "high" else couleurs.CLR_P_MED if t['priorite'] == "medium" else couleurs.CLR_P_LOW
 
     if t['date_echeance']:

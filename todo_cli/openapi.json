@@ -482,7 +482,15 @@
           {
             "name": "started",
             "in": "query",
-            "description": "Démarrées.",
+            "description": "En cours (à faire et démarrées).",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "was_started",
+            "in": "query",
+            "description": "Démarrées, terminées ou non (avec `status=done` : les terminées qui avaient été démarrées).",
             "schema": {
               "type": "boolean"
             }

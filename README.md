@@ -229,7 +229,7 @@ Options de `list` :
 | `--has-notes`, `--no-notes` | tâches qui ont au moins une note, ou aucune |
 | `--has-files`, `--no-files` | tâches qui ont au moins une pièce jointe, ou aucune |
 | `--steps open\|done\|none` | checklist : étapes restant à cocher, toutes cochées, ou aucune étape (voir « Étapes ») |
-| `--started`, `--not-started` | tâches démarrées (`task start`), ou jamais démarrées ; avec `--status todo` : les tâches en cours |
+| `--started`, `--was-started`, `--not-started` | tâches **en cours** (à faire et démarrées par `task start`) ; tâches qui ont été démarrées, terminées ou non (`--was-started --status done` : les terminées) ; tâches jamais démarrées |
 | `--waiting`, `--with-waiting` | seulement les tâches masquées jusqu'à leur date de début, ou les inclure (sinon elles sont absentes ; voir « Date de début ») |
 | `--done-after DATE`, `--done-before DATE` | terminées à partir de / au plus tard à cette date, **incluse** (voir ci-dessous) |
 | `--sort alpha\|status\|priority\|due` | critère de tri |
@@ -1782,12 +1782,16 @@ todo task start a1b2c3 --at 14:30           # rattrape un oubli : 14:30 aujourd'
 todo task start --tag pro --not-started     # par filtre, comme `done` (aperçu --dry-run, confirmation en lot)
 todo task unstart a1b2c3                    # annule un démarrage posé par erreur
 todo done a1b2c3                            # termine : le délai démarrage → fin est connu
-todo list --started --status todo           # les tâches en cours
+todo list --started                         # les tâches en cours (à faire et démarrées)
+todo list --was-started --status done       # les tâches terminées qui avaient été démarrées
 todo report active                          # ... avec le temps écoulé, la plus ancienne d'abord
 todo report cycle --since 1m --by tag       # délais moyen, médian, min et max des tâches terminées, par tag
 ```
 
-- **Pas de nouveau statut** : « en cours » se déduit (démarrée et pas terminée). Le contrat `todo` / `done` ne change pas, et
+- **Pas de nouveau statut** : « en cours » se déduit (démarrée et pas terminée) ; `--started` ne retourne donc que les tâches à
+  faire et démarrées (avant 4.59.0, il retournait aussi les terminées : utilisez `--was-started`). `show` affiche « En cours »,
+  et la colonne `state` de `--columns` vaut `todo`, `doing` ou `done`. Le contrat `todo` / `done` (colonne `status`, champ
+  `statut`) ne change pas, et
   terminer une tâche jamais démarrée reste possible (aucun délai n'est alors calculé).
 - **`--at`** : `HH:MM` (aujourd'hui) ou une date **passée** suivie de `HH:MM` (`hier`, `AAAA-MM-JJ`, `3d` = il y a 3 jours) ;
   un instant futur est refusé. Une tâche déjà démarrée garde son instant : `unstart` puis `start --at` pour le corriger.
