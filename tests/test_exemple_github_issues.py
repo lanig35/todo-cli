@@ -20,8 +20,9 @@ FAUX_GH = r"""#!/bin/sh
 [ "$1 $2" = "api --paginate" ] || { echo "appel inattendu : $*" >&2; exit 3; }
 printf '%s\n' "$3" >> "$FAUX_LOG"
 [ -n "${FAUX_ECHEC:-}" ] && { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+case $3 in */fields*) donnees=$FAUX_CHAMPS ;; */items*) donnees=$FAUX_ELEMENTS ;; *) donnees=$FAUX_ISSUES ;; esac
 filtre=; while [ $# -gt 0 ]; do [ "$1" = --jq ] && filtre=$2; shift; done
-exec jq -r "$filtre" "$FAUX_ISSUES"
+exec jq -r "$filtre" "$donnees"
 """
 
 
@@ -49,8 +50,18 @@ def github(hote, tmp_path, monkeypatch):  # noqa: F811
         def issues(self, *liste):
             (tmp_path / "issues.json").write_text(json.dumps(list(liste)))
 
+        def tableau(self, *elements, champs=None):
+            """Réponses de l'API REST des projets (format de la documentation GitHub)."""
+            champs = champs if champs is not None else [
+                {"id": 101, "name": "Title", "data_type": "title"},
+                {"id": 456, "name": "Status", "data_type": "single_select",
+                 "options": [{"id": "o1", "name": {"raw": n, "html": n}} for n in ("Backlog", "In progress", "Done")]}]
+            (tmp_path / "champs.json").write_text(json.dumps(champs))
+            (tmp_path / "elements.json").write_text(json.dumps(list(elements)))
+
         def lancer(self, *args, **env):
             e = {**os.environ, "GH": str(gh), "FAUX_ISSUES": str(tmp_path / "issues.json"), "FAUX_LOG": str(self.log),
+                 "FAUX_CHAMPS": str(tmp_path / "champs.json"), "FAUX_ELEMENTS": str(tmp_path / "elements.json"),
                  "GITHUB_REPO": "o/r", "TODO_URL": hote.url, "GITHUB_STATE_FILE": str(self.etat), **env}
             return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True, env=e, timeout=120)
 
@@ -134,3 +145,80 @@ def test_secret_par_todo_hook_secret_et_autre_source(github, monkeypatch):
     github.issues(issue(2, "B"))
     r = github.lancer(TODO_HOOK_SECRET=SECRET, TODO_INBOUND_SECRET_GITHUB="")
     assert r.returncode == 0 and "1 créée(s)" in r.stdout
+
+
+# ---------------------------------------------------------------- mode tableau (GITHUB_PROJECT, 4.58.0)
+def element(contenu, colonne=None, maj="2026-12-18T10:00:00Z", type_="Issue", depot="o/r", archive=None):
+    contenu = {**contenu, "repository_url": f"https://api.github.com/repos/{depot}"}
+    champs = [] if colonne is None else [
+        {"id": 456, "name": "Status", "data_type": "single_select",
+         "value": {"id": "x", "name": {"raw": colonne, "html": colonne}, "color": "BLUE"}}]
+    return {"id": 9, "node_id": "PVTI_x", "content_type": type_, "content": contenu, "fields": champs,
+            "created_at": maj, "updated_at": maj, "archived_at": archive}
+
+
+def test_tableau_colonnes(github):
+    github.tableau(
+        element(issue(1, "En cours", maj="2026-12-15T10:00:00Z"), "In progress", maj="2026-12-18T09:00:00Z"),
+        element(issue(2, "Au backlog"), "Backlog"),
+        element(issue(3, "Sans colonne")),
+        element(issue(4, "Autre dépôt"), "In progress", depot="o/autre"),
+        element(issue(5, "Brouillon"), "In progress", type_="DraftIssue"),
+        element(issue(6, "Archivé"), "In progress", archive="2026-12-01T00:00:00Z"))
+    r = github.lancer("--dry-run", GITHUB_PROJECT="3")
+    assert r.returncode == 0, r.stderr
+    envois = {e["id"]: e for e in map(json.loads, r.stdout.splitlines())}
+    assert set(envois) == {"github:o/r#1", "github:o/r#2", "github:o/r#3"}
+    assert envois["github:o/r#1"]["started"] is True
+    assert envois["github:o/r#1"]["updated"] == "2026-12-18T09:00:00Z"         # la colonne a bougé après l'issue
+    assert envois["github:o/r#2"]["started"] is False
+    assert "started" not in envois["github:o/r#3"]
+    appels = github.appels()
+    assert appels[0] == "users/o/projectsV2/3/fields?per_page=100"
+    assert appels[1] == "users/o/projectsV2/3/items?per_page=100&fields=456"
+
+
+def test_tableau_de_bout_en_bout(github):
+    i = issue(1, "Le menu déborde")
+    github.tableau(element(i, "Backlog"))
+    assert "1 créée(s)" in github.lancer(GITHUB_PROJECT="3").stdout
+    assert not github.taches()["#1 Le menu déborde"].get("demarree")
+    github.tableau(element(i, "In progress", maj="2026-12-18T11:00:00Z"))
+    assert "1 mise(s) à jour" in github.lancer(GITHUB_PROJECT="3").stdout
+    assert github.taches()["#1 Le menu déborde"].get("demarree")
+    assert "1 inchangée(s)" in github.lancer(GITHUB_PROJECT="3").stdout        # tout relu, rien de neuf
+    github.tableau(element(i, "Done", maj="2026-12-18T12:00:00Z"))
+    github.lancer(GITHUB_PROJECT="3")
+    t = github.taches()["#1 Le menu déborde"]
+    assert not t.get("demarree") and t["statut"] == "A FAIRE"                  # arrêtée, pas terminée (issue ouverte)
+
+
+def test_tableau_colonnes_choisies_et_organisation(github):
+    github.tableau(element(issue(1, "A"), "Doing"), element(issue(2, "B"), "In progress"),
+                   champs=[{"id": 77, "name": "Étape", "data_type": "single_select"}])
+    r = github.lancer("--dry-run", GITHUB_PROJECT="12", GITHUB_PROJECT_KIND="orgs", GITHUB_PROJECT_OWNER="acme",
+                      GITHUB_STATUS_FIELD="Étape", GITHUB_STARTED_STATUSES="doing, Review")
+    assert r.returncode == 0, r.stderr
+    assert github.appels()[0].startswith("orgs/acme/projectsV2/12/fields")
+    assert "fields=77" in github.appels()[1]
+    envois = [json.loads(ligne) for ligne in r.stdout.splitlines()]
+    assert [e.get("started") for e in envois] == [None, None]                  # pas de champ « Étape » dans les éléments
+
+
+def test_tableau_champ_renomme(github):
+    i = issue(1, "A")
+    el = element(i, "Doing")
+    el["fields"][0]["name"] = "Étape"
+    github.tableau(el, champs=[{"id": 456, "name": "Étape", "data_type": "single_select"}])
+    r = github.lancer("--dry-run", GITHUB_PROJECT="3", GITHUB_STATUS_FIELD="Étape", GITHUB_STARTED_STATUSES="doing")
+    assert json.loads(r.stdout)["started"] is True
+
+
+def test_tableau_erreurs(github):
+    github.tableau(champs=[{"id": 1, "name": "Title"}, {"id": 2, "name": "Priority"}])
+    r = github.lancer(GITHUB_PROJECT="3")
+    assert r.returncode == 2 and "Title,Priority" in r.stderr
+    assert github.lancer(GITHUB_PROJECT="trois").returncode == 2
+    assert github.lancer(GITHUB_PROJECT="3", GITHUB_PROJECT_KIND="equipe").returncode == 2
+    r = github.lancer(GITHUB_PROJECT="3", FAUX_ECHEC="1")
+    assert r.returncode == 1 and "read:project" in r.stderr

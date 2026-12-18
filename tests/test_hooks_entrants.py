@@ -252,3 +252,76 @@ def test_config_set_pris_en_compte_sans_redemarrer(todo_gh, monkeypatch):
     assert envoyer(c, ISSUE).status_code == 201
     assert todo_gh("config", "set", "inbound.sources", "autre=gh").code == 0
     assert envoyer(c, plus_tard("11")).get_json()["error"]["code"] == "unknown_source"
+
+
+# ---------------------------------------------------------------- started (4.58.0) : colonne « In progress » d'un tableau
+def demarree(todo, id_):
+    return todo("show", "-p", "gh", id_, "--format", "json").json().get("demarree")
+
+
+def test_started_a_la_creation(client, todo_gh):
+    r = envoyer(client(), {**ISSUE, "started": True})
+    assert r.get_json()["changes"] == ["created", "started"]
+    assert demarree(todo_gh, r.get_json()["task"])
+
+
+def test_started_seulement_quand_il_change(client, todo_gh):
+    c = client()
+    id_ = envoyer(c, {**ISSUE, "started": False}).get_json()["task"]
+    assert not demarree(todo_gh, id_)
+    assert envoyer(c, plus_tard("11", started=True)).get_json()["changes"] == ["started"]       # Backlog → In progress
+    assert demarree(todo_gh, id_)
+    assert todo_gh("task", "unstart", "-p", "gh", id_, "-y").code == 0                       # arrêtée à la main
+    assert envoyer(c, plus_tard("12", started=True, title="#145 Autre")).get_json()["changes"] == ["title"]
+    assert not demarree(todo_gh, id_)                                                          # pas redémarrée
+    assert todo_gh("task", "start", "-p", "gh", id_, "-y").code == 0
+    assert envoyer(c, plus_tard("13", started=False, title="#145 Autre")).get_json()["changes"] == ["stopped"]  # Backlog, Done
+    assert not demarree(todo_gh, id_)
+    assert taches(todo_gh)[id_]["statut"] == "A FAIRE"
+
+
+def test_started_absent_ne_change_rien(client, todo_gh):
+    c = client()
+    id_ = envoyer(c, {**ISSUE, "started": True}).get_json()["task"]
+    assert envoyer(c, plus_tard("11", title="#145 Sans avis")).get_json()["changes"] == ["title"]
+    assert demarree(todo_gh, id_)
+    r = envoyer(c, plus_tard("12", started=False, title="#145 Sans avis"))
+    assert r.get_json()["changes"] == ["stopped"]                 # le dernier connu reste True
+
+
+def test_premier_started_faux_ne_fait_rien_si_jamais_recu(client, todo_gh):
+    c = client()
+    id_ = envoyer(c, ISSUE).get_json()["task"]                    # envoyé sans started (version 4.55 du script)
+    assert todo_gh("task", "start", "-p", "gh", id_, "-y").code == 0
+    assert envoyer(c, plus_tard("11", started=False)).get_json()["changes"] == []
+    assert demarree(todo_gh, id_)
+
+
+def test_fermer_et_arreter_ensemble(client, todo_gh):
+    c = client()
+    id_ = envoyer(c, {**ISSUE, "started": True}).get_json()["task"]
+    assert envoyer(c, plus_tard("11", state="closed", started=False)).get_json()["changes"] == ["stopped", "done"]
+    t = taches(todo_gh)[id_]
+    assert t["statut"] == "TERMINE" and not t.get("demarree")
+
+
+def test_rouvrir_en_cours(client, todo_gh):
+    c = client()
+    id_ = envoyer(c, {**ISSUE, "started": True}).get_json()["task"]
+    envoyer(c, plus_tard("11", state="closed"))                   # fermée sans avis sur started
+    assert envoyer(c, plus_tard("12", state="open", started=True)).get_json()["changes"] == ["reopened", "started"]
+    assert demarree(todo_gh, id_) and taches(todo_gh)[id_]["statut"] == "A FAIRE"
+
+
+def test_pas_de_demarrage_d_une_tache_terminee_a_la_main(client, todo_gh):
+    c = client()
+    id_ = envoyer(c, ISSUE).get_json()["task"]
+    assert todo_gh("done", "-p", "gh", id_).code == 0
+    r = envoyer(c, plus_tard("11", started=True))
+    assert r.status_code == 200 and r.get_json()["changes"] == []
+    assert taches(todo_gh)[id_]["statut"] == "TERMINE"
+
+
+def test_started_doit_etre_un_booleen(client):
+    r = envoyer(client(), {**ISSUE, "started": "yes"})
+    assert (r.status_code, r.get_json()["error"]["code"]) == (400, "invalid_body")

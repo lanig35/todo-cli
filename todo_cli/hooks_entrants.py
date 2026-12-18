@@ -4,9 +4,10 @@ Premier usage : les issues GitHub d'un dépôt, poussées par un script qui inte
 Rien ici n'est propre à GitHub : la source envoie un **état** dans un format neutre, et todo l'applique.
 
     {"id": "github:lanig35/todo-cli#145", "title": "#145 …", "state": "open" | "closed",
-     "url": "https://…", "tags": ["bug"], "description": "…", "updated": "2026-12-15T19:40:00Z"}
+     "url": "https://…", "tags": ["bug"], "description": "…", "started": true | false,
+     "updated": "2026-12-15T19:40:00Z"}
 
-Seuls `id`, `title` et `updated` sont obligatoires (`state` vaut `open` par défaut).
+Seuls `id`, `title` et `updated` sont obligatoires (`state` vaut `open` par défaut ; `started` absent = sans avis).
 
 Règles (décisions du 2026-12-15) :
   - élément inconnu et ouvert : la tâche est créée **dans la liste** du projet de la source (pas dans la boîte), avec les tags
@@ -14,7 +15,8 @@ Règles (décisions du 2026-12-15) :
   - élément inconnu et déjà fermé : rien n'est créé (un premier passage sur tout l'historique ne crée pas des dizaines de
     tâches terminées) ; il sera créé s'il est rouvert ;
   - élément connu et `updated` plus récent : seuls les **changements** de l'élément sont appliqués — titre modifié, tags
-    ajoutés ou retirés, fermé (tâche terminée) ou rouvert (tâche rouverte, sortie de l'archive au besoin) ; ce qui a été fait
+    ajoutés ou retirés, fermé (tâche terminée) ou rouvert (tâche rouverte, sortie de l'archive au besoin), `started` passé
+    à vrai (`task start`) ou à faux (`task unstart`, « arrêter », depuis 4.58.0) ; ce qui a été fait
     à la main dans todo n'est pas écrasé : une tâche terminée à la main reste terminée tant que l'élément ne change pas d'état ;
   - `updated` identique ou plus ancien : rien (renvoyer le même état ne crée jamais de doublon) ;
   - tâche supprimée à la main : elle n'est jamais recréée.
@@ -43,7 +45,7 @@ FICHIER = "entrees_externes.json"
 RE_SOURCE = re.compile(r"^[a-z][a-z0-9_-]{0,19}$")
 MAX_ID, MAX_TITRE, MAX_DESCRIPTION, MAX_URL = 200, 500, 4000, 1000
 MAX_TAGS, MAX_TAG = 20, 50
-_CHAMPS = {"id", "title", "state", "url", "tags", "description", "updated"}
+_CHAMPS = {"id", "title", "state", "url", "tags", "description", "updated", "started"}
 
 
 class Refus(Exception):
@@ -146,10 +148,13 @@ def lire_element(corps):
     description = (description or "").strip()
     if len(description) > MAX_DESCRIPTION:
         raise Refus(422, "too_long", f"« description » dépasse {MAX_DESCRIPTION} caractères")
+    demarre = corps.get("started")
+    if demarre is not None and not isinstance(demarre, bool):
+        raise Refus(400, "invalid_body", "« started » vaut true ou false")
     if "updated" not in corps:
         raise Refus(422, "invalid_date", "« updated » est obligatoire")
     return {"id": id_, "titre": titre, "etat": etat, "url": url, "tags": tags, "description": description,
-            "maj": _date(corps["updated"])}
+            "demarre": demarre, "maj": _date(corps["updated"])}
 
 
 # ---------------------------------------------------------------------------------------------------------- correspondances
@@ -180,9 +185,11 @@ def ecrire_correspondances(projet, donnees):
     os.replace(temporaire, chemin)
 
 
-def _entree(element, tache, supprimee=False):
+def _entree(element, tache, supprimee=False, ancienne=None):
+    """Dernier état reçu ; `started` absent de l'envoi = on garde le dernier connu."""
+    demarre = element["demarre"] if element["demarre"] is not None else (ancienne or {}).get("demarre")
     return {"tache": tache, "titre": element["titre"], "tags": element["tags"], "etat": element["etat"],
-            "maj": element["maj"].isoformat().replace("+00:00", "Z"), "supprimee": supprimee}
+            "demarre": demarre, "maj": element["maj"].isoformat().replace("+00:00", "Z"), "supprimee": supprimee}
 
 
 # ---------------------------------------------------------------------------------------------------------- application
@@ -238,8 +245,12 @@ def appliquer(moteur, source, projet, element):
             enregistrer(_entree(element, None))
             return {"action": "ignored", "task": None, "changes": [], "reason": "closed"}
         tache = _creer(moteur, source, projet, element)
+        changements = ["created"]
+        if element["demarre"]:
+            moteur.ecrire(["task", "start"], projet, ["-y"], [tache])
+            changements.append("started")
         enregistrer(_entree(element, tache))
-        return {"action": "created", "task": tache, "changes": ["created"]}
+        return {"action": "created", "task": tache, "changes": changements}
 
     tache = ancienne["tache"]
     if ancienne.get("supprimee"):
@@ -249,7 +260,7 @@ def appliquer(moteur, source, projet, element):
 
     lieu, actuelle = _trouver(moteur, projet, tache)
     if lieu is None:                                  # supprimée à la main : jamais recréée
-        enregistrer(_entree(element, tache, supprimee=True))
+        enregistrer(_entree(element, tache, supprimee=True, ancienne=ancienne))
         return {"action": "ignored", "task": None, "changes": [], "reason": "deleted"}
 
     changements = []
@@ -258,6 +269,8 @@ def appliquer(moteur, source, projet, element):
     titre_change = element["titre"] != ancienne.get("titre")
     rouvrir = element["etat"] == "open" and ancienne.get("etat") == "closed"
     fermer = element["etat"] == "closed" and ancienne.get("etat") == "open"
+    demarrer = element["demarre"] is True and ancienne.get("demarre") is not True     # None = jamais reçu
+    arreter = element["demarre"] is False and ancienne.get("demarre") is True
 
     if rouvrir and lieu == "archive":
         code, _, erreur = moteur.lancer(["archive", "restore"], projet, fin=[tache])
@@ -279,11 +292,22 @@ def appliquer(moteur, source, projet, element):
             changements.append("tags_removed")
         moteur.ecrire(["task", "edit"], projet, options, [tache])
     termine = (actuelle or {}).get("statut") == "TERMINE"
+    demarree = bool((actuelle or {}).get("demarree"))
+    if arreter and lieu == "liste" and demarree:          # avant `done`, qui garde la date de démarrage
+        moteur.ecrire(["task", "unstart"], projet, ["-y"], [tache])
+        changements.append("stopped")
+        demarree = False
     if fermer and lieu == "liste" and not termine:
         moteur.ecrire(["done"], projet, ["-y", "--force"], [tache])
         changements.append("done")
+        termine = True
     if rouvrir and termine:
-        moteur.ecrire(["task", "undone"], projet, ["-y"], [tache])
+        moteur.ecrire(["task", "undone"], projet, ["-y"], [tache])   # `undone` efface aussi le démarrage
         changements.append("reopened")
-    enregistrer(_entree(element, tache))
+        termine, demarree = False, False
+        demarrer = demarrer or element["demarre"] is True     # rouverte alors qu'elle est en cours chez la source
+    if demarrer and lieu == "liste" and not termine and not demarree:
+        moteur.ecrire(["task", "start"], projet, ["-y"], [tache])
+        changements.append("started")
+    enregistrer(_entree(element, tache, ancienne=ancienne))
     return {"action": "updated" if changements else "unchanged", "task": tache, "changes": changements}

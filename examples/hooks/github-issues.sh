@@ -19,6 +19,17 @@
 #                      la même variable que celle de todo serve
 #   GITHUB_STATE_FILE  date du dernier passage (défaut ~/.local/state/todo/github-<propriétaire>-<nom>.since)
 #
+# Tableau GitHub Projects (facultatif, depuis 4.58.0) : la colonne d'une issue démarre ou arrête la tâche.
+#   GITHUB_PROJECT          numéro du tableau (dans son adresse : github.com/users/<propriétaire>/projects/<numéro>) ;
+#                           avec ce réglage, le script lit les issues **du tableau** (toutes à chaque passage) au lieu de
+#                           celles du dépôt : activer l'ajout automatique des issues au tableau (workflow « Auto-add »)
+#   GITHUB_PROJECT_OWNER    propriétaire du tableau (défaut : celui du dépôt)
+#   GITHUB_PROJECT_KIND     users (défaut) ou orgs, selon que le tableau appartient à un compte ou à une organisation
+#   GITHUB_STATUS_FIELD     champ des colonnes (défaut Status)
+#   GITHUB_STARTED_STATUSES colonnes « en cours », séparées par des virgules (défaut In progress) : started=true ;
+#                           toute autre colonne (Backlog, Done…) : started=false ; sans colonne : pas d'avis
+#   Le jeton de gh doit avoir la portée read:project (gh auth refresh -s read:project).
+#
 # Options : --full (tout relire, sans tenir compte du dernier passage), --dry-run (afficher ce qui serait envoyé).
 # Code de sortie : 0 si tout est passé (des issues refusées une à une par todo sont signalées sans bloquer), 1 si GitHub ou
 # todo n'ont pas répondu ou ont refusé la source : la date de reprise n'avance pas, le passage suivant recommence.
@@ -32,7 +43,7 @@ for arg in "$@"; do
     case $arg in
         --full) full=1 ;;
         --dry-run) essai=1 ;;
-        -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "github-issues : option inconnue : $arg" >&2; exit 2 ;;
     esac
 done
@@ -88,6 +99,51 @@ if [ "${GITHUB_WITH_BODY:-0}" = 1 ]; then
 else
     corps_issue=''
 fi
+projet=${GITHUB_PROJECT:-}
+if [ -n "$projet" ]; then
+    # ---- Mode tableau : les éléments du tableau (API REST des projets), avec la valeur de la colonne.
+    case $projet in ''|*[!0-9]*) log "GITHUB_PROJECT doit être un numéro de tableau : $projet"; exit 2 ;; esac
+    genre=${GITHUB_PROJECT_KIND:-users}
+    case $genre in users|orgs) ;; *) log "GITHUB_PROJECT_KIND vaut users ou orgs : $genre"; exit 2 ;; esac
+    base="$genre/${GITHUB_PROJECT_OWNER:-${repo%%/*}}/projectsV2/$projet"
+    # Noms en JSON (guillemets, accents) pour les mettre tels quels dans les filtres jq.
+    nom_champ=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "${GITHUB_STATUS_FIELD:-Status}")
+    en_cours=$(python3 -c 'import json, sys
+print(json.dumps([c.strip().lower() for c in sys.argv[1].split(",") if c.strip()]))' "${GITHUB_STARTED_STATUSES:-In progress}")
+    # 1. Identifiant du champ des colonnes : l'API ne rend que les champs demandés par leur identifiant.
+    if ! "${GH:-gh}" api --paginate "$base/fields?per_page=100" --jq '.[] | [.id, .name] | @tsv' > "$tmp/champs" 2> "$tmp/erreur"; then
+        log "GitHub n'a pas répondu pour le tableau $base : $(cat "$tmp/erreur")"
+        log "(portée read:project ? gh auth refresh -s read:project ; tableau d'organisation ? GITHUB_PROJECT_KIND=orgs)"
+        exit 1
+    fi
+    champ=$(python3 -c 'import json, sys
+nom = json.loads(sys.argv[1])
+for ligne in open(sys.argv[2], encoding="utf-8"):
+    ident, _, libelle = ligne.rstrip("\n").partition("\t")
+    if libelle == nom:
+        print(ident); break' "$nom_champ" "$tmp/champs")
+    if [ -z "$champ" ]; then
+        log "pas de champ $nom_champ dans le tableau ; champs : $(cut -f2 "$tmp/champs" | paste -sd, -)"; exit 2
+    fi
+    # 2. Les éléments : issues de ce dépôt seulement (pas les brouillons, les PR, ni les éléments archivés du tableau).
+    #    La colonne d'une issue peut changer sans que l'issue change : updated = la plus récente des deux dates.
+    # shellcheck disable=SC2016   # les $colonne… sont des variables jq, pas du shell
+    filtre='.[] | select(.content_type == "Issue" and .archived_at == null)
+        | select((.content.repository_url // "") | endswith("/repos/'"$repo"'"))
+        | ([.fields[]? | select(.name == '"$nom_champ"') | .value | select(. != null)
+            | (if type == "object" then (.name // .raw // null) else . end)
+            | (if type == "object" then .raw else . end)] | first) as $colonne
+        | .updated_at as $maj_element | .content
+        | {id: "github:'"$repo"'#\(.number)", title: "#\(.number) \(.title)", state: .state, url: .html_url,
+           tags: ([.labels[]?.name] | .[0:20]), '"$corps_issue"'
+           updated: ([.updated_at, $maj_element] | max)}
+        + (if $colonne == null then {} else
+             {started: ('"$en_cours"' | any(.[]; . == ($colonne | tostring | ascii_downcase)))} end)
+        | tojson'
+    chemin="$base/items?per_page=100&fields=$champ"
+    since=
+    origine="le tableau n°$projet"
+else
 # Une ligne JSON par issue, au format neutre du webhook. L'API « issues » renvoie aussi les pull requests : écartées.
 # state=all pour voir les fermetures ; since = modifiées depuis le dernier passage.
 filtre=".[] | select(.pull_request | not) | {
@@ -101,6 +157,8 @@ filtre=".[] | select(.pull_request | not) | {
 chemin="repos/$repo/issues?state=all&per_page=100&sort=updated&direction=asc"
 [ -n "$since" ] && chemin="$chemin&since=$since"
 [ -n "${GITHUB_QUERY:-}" ] && chemin="$chemin&$GITHUB_QUERY"
+origine="${since:-le début}"
+fi
 
 if ! "${GH:-gh}" api --paginate "$chemin" --jq "$filtre" > "$tmp/issues" 2> "$tmp/erreur"; then
     log "GitHub n'a pas répondu : $(cat "$tmp/erreur")"; exit 1
@@ -108,7 +166,7 @@ fi
 
 if [ "$essai" = 1 ]; then
     cat "$tmp/issues"
-    log "$(wc -l < "$tmp/issues") issue(s) modifiée(s) depuis ${since:-le début} (essai : rien n'est envoyé)"
+    log "$(wc -l < "$tmp/issues") issue(s) lue(s) depuis $origine (essai : rien n'est envoyé)"
     exit 0
 fi
 
@@ -150,4 +208,4 @@ done < "$tmp/issues"
 
 printf '%s\n' "$debut" > "$etat.tmp" && mv "$etat.tmp" "$etat"
 total=$((crees + maj + inchangees + ignorees + refusees))
-echo "github-issues : $repo depuis ${since:-le début} — $total issue(s) : $crees créée(s), $maj mise(s) à jour, $inchangees inchangée(s), $ignorees ignorée(s), $refusees refusée(s)"
+echo "github-issues : $repo depuis $origine — $total issue(s) : $crees créée(s), $maj mise(s) à jour, $inchangees inchangée(s), $ignorees ignorée(s), $refusees refusée(s)"

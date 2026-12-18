@@ -63,6 +63,7 @@ X-Todo-Signature: sha256=<HMAC-SHA256 hexadécimal du corps brut, avec le secret
 | `url` | non | Adresse de l'élément (http ou https), écrite dans la description à la création. |
 | `tags` | non | Liste de tags (20 au plus) ; mis en minuscules, virgules remplacées par des espaces. |
 | `description` | non | Texte écrit dans la description, à la création seulement (4 000 caractères au plus). |
+| `started` | non | `true` : tâche démarrée ; `false` : démarrage annulé (« arrêtée ») ; absent : sans avis (depuis 4.58.0). |
 
 Un champ inconnu est refusé (400), comme dans le reste de l'API. **Pas de jeton** : la signature le remplace, et le jeton de
 l'API (qui ouvre tout) n'a pas à être confié au script.
@@ -96,7 +97,11 @@ Changements appliqués, chacun **seulement s'il a changé chez la source** depui
 - tags ajoutés ou retirés → `--add-tag` / `--remove-tag` (`tags_added`, `tags_removed`) ; les tags ajoutés à la main dans todo
   restent ;
 - `open` → `closed` : tâche terminée (`done --force` : la fermeture fait foi, même s'il reste des étapes) (`done`) ;
-- `closed` → `open` : tâche rouverte (`reopened`), sortie de l'archive d'abord si elle y était (`restored`).
+- `closed` → `open` : tâche rouverte (`reopened`), sortie de l'archive d'abord si elle y était (`restored`) ;
+- `started` passé à `true` : `task start` (`started`), sauf si la tâche est terminée ou déjà démarrée ; passé à `false` :
+  `task unstart` (`stopped`), avant la fermeture s'il y en a une (la tâche terminée n'a plus de date de démarrage).
+  `started` absent garde la dernière valeur connue ; un premier `false` après des envois sans `started` ne fait rien
+  (todo ne sait pas qui a démarré la tâche). Une tâche rouverte alors que l'élément est `started: true` est redémarrée.
 
 Conséquence voulue : **ce qui a été fait à la main n'est pas écrasé**. Une tâche terminée à la main alors que l'issue reste
 ouverte n'est pas rouverte tant que l'issue ne change pas d'état ; un titre retouché dans todo n'est remplacé que si le titre
@@ -178,6 +183,36 @@ systemctl --user start github-issues && journalctl --user -u github-issues -n 20
 `gh` doit être connecté pour le compte qui lance le service (`gh auth status`) ; si son jeton est dans un trousseau que le
 service ne voit pas, mettre `GH_TOKEN=…` dans `github-issues.env`. Dépôt public : aucun droit particulier ; dépôt privé :
 lecture des issues. Un passage sans changement coûte une requête à l'API GitHub (5 000 par heure pour un compte connecté).
+
+### Avec un tableau GitHub Projects : la colonne démarre ou arrête la tâche (4.58.0)
+
+Avec `GITHUB_PROJECT=<numéro du tableau>` (le numéro est dans l'adresse : `github.com/users/<compte>/projects/<numéro>`), le
+script lit les **éléments du tableau** par l'API REST des projets, au lieu des issues du dépôt, et envoie `started` selon la
+colonne :
+
+| Colonne (champ `Status`) | `started` | Effet dans todo |
+|---|---|---|
+| In progress (`GITHUB_STARTED_STATUSES`) | `true` | tâche démarrée |
+| toute autre : Backlog, Ready, In review, Done… | `false` | démarrage annulé (tâche « arrêtée ») |
+| aucune colonne | absent | rien |
+
+La fermeture de l'issue reste ce qui **termine** la tâche. Passer la carte en *Done* l'arrête seulement ; pour qu'elle soit
+aussi terminée, activer dans le tableau le workflow « Auto-close issue » (une carte passée en Done ferme l'issue), ou fermer
+l'issue.
+
+- **Toutes les issues du tableau à chaque passage** : déplacer une carte ne change pas la date de l'issue, `since` ne
+  verrait rien. todo n'applique que ce qui a changé (`updated` = la plus récente de la date de l'issue et de celle de
+  l'élément du tableau). Seules les issues **présentes sur le tableau** sont recopiées : activer le workflow « Auto-add to
+  project » du tableau pour y ajouter les nouvelles issues du dépôt. Les brouillons, les pull requests, les issues d'autres
+  dépôts et les éléments archivés du tableau sont écartés.
+- **Portée du jeton** : `read:project` en plus de `repo` (`gh auth refresh -s read:project`). Jeton fine-grained : « Projects :
+  Read-only » (compte ou organisation) et « Issues : Read-only ».
+- Réglages : `GITHUB_PROJECT_OWNER` (défaut : propriétaire du dépôt), `GITHUB_PROJECT_KIND` (`users` ou `orgs`),
+  `GITHUB_STATUS_FIELD` (défaut `Status`), `GITHUB_STARTED_STATUSES` (défaut `In progress`, plusieurs séparés par des
+  virgules, sans tenir compte des majuscules).
+- Vérifier avant d'activer : `sh github-issues.sh --dry-run` avec `GITHUB_PROJECT` : une ligne par issue du tableau, avec
+  `"started": true` pour celles de la colonne In progress. Puis déplacer une carte et relancer : sa date `updated` doit
+  avoir avancé.
 
 Même principe pour d'autres sources : un script qui sait lire la source (Gitea avec `tea` ou `curl`, un flux RSS, Home
 Assistant) et pousse le même format à `/api/v1/hooks/<source>`, avec sa propre ligne dans `[inbound] sources`.
