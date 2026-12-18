@@ -1416,6 +1416,10 @@ sh examples/hooks/github-issues.sh --dry-run        # ce qui serait envoyé
 sh examples/hooks/github-issues.sh                  # github-issues : … 3 créée(s), 0 mise(s) à jour…
 ```
 
+**Tableau GitHub Projects** (4.58.0) : avec `GITHUB_PROJECT=<numéro>`, le script lit le tableau et la colonne pilote la
+tâche — *In progress* la démarre, toute autre colonne l'arrête (`started` dans le format du webhook) ; portée `read:project`
+nécessaire (`gh auth refresh -s read:project`). Détails : `docs/hooks-entrants.md`, section 7.
+
 Filtres de GitHub dans `GITHUB_QUERY` (`assignee=lanig35&labels=bug`), texte des issues avec `GITHUB_WITH_BODY=1`, `--full`
 pour tout relire. La date de reprise n'avance que si tout est passé : GitHub ou todo injoignable, mauvais secret, le
 passage suivant recommence ; une issue refusée seule (titre trop long…) est signalée sans bloquer les autres.

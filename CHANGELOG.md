@@ -3,6 +3,35 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.58.0] - 2026-12-18
+
+**La colonne d'un tableau GitHub démarre ou arrête la tâche.** Demande du propriétaire : son tableau d'issues a les colonnes
+Backlog, In progress, Done ; passer une carte en *In progress* doit démarrer la tâche, la renvoyer en *Backlog* ou en *Done*
+doit l'arrêter.
+
+### Ajouté
+
+- Webhook entrant : champ facultatif **`started`** (`true` / `false`). Appliqué seulement quand il change par rapport au
+  dernier envoi, comme les autres champs : `task start` (sauf tâche terminée ou déjà démarrée) ou `task unstart`, avant
+  `done` si l'élément est fermé dans le même envoi. Absent : la dernière valeur connue est gardée. Une tâche rouverte alors
+  que l'élément est en cours est redémarrée. `changes` : `started`, `stopped`. Décrit dans `openapi.json`.
+- `examples/hooks/github-issues.sh`, **mode tableau** (`GITHUB_PROJECT`) : lit les éléments du tableau par l'API REST des
+  projets (`…/projectsV2/<n>/fields`, puis `…/items?fields=<id du champ Status>`), garde les issues du dépôt (ni
+  brouillons, ni PR, ni éléments archivés), envoie `started` selon la colonne (`GITHUB_STARTED_STATUSES`, défaut
+  `In progress`), `updated` = la plus récente des dates de l'issue et de l'élément (déplacer une carte ne change pas la
+  date de l'issue). Toutes les issues du tableau à chaque passage. Réglages `GITHUB_PROJECT_OWNER`, `GITHUB_PROJECT_KIND`
+  (`users` / `orgs`), `GITHUB_STATUS_FIELD`. Portée `read:project` nécessaire.
+- Documentation : `docs/hooks-entrants.md` (champ `started`, section 7 « Avec un tableau GitHub Projects »), README,
+  `github-issues.env.exemple`.
+
+### Tests
+
+- `tests/test_hooks_entrants.py` : 8 tests de `started` (création, changement seul, absent, premier `false` sans avis,
+  fermer et arrêter ensemble, réouverture en cours, tâche terminée à la main, type).
+- `tests/test_exemple_github_issues.py` : 5 tests du mode tableau, avec un faux `gh` qui répond au format de l'API REST
+  des projets tel que documenté (la session de développement n'a accès ni à GraphQL ni aux projets : **non essayé contre
+  un vrai tableau**).
+
 ## [4.57.0] - 2026-12-16
 
 **Redis : limiter les tentatives de connexion.** Quatrième branche de l'intégration Redis : `todo serve` compte les échecs
@@ -2251,6 +2280,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.58.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.58.0
 [4.57.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.57.0
 [4.56.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.56.1
 [4.56.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.56.0

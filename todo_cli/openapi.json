@@ -4784,6 +4784,10 @@
             "maxLength": 4000,
             "description": "Texte écrit dans la description à la création seulement."
           },
+          "started": {
+            "type": "boolean",
+            "description": "Facultatif (depuis 4.58.0). `true` : tâche démarrée (`task start`) ; `false` : démarrage annulé (`task unstart`). Appliqué seulement quand la valeur change par rapport au dernier envoi ; absent = sans avis. Pas de démarrage pour une tâche terminée."
+          },
           "updated": {
             "type": "string",
             "description": "Date de dernière modification (ISO 8601, `Z` accepté) : un état pas plus récent que le dernier reçu ne change rien."
@@ -4839,7 +4843,9 @@
                 "tags_removed",
                 "done",
                 "reopened",
-                "restored"
+                "restored",
+                "started",
+                "stopped"
               ]
             }
           },
