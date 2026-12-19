@@ -613,6 +613,41 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         options = options_requete(request.args, (), ("force",))
         return repondre(commande_projet(["delete"], ["-y", *options], [nom]))
 
+    @app.post(PREFIXE + "/undo")
+    def annuler():
+        """`todo undo` : annule la dernière modification du projet, ou la rétablit si c'était déjà une annulation.
+
+        Le corps porte `last_seq` (celui de `GET /changes`) : si le journal a avancé depuis (autre client, CLI, TUI…),
+        rien n'est annulé (412) — sinon on pourrait défaire le travail d'un autre. Suppose `[changes] enabled`."""
+        corps = corps_json()
+        if set(corps) - {"last_seq"}:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(set(corps) - {'last_seq'}))}")
+        vu = corps.get("last_seq")
+        if isinstance(vu, bool) or not isinstance(vu, int) or vu < 0:
+            raise ErreurApi(422, "invalid_parameter", "« last_seq » (entier ≥ 0, lu dans GET /changes) est obligatoire")
+        if not reglages.obtenir("changes", "enabled"):
+            raise ErreurApi(409, "changes_disabled", "annuler suppose le journal des changements ([changes] enabled)")
+        projet = projet_demande()
+        with moteur.ecriture:
+            courant = moteur.json(["project", "current"], projet)
+            dossier = courant["dossier"]
+            actuel = changements.derniere_sequence(dossier)
+            if actuel != vu:
+                raise ErreurApi(412, "precondition_failed", f"le journal a avancé (last_seq {actuel}) depuis votre lecture ({vu})",
+                                result={"last_seq": actuel})
+            # `undo` n'a pas de sortie JSON : un `fin` non vide évite le --format=json ajouté d'office
+            code, sortie, erreur = moteur.lancer(["undo"], projet, [], [], fin=["--color=never"])
+            apres = changements.derniere_sequence(dossier)
+        if code != 0:
+            texte = nettoyer(erreur or sortie)
+            if "Rien à annuler" in texte:
+                raise ErreurApi(409, "nothing_to_undo", texte)
+            statut, raison = classer_echec(code, erreur or sortie)
+            raise ErreurApi(statut, raison, texte)
+        lignes = [nettoyer(ligne) for ligne in sortie.splitlines() if ligne.strip()]
+        return repondre({"ok": True, "action": "undo", "project": courant["projet"],
+                         "last_seq": apres, "message": lignes[0] if lignes else ""})
+
     @app.get(PREFIXE + "/tasks")
     def lister():
         options = options_requete(request.args, _FILTRES_VALEUR, _FILTRES_BOOLEENS)
