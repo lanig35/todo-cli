@@ -127,8 +127,14 @@ def test_modele_liste_filtres_projets(hote):
     e = Etat(hote.client())
     assert e.charger() and sorted(t["titre"] for t in e.taches) == ["Alpha", "Courses", "Zeta"]
     assert e.nom_projet() == "default" and e.projets
+    e.cycler_statut()                                   # en cours, puis suspendues (4.65.0) : aucune ici
+    assert e.statut == "doing" and e.taches == []
+    e.cycler_statut()
+    assert e.statut == "paused" and e.taches == []
     e.cycler_statut()
     assert [t["titre"] for t in e.taches] == ["Finie"]
+    e.cycler_statut()                                   # annulées
+    assert e.statut == "cancelled" and e.taches == []
     e.cycler_statut()
     assert len(e.taches) == 4
     e.cycler_statut()                                   # retour à « à faire »
@@ -167,13 +173,16 @@ def test_modele_actions(hote):
     assert e.ajouter("Appeler Paul !high #pro") and e.message[0] == "ok"
     assert e.courante()["titre"] == "Appeler Paul" and e.courante()["priorite"] == "high"
     assert e.basculer_demarrage() and e.courante()["demarree"]
-    assert e.basculer_demarrage() and not e.courante()["demarree"]
+    assert e.basculer_demarrage() and e.courante()["etat"] == "paused"          # s : suspend une tâche en cours (4.65.0)
+    assert e.basculer_demarrage() and e.courante()["etat"] == "doing"           # ... et reprend une suspendue
+    assert e.annuler_demarrage() and not e.courante()["demarree"]               # z : annule le démarrage
     assert e.action("postpone", {"to": "+2d"})
     assert e.changer_priorite()
     assert e.courante()["priorite"] == "low"
     assert e.noter("une note") and e.message == ("ok", "Note ajoutée.")
     assert e.basculer_termine()
     assert e.taches == []                                 # filtre « à faire » : elle disparaît
+    e.statut = "paused"                                   # 4.65.0 : en cours et suspendues précèdent « terminées » dans le cycle
     e.cycler_statut()
     assert e.courante()["statut"] == "TERMINE"
     assert e.basculer_termine() is True

@@ -3,6 +3,25 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.65.0] - 2026-12-19
+
+**TUI : états et temps de travail.** Cinquième étape du cycle de vie des tâches : la TUI (cliente de l'API, 4.62.0) suspend,
+reprend, annule et note du temps.
+
+### Ajouté
+
+- **`z`** arrête (annule un démarrage posé par erreur), **`C`** annule la tâche (confirmation, motif facultatif gardé en note).
+- **`T`** note du temps passé (durée, puis note et nouveau reste facultatifs), **`R`** saisit le reste à faire, **`=`** (fiche)
+  règle le temps estimé.
+- Filtre **`f`** : à faire, **en cours**, **suspendues**, terminées, **annulées**, toutes (paramètre `state` de l'API).
+- Liste : marques `⏸` (suspendue) et `✗` (annulée), `⏱passé/estimé` (rouge en dépassement). Fiche : « État » (suspendue depuis…),
+  ligne « Temps », journal du temps. Agenda : ▶ / ⏸ et reste à faire du jour. Statistiques : états et temps.
+
+### Modifié
+
+- **`s`** suit l'état : démarre une tâche à faire, **suspend** une tâche en cours (au lieu d'annuler son démarrage, désormais `z`),
+  reprend une tâche suspendue ; sur une tâche fermée, il invite à la rouvrir (`d`).
+
 ## [4.64.0] - 2026-12-19
 
 **`admin seed` : états et temps de travail.** Les données factices du profil `realistic` couvrent maintenant ce qu'ont ajouté
@@ -2455,6 +2474,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
 [4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0
 [4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0
 [4.62.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.62.0

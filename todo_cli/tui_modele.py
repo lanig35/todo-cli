@@ -1,13 +1,20 @@
 """État et actions de la TUI, sans aucun code d'écran (donc testable sans terminal) : tout passe par `client.Client`."""
 from .client import ErreurClient
 
-STATUTS = ("todo", "done", "")                 # "" = toutes
-LIBELLES_STATUT = {"todo": "à faire", "done": "terminées", "": "toutes"}
+STATUTS = ("todo", "doing", "paused", "done", "cancelled", "")     # "" = toutes ; doing, paused, cancelled : états fins (4.65.0)
+LIBELLES_STATUT = {"todo": "à faire", "doing": "en cours", "paused": "suspendues", "done": "terminées", "cancelled": "annulées", "": "toutes"}
+ETATS_FINS = ("doing", "paused", "cancelled")   # filtrés par le paramètre `state` de l'API, les autres par `status`
 TRIS = ("", "due", "priority", "alpha")
 LIBELLES_TRI = {"": "défaut", "due": "échéance", "priority": "priorité", "alpha": "alphabétique"}
 PRIORITES = ("low", "medium", "high")
 LIBELLES_ACTION = {"done": "Tâche terminée", "undone": "Tâche rouverte", "start": "Tâche démarrée",
-                   "unstart": "Démarrage annulé", "postpone": "Échéance reportée", "move": "Tâche déplacée"}
+                   "unstart": "Démarrage annulé", "postpone": "Échéance reportée", "move": "Tâche déplacée",
+                   "pause": "Tâche suspendue", "resume": "Tâche reprise", "cancel": "Tâche annulée"}
+
+
+def etat_de(t):
+    """État fin d'une tâche de l'API (`etat`, 4.60.0) ; déduit pour un serveur plus ancien."""
+    return t.get("etat") or ("done" if t.get("statut") != "A FAIRE" else "doing" if t.get("demarree") else "todo")
 
 
 class Etat:
@@ -43,7 +50,8 @@ class Etat:
         self.message = (niveau, texte)
 
     def filtres(self):
-        return {"status": self.statut, "search": self.recherche, "tag": self.tag, "prio": self.prio, "sort": self.tri}
+        statut = {"status": "", "state": self.statut} if self.statut in ETATS_FINS else {"status": self.statut}
+        return {**statut, "search": self.recherche, "tag": self.tag, "prio": self.prio, "sort": self.tri}
 
     def libelle_filtres(self):
         if self.boite:
@@ -231,11 +239,48 @@ class Etat:
         return ok
 
     def basculer_demarrage(self):
+        """`s` : démarre une tâche à faire, suspend une tâche en cours, reprend une tâche suspendue (4.65.0)."""
         t = self.fiche or self.courante()
         if not t:
             self.dire("Aucune tâche sélectionnée.", "info")
             return False
-        return self.action("unstart" if t.get("demarree") else "start")
+        etat = etat_de(t)
+        if etat in ("done", "cancelled"):
+            self.dire("Tâche fermée : d pour la rouvrir.", "info")
+            return False
+        return self.action({"todo": "start", "doing": "pause", "paused": "resume"}[etat])
+
+    def annuler_demarrage(self):
+        """`z` : annule un démarrage posé par erreur (en cours ou suspendue -> à faire)."""
+        t = self.fiche or self.courante()
+        if not t:
+            self.dire("Aucune tâche sélectionnée.", "info")
+            return False
+        return self.action("unstart")
+
+    def annuler_tache(self, motif=""):
+        """`C` : annule la tâche (fermée sans être faite) ; le motif va dans ses notes."""
+        return self.action("cancel", {"note": motif.strip()} if motif and motif.strip() else None)
+
+    # ------------------------------------------------------------------ temps de travail (4.65.0)
+    def noter_temps(self, duree, note="", reste=""):
+        id_, etag = self._cible()
+        if not id_:
+            self.dire("Aucune tâche sélectionnée.", "info")
+            return False
+        return self._ecrire(lambda: self.client.noter_temps(id_, duree.strip(), note=note.strip() or None, reste=reste.strip() or None,
+                                                             projet=self.projet, etag=etag), "Temps noté.")
+
+    def saisir_reste(self, reste):
+        id_, etag = self._cible()
+        if not id_:
+            self.dire("Aucune tâche sélectionnée.", "info")
+            return False
+        return self._ecrire(lambda: self.client.saisir_reste(id_, reste.strip(), self.projet, etag), "Reste à faire enregistré.")
+
+    def estimer(self, texte):
+        """Temps estimé (45m, 2h, 1h30) ; vide le retire."""
+        return self.modifier({"estimation": texte.strip() or None}, "Estimation modifiée.")
 
     def ajouter(self, titre, rapide=True):
         if not titre.strip():
