@@ -51,7 +51,14 @@ PARTS = {
     "archivee": 0.7,         # parmi les terminées depuis plus de 30 jours
     "versions": 0.10,
     "pieces": 0.05,          # avec --attachments
+    # états et temps de travail (4.64.0)
+    "suspendue": 0.35,       # parmi les tâches à faire démarrées : suspendues
+    "suspension_passee": 0.25,   # parmi les démarrées : une suspension (pause puis reprise) dans leur historique
+    "annulee": 0.12,         # parmi les fermées : annulées plutôt que terminées
+    "estimation": 0.45,      # tâches estimées (hors boîte et séries)
+    "temps_sans_estimation": 0.10,   # tâches non estimées avec du temps noté quand même
 }
+ESTIMATIONS = (30, 45, 60, 90, 120, 180, 240, 360, 480)      # minutes
 
 # ---------------------------------------------------------------------------------------------------- textes
 # {champs} remplis par Faker : societe, prenom, nom, ville, mot, mois, jour, produit, appli, module, n
@@ -103,6 +110,10 @@ NOTES = ["Appelé, rappeler demain.", "En attente de la réponse de {prenom}.", 
          "Il manque un document.", "{phrase}"]
 NOTES_REPORT = ["Reporté faute de temps.", "Reporté : {prenom} est absent.", "Reporté à la demande de {societe}."]
 NOTES_FIN = ["Fait, rien à signaler.", "Terminé avec un peu de retard.", "Envoyé à {prenom}."]
+NOTES_PAUSE = ["En attente de la réponse de {prenom}.", "Bloqué : il manque les chiffres de {mois}.", "Priorité donnée à {societe}.",
+               "En attente de la livraison."]
+NOTES_ANNULATION = ["Plus nécessaire.", "Fait par {prenom} entre-temps.", "Projet abandonné par {societe}.", "Doublon."]
+NOTES_TEMPS = ["Premier jet.", "Recherche.", "Réunion avec {prenom}.", "Corrections.", "Relecture.", "Mise au propre.", None, None]
 PRODUITS = ["des ampoules", "une imprimante", "un câble HDMI", "des piles", "un sac à dos", "une cafetière", "des chaussures de course",
             "un disque dur externe", "du papier", "un casque audio"]
 APPLIS = ["todo-cli", "le site vitrine", "l'appli mobile", "l'intranet", "le portail client"]
@@ -262,7 +273,101 @@ class _Generateur:
             t["_variante"] = True
         if self.avec_pieces and r.random() < p["pieces"]:
             t["_pieces"] = [self._piece(creation, fin) for _ in range(r.randint(1, 2))]
+        self._etat(t, creation, fin)
+        self._temps(t, creation, fin)
         return t
+
+    # --------------------------------------------------------------------- états et temps de travail (4.64.0)
+    def _etat(self, t, creation, fin):
+        """`etat` et `transitions` : suspendues parmi les en cours, une suspension passée parfois, annulées parmi les fermées."""
+        r, p, n = self.rng, PARTS, self.maintenant
+        transitions = []
+        demarree = datetime.strptime(t["demarree"], _FMT) if t.get("demarree") else None
+        fermee = t["statut"] == STATUT_TERMINE
+        if fermee and r.random() < p["annulee"]:
+            etat = "cancelled"
+            t.setdefault("notes", []).append({"date": t["date_terminee"], "texte": self._remplir(r.choice(NOTES_ANNULATION)),
+                                              "action": "cancel"})
+            t["etapes"] = [{**e, "fait": e["fait"] and r.random() < 0.5} for e in t.get("etapes", [])]   # pas forcément tout coché
+            for e in t["etapes"]:
+                e["date_fait"] = e["date_fait"] if e["fait"] else None
+        else:
+            etat = "done" if fermee else "doing" if demarree else "todo"
+        if demarree:
+            transitions.append({"instant": t["demarree"], "de": "todo", "vers": "doing"})
+            borne = fin if fermee else n
+            if r.random() < p["suspension_passee"] and (borne - demarree).total_seconds() > 7200:
+                debut_pause = self._entre(demarree, demarree + (borne - demarree) / 2)
+                reprise = self._entre(debut_pause, borne - (borne - debut_pause) / 4)
+                transitions += [{"instant": debut_pause.strftime(_FMT), "de": "doing", "vers": "paused"},
+                                {"instant": reprise.strftime(_FMT), "de": "paused", "vers": "doing"}]
+            if not fermee and r.random() < p["suspendue"]:
+                depuis = max(self._entre(demarree, n), datetime.strptime(transitions[-1]["instant"], _FMT))
+                transitions.append({"instant": depuis.strftime(_FMT), "de": "doing", "vers": "paused"})
+                t.setdefault("notes", []).append({"date": depuis.strftime(_FMT), "texte": self._remplir(r.choice(NOTES_PAUSE)),
+                                                  "action": "pause"})
+                t["notes"].sort(key=lambda x: x["date"])
+                etat = "paused"
+        if fermee:
+            transitions.append({"instant": t["date_terminee"], "de": transitions[-1]["vers"] if transitions else "todo", "vers": etat})
+        t["etat"], t["transitions"] = etat, transitions
+
+    def _temps(self, t, creation, fin):
+        """Estimation, journal du temps passé (`task log`) et historique du reste à faire (burn-down), cohérents entre eux.
+
+        Terminée : passé ≈ estimation × un facteur (sous- ou sur-estimation), reste ramené à 0 à la fin. En cours ou suspendue : une
+        partie de l'estimation passée, parfois au-delà. Annulée : un peu de temps, puis plus rien. Les autres : rien de noté."""
+        r, p, n = self.rng, PARTS, self.maintenant
+        if self.tag_boite in t["tags"] or t["recurrence"]:
+            return
+        estimee = r.random() < p["estimation"]
+        etat = t["etat"]
+        if estimee:
+            t["estimation"] = r.choice(ESTIMATIONS)
+        if etat == "todo":
+            if estimee and r.random() < 0.6:            # estimée et pas commencée : le reste vaut l'estimation (charge, burn-down)
+                t["reste_historique"] = [{"instant": creation.strftime(_FMT), "minutes": t["estimation"]}]
+                t["reste"] = t["estimation"]
+            return
+        if not estimee and r.random() >= p["temps_sans_estimation"]:
+            return
+        base = t.get("estimation") or r.choice(ESTIMATIONS)
+        if etat == "done":
+            total = base * r.lognormvariate(0.1, 0.35)        # médiane ≈ ×1,1 : on sous-estime un peu, comme souvent
+        elif etat == "cancelled":
+            total = base * r.uniform(0, 0.4)
+        else:
+            total = base * r.uniform(0.15, 1.3)
+        total = int(round(total / 15) * 15)
+        if total <= 0:
+            return
+        debut = datetime.strptime(t["demarree"], _FMT) if t.get("demarree") else creation
+        borne = fin if t["statut"] == STATUT_TERMINE else n
+        nombre = max(1, min(6, total // 60 + r.randint(0, 1)))
+        instants = sorted(self._entre(debut, borne) for _ in range(nombre))
+        parts = [total // nombre] * nombre
+        parts[-1] += total - sum(parts)
+        journal, historique, cumul = [], [], 0
+        if estimee:
+            historique.append({"instant": debut.strftime(_FMT), "minutes": t["estimation"]})
+        for instant, minutes in zip(instants, parts, strict=True):
+            if minutes <= 0:
+                continue
+            entree = {"date": instant.strftime(_JOUR), "minutes": minutes, "cree": instant.strftime(_FMT) + ":00"}
+            note = r.choice(NOTES_TEMPS)
+            if note:
+                entree["note"] = self._remplir(note)
+            journal.append(entree)
+            cumul += minutes
+            if estimee and r.random() < 0.7:                 # le reste n'est pas ressaisi à chaque fois
+                reste = max(0, int(round((t["estimation"] - cumul) * r.uniform(0.9, 1.4) / 15) * 15))
+                historique.append({"instant": instant.strftime(_FMT), "minutes": reste})
+        if etat == "done" and historique:
+            historique.append({"instant": t["date_terminee"], "minutes": 0})
+        t["temps"] = journal
+        if historique:
+            t["reste_historique"] = historique
+            t["reste"] = historique[-1]["minutes"]
 
     def _piece(self, creation, fin):
         modele, genre = self.rng.choice(PIECES)
@@ -296,7 +401,9 @@ def _variante(t):
     v = {k: val for k, val in t.items() if not k.startswith("_") and k != "id"}
     v.pop("date_terminee", None)
     v.pop("demarree", None)
-    v["statut"] = STATUT_A_FAIRE
+    v["statut"], v["etat"], v["transitions"] = STATUT_A_FAIRE, "todo", []
+    for champ in ("temps", "reste_historique", "reste"):
+        v.pop(champ, None)
     v["priorite"] = "medium" if t["priorite"] != "medium" else "low"
     if t.get("date_echeance") and not t.get("recurrence"):
         v["date_echeance"] = (datetime.strptime(t["date_echeance"], _JOUR) - timedelta(days=3)).strftime(_JOUR)
@@ -320,6 +427,12 @@ def bilan(taches):
         "with_dependencies": sum(1 for t in taches if t["apres"]),
         "recurring": sum(1 for t in taches if t["recurrence"]),
         "started": sum(1 for t in a_faire if t.get("demarree")),
+        "doing": sum(1 for t in taches if t.get("etat") == "doing"),
+        "paused": sum(1 for t in taches if t.get("etat") == "paused"),
+        "cancelled": sum(1 for t in taches if t.get("etat") == "cancelled"),
+        "with_estimate": sum(1 for t in taches if t.get("estimation")),
+        "with_time": sum(1 for t in taches if t.get("temps")),
+        "with_remaining": sum(1 for t in taches if t.get("reste_historique")),
         "waiting": sum(1 for t in a_faire if t.get("date_debut", "") > aujourdhui),
         "inbox": sum(1 for t in taches if t.get("_boite")),
         "from_mail": sum(1 for t in taches if t.get("source")),
@@ -333,7 +446,8 @@ def bilan(taches):
 
 _LIBELLES = [("todo", "à faire"), ("done", "terminées"), ("archived", "dont archivées"), ("overdue", "en retard"),
              ("blocked", "bloquées"), ("with_dependencies", "avec dépendances"), ("recurring", "récurrentes"),
-             ("started", "démarrées"), ("waiting", "en attente (--wait)"), ("inbox", "dans la boîte"),
+             ("started", "démarrées"), ("doing", "en cours"), ("paused", "suspendues"), ("cancelled", "annulées"),
+             ("with_estimate", "estimées"), ("with_time", "avec du temps noté"), ("with_remaining", "avec un reste à faire"), ("waiting", "en attente (--wait)"), ("inbox", "dans la boîte"),
              ("from_mail", "venues d'un courriel"), ("worker", "#worker"), ("with_notes", "avec notes"),
              ("with_steps", "avec étapes"), ("with_versions", "avec plusieurs versions"), ("with_attachments", "avec pièces jointes")]
 
