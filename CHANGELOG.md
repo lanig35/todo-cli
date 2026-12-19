@@ -3,6 +3,28 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.62.0] - 2026-12-19
+
+**API : états et temps de travail.** Troisième étape du cycle de vie des tâches : ce que 4.60.0 et 4.61.0 ont ajouté au CLI
+devient accessible par l'API REST et le client Python (avant le web et la TUI, qui passent par elle ou par le CLI).
+
+### Ajouté
+
+- Actions **`POST /tasks/ID/pause`**, **`resume`**, **`cancel`** (corps facultatif `note` ; pour `cancel`, le motif). Transition
+  impossible : `409` `not_started`, `not_paused`, `task_done` ou `task_cancelled`.
+- Filtre **`state`** de `GET /tasks` (`doing,paused`…).
+- **`estimation`** dans `POST /tasks` et `PATCH /tasks/ID` (minutes ou `"1h30"` ; `null` la retire).
+- **`GET /tasks/ID/time`** (journal du temps, estimation, reste et son historique), **`POST /tasks/ID/time`** (`minutes` ou
+  `duree`, `date`, `note`, `reste` → `201`), **`DELETE /tasks/ID/time/N`**, **`PUT /tasks/ID/remaining`** (`{"reste": 60}`).
+  `ETag` / `If-Match` et jeton de lecture comme les autres écritures. Tag « Temps de travail » dans `openapi.json`.
+- Client Python : `journal_temps`, `noter_temps`, `supprimer_temps`, `saisir_reste` ; `action` accepte `pause`, `resume`, `cancel`.
+
+### Modifié
+
+- `note` est aussi accepté par les actions `unstart` et `undone` (comme `-m` en ligne de commande).
+- **`task log ID DURÉE --format json`** et **`task remaining ID DURÉE --format json`** écrivent l'objet d'écriture habituel
+  (`ok`, `action`, `tasks`…) au lieu de leur objet propre (4.61.0) ; `task log ID --format json` (lecture du journal) ne change pas.
+
 ## [4.61.0] - 2026-12-19
 
 **Temps de travail : estimation, reste à faire, temps passé.** Deuxième étape du cycle de vie des tâches (décisions du
@@ -2390,6 +2412,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.62.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.62.0
 [4.61.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.61.0
 [4.60.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.60.0
 [4.59.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.59.0

@@ -6,7 +6,7 @@ import dbm
 import json
 from datetime import datetime
 
-from . import config, couleurs, journal, revision, temps
+from . import config, couleurs, ecriture_json, journal, revision, temps
 from .filtres import resoudre_date_passee
 from .formats import imprimer_plain, tableau
 from .sauvegardes import sauvegarder_base
@@ -103,7 +103,9 @@ def commande_log(id_recherche, duree=None, jour=None, note=None, reste=None, sup
 
     if ecriture:
         sauvegarder_base()
-        if fmt == "json":
+        if fmt == "json" and ecriture_json.actif():
+            pass                          # l'objet d'écriture habituel (tâche touchée) part à la sortie (ecriture_json.emettre)
+        elif fmt == "json":
             print(json.dumps({"id": id_complet, "titre": t['titre'], "supprimee" if supprimer is not None else "entree": resultat,
                               "passe_minutes": temps.passe(t), "estimation": t['estimation'], "reste": t['reste']},
                              indent=2, ensure_ascii=False))
@@ -159,7 +161,9 @@ def commande_reste(id_recherche, duree, fmt="text"):
         journal.noter(ids=[cle], titres=[t['titre']], modifie=True)
     sauvegarder_base()
     id_complet = cle.decode('utf-8', errors='replace')
-    if fmt == "json":
+    if fmt == "json" and ecriture_json.actif():
+        pass
+    elif fmt == "json":
         print(json.dumps({"id": id_complet, "titre": t['titre'], "reste": minutes, "ancien": ancien, "estimation": t['estimation'],
                           "passe_minutes": temps.passe(t)}, indent=2, ensure_ascii=False))
     else:

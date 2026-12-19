@@ -222,12 +222,31 @@ class Client:
         return self._tache_ecrite(*self._appel("DELETE", f"/tasks/{id_}", projet, etag=etag))
 
     def action(self, id_, action, corps=None, projet=None, etag=None):
-        """done, undone, start, unstart, postpone, move (`corps` : note, at, to ; pour `done` : `{"force": True}` termine malgré des étapes ouvertes)."""
+        """done, undone, start, unstart, pause, resume, cancel, postpone, move (`corps` : note, at, to ; pour `done` : `{"force": True}`
+        termine malgré des étapes ouvertes ; pour `cancel`, la note sert de motif)."""
         return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/{action}", projet, corps=corps or {}, etag=etag))
 
     def revenir(self, id_, vers, projet=None, etag=None):
         """Restaure la version `vers` de la tâche (écriture ordinaire, annulable par `undo`)."""
         return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/revert", projet, corps={"to": vers}, etag=etag))
+
+    # ------------------------------------------------------------------ temps de travail (4.62.0) : durées en minutes (int) ou "1h30"
+    def journal_temps(self, id_, projet=None):
+        """Estimation, reste à faire, temps passé, journal (`temps`) et historique du reste d'une tâche."""
+        return self._appel("GET", f"/tasks/{id_}/time", projet)[0]
+
+    def noter_temps(self, id_, duree, date=None, note=None, reste=None, projet=None, etag=None):
+        """Ajoute du temps passé (`duree` : minutes ou "1h30" ; `date` : "hier", "2026-12-18"…) ; `reste` saisit aussi le reste à faire."""
+        corps = {"minutes": duree} if isinstance(duree, int) else {"duree": duree}
+        corps.update({k: v for k, v in (("date", date), ("note", note), ("reste", reste)) if v is not None})
+        return self._tache_ecrite(*self._appel("POST", f"/tasks/{id_}/time", projet, corps=corps, etag=etag))
+
+    def supprimer_temps(self, id_, numero, projet=None, etag=None):
+        return self._tache_ecrite(*self._appel("DELETE", f"/tasks/{id_}/time/{numero}", projet, etag=etag))
+
+    def saisir_reste(self, id_, reste, projet=None, etag=None):
+        """Reste à faire (minutes ou "1h" ; 0 quand il ne reste rien), gardé dans l'historique (burn-down)."""
+        return self._tache_ecrite(*self._appel("PUT", f"/tasks/{id_}/remaining", projet, corps={"reste": reste}, etag=etag))
 
     # ------------------------------------------------------------------ étapes (checklist) : `etape` = numéro (1…) ou identifiant (`s3`)
     def ajouter_etapes(self, id_, etapes, projet=None, etag=None):

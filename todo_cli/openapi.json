@@ -40,6 +40,10 @@
     {
       "name": "Webhook entrant",
       "description": "Recopie dans un projet l'état d'éléments externes (issues GitHub…) poussés par un script ; voir docs/hooks-entrants.md."
+    },
+    {
+      "name": "Temps de travail",
+      "description": "Estimation, reste à faire (avec historique pour le burn-down) et journal du temps passé, saisis à la main (4.62.0)."
     }
   ],
   "paths": {
@@ -482,7 +486,7 @@
           {
             "name": "started",
             "in": "query",
-            "description": "En cours (à faire et démarrées).",
+            "description": "En cours (état doing ; ni suspendues ni terminées).",
             "schema": {
               "type": "boolean"
             }
@@ -578,6 +582,15 @@
                 "done",
                 "none"
               ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "États, séparés par des virgules : todo, doing (en cours), paused (suspendue), done, cancelled (annulée). `status=todo` couvre todo, doing, paused ; `status=done` couvre done, cancelled.",
+            "schema": {
+              "type": "string",
+              "example": "doing,paused"
             }
           },
           {
@@ -1193,7 +1206,12 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "Note ajoutée à la tâche."
+                  }
+                }
               }
             }
           }
@@ -1362,7 +1380,12 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "Note ajoutée à la tâche."
+                  }
+                }
               }
             }
           }
@@ -3016,6 +3039,624 @@
           }
         }
       }
+    },
+    "/tasks/{id}/pause": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "pauseTask",
+        "summary": "Suspendre une tâche en cours",
+        "description": "En cours → suspendue (`task pause`) ; le démarrage est gardé, la suspension ne compte pas dans le délai. 409 `not_started` si la tâche n'est pas en cours. Sans effet (déjà dans cet état) : `200` avec `count: 0`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "Note ajoutée à la tâche."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/resume": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "resumeTask",
+        "summary": "Reprendre une tâche suspendue",
+        "description": "Suspendue → en cours (`task resume`). 409 `not_paused` si la tâche n'est pas suspendue. Sans effet (déjà dans cet état) : `200` avec `count: 0`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "Note ajoutée à la tâche."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/cancel": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "cancelTask",
+        "summary": "Annuler une tâche",
+        "description": "Ouverte → annulée (`task cancel`) : statut TERMINE, état cancelled, `date_terminee` = date d'annulation ; débloque ses dépendantes ; une série récurrente s'arrête. La note sert de motif. 409 `task_done` si elle est terminée. Sans effet (déjà dans cet état) : `200` avec `count: 0`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "Note ajoutée à la tâche."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/time": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Temps de travail"
+        ],
+        "operationId": "getTaskTime",
+        "summary": "Journal du temps passé d'une tâche",
+        "description": "Comme `task log ID --format json` : estimation, reste à faire, temps passé, journal (`temps`) et historique du reste.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le journal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "titre": {
+                      "type": "string"
+                    },
+                    "estimation": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "reste": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "passe_minutes": {
+                      "type": "integer"
+                    },
+                    "temps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "reste_historique": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Temps de travail"
+        ],
+        "operationId": "logTaskTime",
+        "summary": "Noter du temps passé",
+        "description": "Comme `task log ID DURÉE` : une entrée du journal (aujourd'hui, ou `date`, jamais dans le futur). `reste` saisit aussi le nouveau reste à faire. Sans lien avec start / pause / done.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60000,
+                    "description": "Temps passé en minutes (ou « duree »)."
+                  },
+                  "duree": {
+                    "type": "string",
+                    "example": "1h30",
+                    "description": "Temps passé en durée du CLI (ou « minutes »)."
+                  },
+                  "date": {
+                    "type": "string",
+                    "example": "hier",
+                    "description": "Jour du travail : aujourd'hui (défaut), hier, 3d, AAAA-MM-JJ."
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Ce qui a été fait."
+                  },
+                  "reste": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 60000,
+                        "description": "Minutes."
+                      },
+                      {
+                        "type": "string",
+                        "example": "1h30",
+                        "description": "Durée du CLI : 45m, 2h, 1h30."
+                      }
+                    ],
+                    "description": "Nouveau reste à faire (0 accepté)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "201": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/time/{numero}": {
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Temps de travail"
+        ],
+        "operationId": "deleteTaskTime",
+        "summary": "Supprimer une entrée du journal du temps",
+        "description": "Comme `task log ID --delete N`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "numero",
+            "in": "path",
+            "required": true,
+            "description": "Numéro de l'entrée (1 = la plus ancienne, comme GET /tasks/{id}/time).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          }
+        }
+      }
+    },
+    "/tasks/{id}/remaining": {
+      "put": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Temps de travail"
+        ],
+        "operationId": "setTaskRemaining",
+        "summary": "Saisir le reste à faire",
+        "description": "Comme `task remaining ID DURÉE` : jamais calculé ; chaque saisie est gardée, datée, dans `reste_historique` (burn-down).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reste"
+                ],
+                "properties": {
+                  "reste": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 60000
+                      },
+                      {
+                        "type": "string",
+                        "example": "1h"
+                      }
+                    ],
+                    "description": "Minutes, ou durée (45m, 2h, 1h30 ; 0m quand il ne reste rien)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3278,7 +3919,13 @@
           },
           "etat": {
             "type": "string",
-            "enum": ["todo", "doing", "paused", "done", "cancelled"],
+            "enum": [
+              "todo",
+              "doing",
+              "paused",
+              "done",
+              "cancelled"
+            ],
             "description": "État fin (4.60.0) : todo, doing (en cours), paused (suspendue) avec le statut `A FAIRE` ; done, cancelled (annulée) avec `TERMINE`."
           },
           "estimation": {
@@ -3294,13 +3941,39 @@
           "reste_historique": {
             "type": "array",
             "description": "Chaque valeur saisie du reste à faire, datée (burn-down).",
-            "items": {"type": "object", "properties": {"instant": {"type": "string"}, "minutes": {"type": "integer"}}}
+            "items": {
+              "type": "object",
+              "properties": {
+                "instant": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "temps": {
             "type": "array",
             "description": "Journal du temps passé (`task log`).",
-            "items": {"type": "object", "properties": {"date": {"type": "string", "example": "2026-12-19"}, "minutes": {"type": "integer"},
-                                                       "note": {"type": "string"}, "cree": {"type": "string"}}}
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "example": "2026-12-19"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "cree": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "passe_minutes": {
             "type": "integer",
@@ -3312,9 +3985,17 @@
             "items": {
               "type": "object",
               "properties": {
-                "instant": {"type": "string", "example": "2026-12-19 14:30"},
-                "de": {"type": "string", "nullable": true},
-                "vers": {"type": "string"}
+                "instant": {
+                  "type": "string",
+                  "example": "2026-12-19 14:30"
+                },
+                "de": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "vers": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -3464,6 +4145,22 @@
               "maxLength": 200
             },
             "description": "Étapes de la checklist, dans l'ordre (une ligne chacune)."
+          },
+          "estimation": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60000,
+                "description": "Minutes."
+              },
+              {
+                "type": "string",
+                "example": "1h30",
+                "description": "Durée du CLI : 45m, 2h, 1h30."
+              }
+            ],
+            "description": "Temps estimé : minutes (entier) ou durée (45m, 2h, 1h30)."
           }
         }
       },
@@ -3529,6 +4226,23 @@
           "note": {
             "type": "string",
             "description": "Note ajoutée à la tâche."
+          },
+          "estimation": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60000,
+                "description": "Minutes."
+              },
+              {
+                "type": "string",
+                "example": "1h30",
+                "description": "Durée du CLI : 45m, 2h, 1h30."
+              }
+            ],
+            "nullable": true,
+            "description": "Nouveau temps estimé ; null le retire."
           }
         }
       },
