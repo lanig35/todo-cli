@@ -209,3 +209,24 @@ def test_note_list_reste_une_lecture(v):
     v("note", "add", "a1", "une")
     o = objet(v("note", "list", "a1", "--format", "json"))
     assert set(o) == {"id", "titre", "notes"} and o["notes"][0]["texte"] == "une"
+
+
+def test_archive_ecriture_en_json(v):
+    """`archive add | restore | purge --format json` : l'objet d'écriture habituel ; `operation` distingue add et purge."""
+    v("done", "a1")
+    o = objet(v("archive", "add", "--format", "json"))
+    assert o["ok"] and o["action"] == "archive" and o["operation"] == "add" and o["count"] == 1 and o["tasks"][0]["titre"] == "Rapport"
+    o = objet(v("archive", "restore", "a1", "--format", "json"))
+    assert o["action"] == "unarchive" and o["tasks"][0]["statut"] == "TERMINE" and "operation" not in o
+    v("archive", "add")
+    o = objet(v("archive", "purge", "a1", "-y", "--format", "json"))
+    assert o["operation"] == "purge" and o["count"] == 1
+    r = v("archive", "purge", "zzz", "-y", "--format", "json")
+    assert r.code == 1 and objet(r)["errors"] == ["unknown_id"]
+
+
+def test_archive_list_reste_une_lecture(v):
+    v("done", "a1")
+    v("archive", "add")
+    lignes = json.loads(v("archive", "list", "--format", "json").out)
+    assert [t["titre"] for t in lignes] == ["Rapport"]
