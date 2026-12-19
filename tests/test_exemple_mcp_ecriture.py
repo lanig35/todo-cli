@@ -127,3 +127,25 @@ def test_arguments_invalides(hote, nom, args, message):
         assert message in erreur(r)
     else:
         donnees(r)                                                                          # une chaîne seule vaut une étape
+
+
+# ---------------------------------------------------------------- états et temps de travail (4.66.0)
+def test_etat_temps_et_estimation(hote):
+    t = une(hote.todo, "Rapport", "--estimate", "2h")
+    for nom, args in (("change_state", {"action": "start"}), ("change_state", {"action": "pause", "note": "attente"}),
+                      ("log_time", {"duration": "45m", "note": "plan", "remaining": "1h"}), ("set_remaining", {"remaining": "30m"}),
+                      ("edit_task", {"estimate": "3h"})):
+        (r,) = ecrire(hote, appel(1, nom, id=t["id"], **args))
+        apercu = donnees(r)
+        assert apercu["apercu"]
+        (r,) = ecrire(hote, appel(2, nom, id=t["id"], dry_run=False, etag=apercu["etag"], **args))
+        assert donnees(r)["ecrit"], nom
+    fin = show(hote, t["id"])
+    assert (fin["etat"], fin["passe_minutes"], fin["reste"], fin["estimation"]) == ("paused", 45, 30, 180)
+    assert donnees(r)["tache"]["etat"] == "paused"
+    (r,) = dialoguer(hote, appel(3, "list_tasks", status="paused"))
+    assert [x["titre"] for x in donnees(r)["tasks"]] == ["Rapport"]
+    (r,) = ecrire(hote, appel(4, "change_state", id=t["id"], action="delete"))
+    assert "« action »" in erreur(r)
+    (r,) = ecrire(hote, appel(5, "add_task", title="Nouvelle", estimate="1h30", dry_run=False))
+    assert donnees(r)["tache"]["estimation"] == 90

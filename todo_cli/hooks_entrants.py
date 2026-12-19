@@ -3,11 +3,13 @@
 Premier usage : les issues GitHub d'un dépôt, poussées par un script qui interroge GitHub (`gh`) à intervalle régulier.
 Rien ici n'est propre à GitHub : la source envoie un **état** dans un format neutre, et todo l'applique.
 
-    {"id": "github:lanig35/todo-cli#145", "title": "#145 …", "state": "open" | "closed",
+    {"id": "github:lanig35/todo-cli#145", "title": "#145 …", "state": "open" | "closed" | "cancelled",
      "url": "https://…", "tags": ["bug"], "description": "…", "started": true | false,
      "updated": "2026-12-15T19:40:00Z"}
 
 Seuls `id`, `title` et `updated` sont obligatoires (`state` vaut `open` par défaut ; `started` absent = sans avis).
+`cancelled` (4.66.0) : fermé **sans être fait** (issue GitHub fermée « not planned » ou en doublon) : la tâche est annulée
+(`task cancel`) au lieu d'être terminée.
 
 Règles (décisions du 2026-12-15) :
   - élément inconnu et ouvert : la tâche est créée **dans la liste** du projet de la source (pas dans la boîte), avec les tags
@@ -45,6 +47,7 @@ FICHIER = "entrees_externes.json"
 RE_SOURCE = re.compile(r"^[a-z][a-z0-9_-]{0,19}$")
 MAX_ID, MAX_TITRE, MAX_DESCRIPTION, MAX_URL = 200, 500, 4000, 1000
 MAX_TAGS, MAX_TAG = 20, 50
+FERMES = ("closed", "cancelled")          # cancelled : fermé sans être fait -> tâche annulée (4.66.0)
 _CHAMPS = {"id", "title", "state", "url", "tags", "description", "updated", "started"}
 
 
@@ -131,8 +134,8 @@ def lire_element(corps):
     id_ = _ligne(corps.get("id"), "id", MAX_ID, obligatoire=True)
     titre = _ligne(corps.get("title"), "title", MAX_TITRE, obligatoire=True)
     etat = corps.get("state", "open")
-    if etat not in ("open", "closed"):
-        raise Refus(422, "invalid_state", "« state » vaut open ou closed")
+    if etat not in ("open",) + FERMES:
+        raise Refus(422, "invalid_state", "« state » vaut open, closed ou cancelled")
     url = _ligne(corps.get("url"), "url", MAX_URL)
     if url and not re.match(r"^https?://", url):
         raise Refus(422, "invalid_url", "« url » doit commencer par http:// ou https://")
@@ -241,7 +244,7 @@ def appliquer(moteur, source, projet, element):
     if ancienne is None or (ancienne.get("tache") is None and not ancienne.get("supprimee")):
         if ancienne is not None and element["maj"] <= _date(ancienne["maj"]):
             return {"action": "unchanged", "task": None, "changes": []}
-        if element["etat"] == "closed":
+        if element["etat"] in FERMES:
             enregistrer(_entree(element, None))
             return {"action": "ignored", "task": None, "changes": [], "reason": "closed"}
         tache = _creer(moteur, source, projet, element)
@@ -267,8 +270,8 @@ def appliquer(moteur, source, projet, element):
     ajoutes = sorted(set(element["tags"]) - set(ancienne.get("tags") or []))
     retires = sorted(set(ancienne.get("tags") or []) - set(element["tags"]))
     titre_change = element["titre"] != ancienne.get("titre")
-    rouvrir = element["etat"] == "open" and ancienne.get("etat") == "closed"
-    fermer = element["etat"] == "closed" and ancienne.get("etat") == "open"
+    rouvrir = element["etat"] == "open" and ancienne.get("etat") in FERMES
+    fermer = element["etat"] in FERMES and ancienne.get("etat") == "open"
     demarrer = element["demarre"] is True and ancienne.get("demarre") is not True     # None = jamais reçu
     arreter = element["demarre"] is False and ancienne.get("demarre") is True
 
@@ -298,11 +301,15 @@ def appliquer(moteur, source, projet, element):
         changements.append("stopped")
         demarree = False
     if fermer and lieu == "liste" and not termine:
-        moteur.ecrire(["done"], projet, ["-y", "--force"], [tache])
-        changements.append("done")
+        if element["etat"] == "cancelled":                # fermé sans être fait : annulée, pas terminée
+            moteur.ecrire(["task", "cancel"], projet, ["-y"], [tache])
+            changements.append("cancelled")
+        else:
+            moteur.ecrire(["done"], projet, ["-y", "--force"], [tache])
+            changements.append("done")
         termine = True
     if rouvrir and termine:
-        moteur.ecrire(["task", "undone"], projet, ["-y"], [tache])   # `undone` efface aussi le démarrage
+        moteur.ecrire(["task", "undone"], projet, ["-y"], [tache])   # terminée ou annulée ; `undone` efface aussi le démarrage
         changements.append("reopened")
         termine, demarree = False, False
         demarrer = demarrer or element["demarre"] is True     # rouverte alors qu'elle est en cours chez la source

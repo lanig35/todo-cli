@@ -304,3 +304,10 @@ def test_exemple_users_acl_sans_commentaire():
     lignes = (RACINE / "examples" / "redis" / "users.acl.exemple").read_text(encoding="utf-8").splitlines()
     assert lignes and all(ligne.startswith("user ") for ligne in lignes)
     assert lignes[0].startswith("user admin on") and lignes[-1] == "user default off"
+
+
+def test_listen_estimation(todo, serveur):
+    """4.66.0 : `estimation` dans la tâche reçue, comme POST /api/v1/tasks."""
+    ajouter(serveur, "todo:inbox:default", {"task": json.dumps({"titre": "Estimée", "estimation": "2h"})})
+    ecouter(todo, serveur)
+    assert boite(todo)["Estimée"]["estimation"] == 120

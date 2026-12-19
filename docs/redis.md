@@ -156,7 +156,7 @@ Un message est une entrée du stream `todo:inbox:<projet>` avec l'un de ces cham
 | Champ | Contenu |
 |---|---|
 | `text` | saisie rapide, comme `todo inbox add` : une ligne = une tâche, `demain`, `#tag`, `!haute`… |
-| `task` | un objet JSON aux champs de `POST /api/v1/tasks` : `titre`, `description`, `priorite`, `date_echeance`, `date_debut`, `tags`, `etapes`, `recurrence`, `apres` |
+| `task` | un objet JSON aux champs de `POST /api/v1/tasks` : `titre`, `description`, `priorite`, `date_echeance`, `date_debut`, `tags`, `etapes`, `recurrence`, `apres`, `estimation` (4.66.0 : minutes ou `"1h30"`) |
 | `id` | facultatif : identifiant du message chez le producteur ; un message dont l'`id` a déjà été traité est ignoré (renvoi sans doublon) |
 
 ```sh

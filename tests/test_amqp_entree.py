@@ -284,3 +284,11 @@ def test_rejects_liste_remet_et_supprime(todo, rabbit):
 
 def test_rejects_vide(todo, rabbit):
     assert "Aucun message dans todo.rejets ni dans todo.inconnu" in todo("amqp", "rejects", env=rabbit.env()).sortie
+
+
+def test_consume_json_avec_estimation(todo, rabbit):
+    """4.66.0 : `estimation` (minutes ou « 1h30 »), comme POST /api/v1/tasks."""
+    todo("amqp", "send", "--json", json.dumps({"titre": "Estimée", "estimation": "1h30"}), env=rabbit.env())
+    todo("amqp", "send", "--json", json.dumps({"titre": "En minutes", "estimation": 45}), env=rabbit.env())
+    assert consommer(todo, rabbit, "--count", "2").code == 0
+    assert todo.une("Estimée")["estimation"] == 90 and todo.une("En minutes")["estimation"] == 45

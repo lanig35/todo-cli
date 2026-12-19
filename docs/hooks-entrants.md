@@ -59,7 +59,7 @@ X-Todo-Signature: sha256=<HMAC-SHA256 hexadécimal du corps brut, avec le secret
 | `id` | oui | Identifiant stable chez la source (200 caractères au plus). Préfixer par la source et le dépôt évite les collisions. |
 | `title` | oui | Titre de la tâche (500 caractères au plus). |
 | `updated` | oui | Date de dernière modification, ISO 8601 (`Z` accepté, sans fuseau = UTC). |
-| `state` | non | `open` (défaut) ou `closed`. |
+| `state` | non | `open` (défaut), `closed` (fermé, fait) ou `cancelled` (fermé **sans être fait**, 4.66.0 : la tâche est annulée au lieu d'être terminée). |
 | `url` | non | Adresse de l'élément (http ou https), écrite dans la description à la création. |
 | `tags` | non | Liste de tags (20 au plus) ; mis en minuscules, virgules remplacées par des espaces. |
 | `description` | non | Texte écrit dans la description, à la création seulement (4 000 caractères au plus). |
@@ -86,7 +86,7 @@ Le webhook **applique donc un état**, en le comparant au dernier état reçu po
 | Situation | Résultat | `action` |
 |---|---|---|
 | `id` inconnu, `open` | tâche créée dans la **liste** du projet (pas dans la boîte), tags reçus + nom de la source, adresse et description dans la description | `created` (201) |
-| `id` inconnu, `closed` | rien (un premier passage sur tout l'historique ne crée pas des dizaines de tâches terminées) ; créée plus tard si l'élément est rouvert | `ignored`, `reason: closed` |
+| `id` inconnu, `closed` ou `cancelled` | rien (un premier passage sur tout l'historique ne crée pas des dizaines de tâches terminées) ; créée plus tard si l'élément est rouvert | `ignored`, `reason: closed` |
 | `id` connu, `updated` pas plus récent | rien | `unchanged` |
 | `id` connu, `updated` plus récent | ses **changements** sont appliqués (voir ci-dessous) | `updated` ou `unchanged` |
 | tâche supprimée à la main | rien, **jamais recréée** | `ignored`, `reason: deleted` |
@@ -97,7 +97,8 @@ Changements appliqués, chacun **seulement s'il a changé chez la source** depui
 - tags ajoutés ou retirés → `--add-tag` / `--remove-tag` (`tags_added`, `tags_removed`) ; les tags ajoutés à la main dans todo
   restent ;
 - `open` → `closed` : tâche terminée (`done --force` : la fermeture fait foi, même s'il reste des étapes) (`done`) ;
-- `closed` → `open` : tâche rouverte (`reopened`), sortie de l'archive d'abord si elle y était (`restored`) ;
+- `open` → `cancelled` : tâche annulée (`task cancel` ; `cancelled`) — elle ne bloque plus ses dépendantes et s'archive comme une terminée ;
+- `closed` ou `cancelled` → `open` : tâche rouverte (`reopened`), sortie de l'archive d'abord si elle y était (`restored`) ;
 - `started` passé à `true` : `task start` (`started`), sauf si la tâche est terminée ou déjà démarrée ; passé à `false` :
   `task unstart` (`stopped`), avant la fermeture s'il y en a une (la tâche terminée n'a plus de date de démarrage).
   `started` absent garde la dernière valeur connue ; un premier `false` après des envois sans `started` ne fait rien
@@ -163,7 +164,9 @@ GitHub injoignable : code 1, la reprise n'avance pas non plus. Deux passages ne 
 **Réglages** (variables d'environnement ; fichier `github-issues.env` pour le service) : `GITHUB_REPO` (obligatoire),
 `GITHUB_QUERY` (filtres de l'API GitHub, ajoutés à la requête : `assignee=lanig35`, `labels=bug`, `milestone=3`…),
 `GITHUB_WITH_BODY`, `TODO_URL` (défaut `http://127.0.0.1:8765`), `TODO_HOOK_SOURCE` (défaut `github`), le secret
-(`TODO_HOOK_SECRET`, sinon `TODO_INBOUND_SECRET_<SOURCE>`, la même variable que pour `todo serve`), `GITHUB_STATE_FILE`.
+(`TODO_HOOK_SECRET`, sinon `TODO_INBOUND_SECRET_<SOURCE>`, la même variable que pour `todo serve`), `GITHUB_STATE_FILE`,
+`GITHUB_CANCELLED_REASONS` (4.66.0 : raisons de fermeture GitHub qui **annulent** la tâche — défaut `not_planned,duplicate` ;
+vide = toujours terminer ; une issue fermée « completed » termine toujours la tâche ; serveur todo ≥ 4.66.0, sinon `422`).
 Options : `--dry-run` (affiche les corps, n'envoie rien, n'avance pas la reprise), `--full` (tout relire).
 
 **Mise en place sur le Pi** (installation détaillée en tête de `github-issues.service`) :

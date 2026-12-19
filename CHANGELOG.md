@@ -3,6 +3,29 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.66.0] - 2026-12-19
+
+**Connecteurs : états et temps de travail.** Dernière étape du cycle de vie des tâches : le webhook entrant sait annuler,
+RabbitMQ et Redis acceptent l'estimation, et le serveur MCP d'exemple suspend, reprend, annule et note du temps.
+
+### Ajouté
+
+- **Webhook entrant** : `state` accepte **`cancelled`** (fermé sans être fait) : la tâche est **annulée** (`task cancel`,
+  changement `cancelled`) au lieu d'être terminée ; rouvrir l'élément rouvre la tâche ; un élément inconnu déjà annulé n'est pas
+  créé (comme `closed`).
+- **`examples/hooks/github-issues.sh`** : une issue fermée « not planned » ou en doublon est envoyée en `cancelled`
+  (`GITHUB_CANCELLED_REASONS`, défaut `not_planned,duplicate` ; vide = comportement d'avant). Dans les deux modes (dépôt et tableau).
+- **RabbitMQ** (`amqp consume`) et **Redis** (`redis listen`) : champ **`estimation`** dans les tâches reçues (minutes ou
+  `"1h30"`), comme `POST /api/v1/tasks` dont ils reprennent les contrôles.
+- **Serveur MCP d'exemple** (`TODO_MCP_WRITE=1`) : outils **`change_state`** (start, pause, resume, cancel), **`log_time`**,
+  **`set_remaining`** ; `estimate` dans `add_task` et `edit_task` ; `list_tasks` filtre `doing`, `paused`, `cancelled` ; le
+  résumé d'une tâche donne `etat`, `estimation`, `passe_minutes`, `reste`.
+
+### Compatibilité
+
+- Le script GitHub et le serveur se mettent à jour ensemble : un serveur antérieur à 4.66.0 refuse `cancelled` (`422`) ;
+  `GITHUB_CANCELLED_REASONS=` (vide) garde l'ancien envoi.
+
 ## [4.65.0] - 2026-12-19
 
 **TUI : états et temps de travail.** Cinquième étape du cycle de vie des tâches : la TUI (cliente de l'API, 4.62.0) suspend,
@@ -2474,6 +2497,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.66.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.66.0
 [4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
 [4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0
 [4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0

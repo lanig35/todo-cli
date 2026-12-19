@@ -18,6 +18,8 @@
 #   TODO_HOOK_SECRET   secret de la source ; à défaut TODO_INBOUND_SECRET_<SOURCE> (ex. TODO_INBOUND_SECRET_GITHUB),
 #                      la même variable que celle de todo serve
 #   GITHUB_STATE_FILE  date du dernier passage (défaut ~/.local/state/todo/github-<propriétaire>-<nom>.since)
+#   GITHUB_CANCELLED_REASONS  raisons de fermeture qui **annulent** la tâche au lieu de la terminer (4.66.0), séparées par
+#                      des virgules (défaut not_planned,duplicate ; vide = toujours terminer, comme avant 4.66.0)
 #
 # Tableau GitHub Projects (facultatif, depuis 4.58.0) : la colonne d'une issue démarre ou arrête la tâche.
 #   GITHUB_PROJECT          numéro du tableau (dans son adresse : github.com/users/<propriétaire>/projects/<numéro>) ;
@@ -99,6 +101,15 @@ if [ "${GITHUB_WITH_BODY:-0}" = 1 ]; then
 else
     corps_issue=''
 fi
+# Fermée « not planned » ou en doublon : state = cancelled (tâche annulée, pas terminée ; serveur todo ≥ 4.66.0).
+raisons=$(printf %s "${GITHUB_CANCELLED_REASONS-not_planned,duplicate}" | sed -e 's/,,*/,/g' -e 's/^,//' -e 's/,$//')
+case "$raisons" in
+    *[!a-z_,]*) log "GITHUB_CANCELLED_REASONS : des noms de raison GitHub (not_planned, duplicate…) séparés par des virgules"; exit 2 ;;
+esac
+annulees="[$(printf %s "$raisons" | sed 's/[^,][^,]*/"&"/g')]"
+# shellcheck disable=SC2016   # $r est une variable jq, pas du shell
+etat_jq='(if .state == "closed" and ((.state_reason // "") as $r | any('"$annulees"'[]; . == $r)) then "cancelled" else .state end)'
+
 projet=${GITHUB_PROJECT:-}
 if [ -n "$projet" ]; then
     # ---- Mode tableau : les éléments du tableau (API REST des projets), avec la valeur de la colonne.
@@ -134,7 +145,7 @@ for ligne in open(sys.argv[2], encoding="utf-8"):
             | (if type == "object" then (.name // .raw // null) else . end)
             | (if type == "object" then .raw else . end)] | first) as $colonne
         | .updated_at as $maj_element | .content
-        | {id: "github:'"$repo"'#\(.number)", title: "#\(.number) \(.title)", state: .state, url: .html_url,
+        | {id: "github:'"$repo"'#\(.number)", title: "#\(.number) \(.title)", state: '"$etat_jq"', url: .html_url,
            tags: ([.labels[]?.name] | .[0:20]), '"$corps_issue"'
            updated: ([.updated_at, $maj_element] | max)}
         + (if $colonne == null then {} else
@@ -149,7 +160,7 @@ else
 filtre=".[] | select(.pull_request | not) | {
     id: \"github:$repo#\\(.number)\",
     title: \"#\\(.number) \\(.title)\",
-    state: .state,
+    state: $etat_jq,
     url: .html_url,
     tags: ([.labels[].name] | .[0:20]),
     $corps_issue

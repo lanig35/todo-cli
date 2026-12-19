@@ -49,7 +49,9 @@ OUTILS = {
     "list_projects": ("Liste les projets et indique le projet courant.", {}),
     "list_tasks": ("Liste des tâches avec des filtres (même sens que `todo list`).", {
         "project": _PROJET,
-        "status": {"type": "string", "enum": ["todo", "done", "all"], "description": "État (défaut : à faire)."},
+        "status": {"type": "string", "enum": ["todo", "doing", "paused", "done", "cancelled", "all"],
+                   "description": "Statut ou état : todo (à faire, y compris en cours et suspendues), doing (en cours), paused (suspendues), "
+                                  "done (terminées et annulées), cancelled (annulées), all. Défaut : à faire."},
         "search": {"type": "string", "description": "Texte à chercher."},
         "tag": {"type": "string"}, "prio": {"type": "string", "enum": ["low", "normal", "high", "urgent"]},
         "overdue": {"type": "boolean", "description": "Seulement les tâches en retard."},
@@ -58,7 +60,8 @@ OUTILS = {
         "sort": {"type": "string", "description": "Tri (ex. due, prio, created)."},
         "limit": {"type": "integer", "description": f"Nombre maximal (au plus {LIMITE_MAX})."},
     }),
-    "get_task": ("Détail complet d'une tâche : description, étapes, notes, source, pièces jointes.",
+    "get_task": ("Détail complet d'une tâche : description, étapes, notes, source, pièces jointes, état (etat), temps estimé, "
+                 "passé (passe_minutes, journal temps) et reste à faire, en minutes.",
                  {"id": {"type": "string", "description": "Identifiant (ou préfixe) de la tâche."}, "project": _PROJET}),
     "agenda": ("Tâches à échéance dans les prochains jours.",
                {"days": {"type": "integer", "description": "Nombre de jours (défaut 7)."}, "project": _PROJET}),
@@ -77,9 +80,11 @@ _APERCU = {"type": "boolean", "description": "true (défaut) : aperçu sans rien
 _PRIO = {"type": "string", "enum": ["low", "medium", "high"]}
 _DATE = {"type": "string", "description": "Échéance : AAAA-MM-JJ, demain, +3d, lundi…"}
 _DEBUT = {"type": "string", "description": "Date de début : la tâche reste masquée jusque-là (mêmes formats que l'échéance, au plus tard elle)."}
+_DUREE = {"type": "string", "description": "Durée : 45m, 2h, 1h30 (minutes et heures seulement)."}
 OUTILS_ECRITURE = {
     "add_task": ("Crée une tâche.", {
         "title": {"type": "string"}, "description": {"type": "string"}, "priority": _PRIO, "due": _DATE, "wait": _DEBUT,
+        "estimate": {**_DUREE, "description": "Temps estimé : 45m, 2h, 1h30."},
         "tags": {"type": "array", "items": {"type": "string"}}, "steps": {"type": "array", "items": {"type": "string"}},
         "project": _PROJET, "dry_run": _APERCU}, ["title"], False),
     "edit_task": ("Modifie une tâche : titre, description, priorité, échéance et date de début (null : les retirer), tags à ajouter "
@@ -87,6 +92,7 @@ OUTILS_ECRITURE = {
         "id": _ID, "title": {"type": "string"}, "description": {"type": "string"}, "priority": _PRIO,
         "due": {"type": ["string", "null"], "description": "Échéance (AAAA-MM-JJ, demain, +3d…) ; null : la retirer."},
         "wait": {"type": ["string", "null"], "description": "Date de début : tâche masquée jusque-là ; null : la retirer."},
+        "estimate": {"type": ["string", "null"], "description": "Temps estimé (45m, 2h, 1h30) ; null : le retirer."},
         "add_tags": {"type": "array", "items": {"type": "string"}}, "remove_tags": {"type": "array", "items": {"type": "string"}},
         "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU}, ["id"], True),
     "add_note": ("Ajoute une note à une tâche (500 caractères au plus).", {
@@ -97,6 +103,19 @@ OUTILS_ECRITURE = {
     "complete_task": ("Marque une tâche comme terminée.", {
         "id": _ID, "note": {"type": "string", "description": "Note facultative."}, "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU},
         ["id"], True),
+    "change_state": ("Change l'état d'une tâche : start (démarrer), pause (suspendre une tâche en cours), resume (reprendre une "
+                     "suspendue), cancel (annuler : fermée sans être faite ; une série récurrente s'arrête).", {
+        "id": _ID, "action": {"type": "string", "enum": ["start", "pause", "resume", "cancel"]},
+        "note": {"type": "string", "description": "Note facultative (pour cancel : le motif)."}, "project": _PROJET, "etag": _ETAG,
+        "dry_run": _APERCU}, ["id", "action"], True),
+    "log_time": ("Note du temps passé sur une tâche (saisi par l'utilisateur, jamais estimé par vous), et au besoin le nouveau reste "
+                 "à faire.", {
+        "id": _ID, "duration": _DUREE, "date": {"type": "string", "description": "Jour du travail (défaut aujourd'hui) : hier, 2026-12-18…"},
+        "note": {"type": "string", "description": "Ce qui a été fait."}, "remaining": {**_DUREE, "description": "Nouveau reste à faire (0m : fini)."},
+        "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU}, ["id", "duration"], False),
+    "set_remaining": ("Saisit le reste à faire d'une tâche (gardé dans son historique pour le burn-down).", {
+        "id": _ID, "remaining": {**_DUREE, "description": "Reste à faire : 45m, 2h, 0m quand il ne reste rien."},
+        "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU}, ["id", "remaining"], False),
     "move_task": ("Déplace une tâche vers un autre projet.", {
         "id": _ID, "to_project": {"type": "string"}, "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU}, ["id", "to_project"], True),
     "revert_task": ("Remet une tâche dans une version antérieure (voir task_history) : annule par exemple une écriture de l'IA.", {
@@ -127,7 +146,8 @@ def _apercu(nom, a):
 
 
 def _resume(t):
-    return {k: t.get(k) for k in ("id", "titre", "statut", "priorite", "date_echeance", "date_debut", "tags") if k in t} | \
+    return {k: t.get(k) for k in ("id", "titre", "statut", "etat", "priorite", "date_echeance", "date_debut", "tags",
+                                  "estimation", "passe_minutes", "reste") if k in t} | \
         {"etapes": [e.get("texte") for e in t.get("etapes") or []]}
 
 
@@ -139,7 +159,8 @@ def ecrire(client, nom, a):
         champs = {"titre": (a.get("title") or "").strip()}
         if not champs["titre"]:
             raise ErreurOutil("« title » est obligatoire")
-        for cle, champ in (("description", "description"), ("priority", "priorite"), ("due", "date_echeance"), ("wait", "date_debut")):
+        for cle, champ in (("description", "description"), ("priority", "priorite"), ("due", "date_echeance"), ("wait", "date_debut"),
+                           ("estimate", "estimation")):
             if a.get(cle):
                 champs[champ] = a[cle]
         if a.get("tags"):
@@ -163,12 +184,14 @@ def ecrire(client, nom, a):
             champs["date_echeance"] = a["due"] or None
         if "wait" in a:
             champs["date_debut"] = a["wait"] or None
+        if "estimate" in a:
+            champs["estimation"] = a["estimate"] or None
         if a.get("add_tags"):
             champs["ajouter_tags"] = _liste(a, "add_tags")
         if a.get("remove_tags"):
             champs["retirer_tags"] = _liste(a, "remove_tags")
         if not champs:
-            raise ErreurOutil("rien à modifier : title, description, priority, due, wait, add_tags ou remove_tags")
+            raise ErreurOutil("rien à modifier : title, description, priority, due, wait, estimate, add_tags ou remove_tags")
         prevu = {"modifications": champs}
         faire = lambda e: client.modifier(ident, champs, projet, etag=e)          # noqa: E731
     elif nom == "add_note":
@@ -188,6 +211,21 @@ def ecrire(client, nom, a):
         prevu = {"terminer": True, "etapes_non_cochees": ouvertes}
         corps = {"note": a["note"]} if a.get("note") else None
         faire = lambda e: client.action(ident, "done", corps, projet, etag=e)     # noqa: E731
+    elif nom == "change_state":
+        if a.get("action") not in ("start", "pause", "resume", "cancel"):
+            raise ErreurOutil("« action » : start, pause, resume ou cancel")
+        prevu = {"action": a["action"], "etat_actuel": tache.get("etat")}
+        corps = {"note": a["note"]} if a.get("note") else None
+        faire = lambda e: client.action(ident, a["action"], corps, projet, etag=e)  # noqa: E731
+    elif nom == "log_time":
+        if not isinstance(a.get("duration"), str) or not a["duration"].strip():
+            raise ErreurOutil("« duration » : une durée (45m, 2h, 1h30)")
+        prevu = {"temps_passe": a["duration"], **{k: a[k] for k in ("date", "note", "remaining") if a.get(k)}}
+        faire = lambda e: client.noter_temps(ident, a["duration"].strip(), a.get("date"), a.get("note"), a.get("remaining"),  # noqa: E731
+                                             projet, etag=e)
+    elif nom == "set_remaining":
+        prevu = {"reste_a_faire": a["remaining"], "reste_actuel_minutes": tache.get("reste")}
+        faire = lambda e: client.saisir_reste(ident, a["remaining"], projet, etag=e)  # noqa: E731
     elif nom == "move_task":
         prevu = {"vers_projet": a["to_project"]}
         faire = lambda e: client.action(ident, "move", {"to": a["to_project"]}, projet, etag=e)   # noqa: E731
@@ -227,6 +265,8 @@ def appeler(client, nom, a):
         return client.projets()
     if nom == "list_tasks":
         filtres = {k: a[k] for k in ("status", "search", "tag", "prio", "due_before", "sort") if a.get(k)}
+        if filtres.get("status") in ("doing", "paused", "cancelled"):          # états fins (paramètre state de l'API, 4.62.0)
+            filtres["state"] = filtres.pop("status")
         filtres.update({k: "true" for k in ("overdue", "today") if a.get(k) is True})
         filtres["limit"] = max(1, min(int(a.get("limit") or 50), LIMITE_MAX))
         taches, total = client.taches_page(projet, **filtres)

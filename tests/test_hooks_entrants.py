@@ -325,3 +325,27 @@ def test_pas_de_demarrage_d_une_tache_terminee_a_la_main(client, todo_gh):
 def test_started_doit_etre_un_booleen(client):
     r = envoyer(client(), {**ISSUE, "started": "yes"})
     assert (r.status_code, r.get_json()["error"]["code"]) == (400, "invalid_body")
+
+
+# ---------------------------------------------------------------- cancelled : fermé sans être fait (4.66.0)
+def test_cancelled_annule_et_rouvrir_rouvre(client, todo_gh):
+    c = client()
+    id_ = envoyer(c, ISSUE).get_json()["task"]
+    assert envoyer(c, plus_tard("11", state="cancelled")).get_json()["changes"] == ["cancelled"]
+    t = taches(todo_gh)[id_]
+    assert t["statut"] == "TERMINE" and t["etat"] == "cancelled"
+    assert envoyer(c, plus_tard("12", state="open")).get_json()["changes"] == ["reopened"]
+    assert taches(todo_gh)[id_]["etat"] == "todo"
+
+
+def test_cancelled_inconnu_pas_cree(client, todo_gh):
+    r = envoyer(client(), {**ISSUE, "state": "cancelled"}).get_json()
+    assert r["action"] == "ignored" and r["reason"] == "closed" and taches(todo_gh) == {}
+
+
+def test_cancelled_en_cours_annule_sans_terminer(client, todo_gh):
+    c = client()
+    id_ = envoyer(c, {**ISSUE, "started": True}).get_json()["task"]
+    assert envoyer(c, plus_tard("11", state="cancelled", started=False)).get_json()["changes"] == ["stopped", "cancelled"]
+    t = taches(todo_gh)[id_]
+    assert t["etat"] == "cancelled" and not t["demarree"]

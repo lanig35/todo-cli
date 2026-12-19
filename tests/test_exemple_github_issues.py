@@ -68,6 +68,9 @@ def github(hote, tmp_path, monkeypatch):  # noqa: F811
         def taches(self):
             return {t["titre"]: t for t in hote.todo("list", "-p", "dev", "--format", "json").json()}
 
+        def fermees(self):
+            return hote.todo("list", "-p", "dev", "--status", "done", "--format", "json").json()
+
         def appels(self):
             return self.log.read_text().splitlines()
     return G()
@@ -222,3 +225,29 @@ def test_tableau_erreurs(github):
     assert github.lancer(GITHUB_PROJECT="3", GITHUB_PROJECT_KIND="equipe").returncode == 2
     r = github.lancer(GITHUB_PROJECT="3", FAUX_ECHEC="1")
     assert r.returncode == 1 and "read:project" in r.stderr
+
+
+# ---------------------------------------------------------------- fermée « not planned » : annulée (4.66.0)
+def test_fermee_not_planned_annule_la_tache(github):
+    def fermee(numero, raison, maj):
+        return {**issue(numero, f"Issue {numero}", "closed", maj=maj), "state_reason": raison}
+    github.issues(issue(1, "Issue 1"), issue(2, "Issue 2"), issue(3, "Issue 3"))
+    assert github.lancer().returncode == 0
+    github.issues(fermee(1, "not_planned", "2026-12-15T11:00:00Z"), fermee(2, "completed", "2026-12-15T11:00:00Z"),
+                  fermee(3, "duplicate", "2026-12-15T11:00:00Z"))
+    r = github.lancer("--dry-run")
+    assert [json.loads(x)["state"] for x in r.stdout.splitlines()] == ["cancelled", "closed", "cancelled"]
+    assert github.lancer().returncode == 0
+    etats = {titre: t["etat"] for titre, t in github.taches().items()}
+    etats.update({t["titre"]: t["etat"] for t in github.fermees()})
+    assert etats == {"#1 Issue 1": "cancelled", "#2 Issue 2": "done", "#3 Issue 3": "cancelled"}
+
+
+def test_raisons_d_annulation_reglables(github):
+    github.issues({**issue(1, "Issue 1", "closed"), "state_reason": "not_planned"})
+    r = github.lancer("--dry-run", GITHUB_CANCELLED_REASONS="")
+    assert json.loads(r.stdout)["state"] == "closed"                     # vide : toujours terminer (comme avant 4.66.0)
+    r = github.lancer("--dry-run", GITHUB_CANCELLED_REASONS="duplicate")
+    assert json.loads(r.stdout)["state"] == "closed"
+    r = github.lancer("--dry-run", GITHUB_CANCELLED_REASONS="not planned")
+    assert r.returncode == 2 and "GITHUB_CANCELLED_REASONS" in r.stderr + r.stdout
