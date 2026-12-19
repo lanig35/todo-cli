@@ -44,6 +44,10 @@
     {
       "name": "Temps de travail",
       "description": "Estimation, reste à faire (avec historique pour le burn-down) et journal du temps passé, saisis à la main (4.62.0)."
+    },
+    {
+      "name": "Notes",
+      "description": "Notes datées d'une tâche (`todo note`). Numérotées de 1 (la plus ancienne) à N, dans l'ordre de `notes` de la tâche. Les notes ajoutées par une action (`done`, `postpone`…) se modifient et se suppriment de la même façon ; la date d'une note corrigée est conservée (`modifiee` s'ajoute)."
     }
   ],
   "paths": {
@@ -3657,6 +3661,307 @@
           }
         }
       }
+    },
+    "/tasks/{id}/notes": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notes"
+        ],
+        "operationId": "listNotes",
+        "summary": "Notes d'une tâche",
+        "description": "Comme `todo note list ID --format json`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Les notes, de la plus ancienne à la plus récente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "titre": {
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Note"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notes"
+        ],
+        "operationId": "addNote",
+        "summary": "Ajouter une note",
+        "description": "Comme `todo note add` : la note est datée automatiquement. Même effet que le champ `note` de `PATCH /tasks/{id}`, avec en plus son numéro dans la réponse (`numero`, `total`). `422` : `empty_note`, `note_too_long`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              },
+              "Location": {
+                "description": "URL de la tâche.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteTexte"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/notes/{numero}": {
+      "patch": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notes"
+        ],
+        "operationId": "editNote",
+        "summary": "Modifier le texte d'une note",
+        "description": "Comme `todo note edit` : la date de la note est conservée et `modifiee` indique la correction. `404` `invalid_note_number` si la note n'existe pas.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "numero",
+            "in": "path",
+            "required": true,
+            "description": "Numéro de la note (1 = la plus ancienne, comme dans `notes` de la tâche).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteTexte"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notes"
+        ],
+        "operationId": "deleteNote",
+        "summary": "Supprimer une note",
+        "description": "Comme `todo note delete` : les notes suivantes sont renumérotées. Annulable en ligne de commande (`todo undo`). `404` `invalid_note_number` si la note n'existe pas.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "numero",
+            "in": "path",
+            "required": true,
+            "description": "Numéro de la note (1 = la plus ancienne, comme dans `notes` de la tâche).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"3f9a1c2b4d5e6f70\""
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3838,6 +4143,11 @@
           "action": {
             "type": "string",
             "example": "edit"
+          },
+          "modifiee": {
+            "type": "string",
+            "description": "Date de la dernière correction (`note edit`), absente d'une note jamais modifiée.",
+            "example": "2026-11-27 09:02"
           }
         }
       },
@@ -4318,6 +4628,31 @@
           "terminee": {
             "type": "boolean",
             "description": "Cocher la dernière étape a terminé la tâche (`[steps] auto_done`)."
+          },
+          "note": {
+            "$ref": "#/components/schemas/Note",
+            "description": "La note ajoutée ou modifiée (routes `notes`)."
+          },
+          "supprimee": {
+            "$ref": "#/components/schemas/Note",
+            "description": "La note supprimée (route `DELETE …/notes/{numero}`)."
+          },
+          "numero": {
+            "type": "integer",
+            "description": "Numéro de la note concernée (routes `notes`)."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Nombre de notes de la tâche après l'écriture (routes `notes`)."
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "add",
+              "edit",
+              "delete"
+            ],
+            "description": "Ce qu'a fait la commande `note` (routes `notes`)."
           }
         }
       },
@@ -5650,6 +5985,20 @@
               "deleted"
             ],
             "description": "Pourquoi rien n'est fait (`ignored`) : élément inconnu déjà fermé, ou tâche supprimée à la main (jamais recréée)."
+          }
+        }
+      },
+      "NoteTexte": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "texte"
+        ],
+        "properties": {
+          "texte": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Texte de la note (espaces et retours à la ligne réduits à un espace, 500 caractères au plus)."
           }
         }
       }

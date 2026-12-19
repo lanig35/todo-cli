@@ -54,7 +54,8 @@ _STATUT_ERREUR = {"unknown_id": 404, "unknown_project": 404, "invalid_target_pro
                   "hook_unavailable": 409, "hook_invalid": 409, "hook_error": 409, "not_done": 409,
                   "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409, "invalid_step_number": 404,
                   "open_steps": 409, "confirmation_required": 409, "no_history": 409, "no_previous_version": 409, "unknown_version": 404,
-                  "task_cancelled": 409, "task_done": 409, "not_started": 409, "not_paused": 409, "invalid_entry_number": 404}
+                  "task_cancelled": 409, "task_done": 409, "not_started": 409, "not_paused": 409, "invalid_entry_number": 404,
+                  "invalid_note_number": 404}
 _STATUT_422 = ("invalid_date", "invalid_priority", "invalid_repeat", "invalid_duration", "empty_title", "empty_note",
                "note_too_long", "recurrence_needs_due", "wait_after_due", "date_out_of_range", "invalid_combination",
                "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input", "empty_step", "step_too_long",
@@ -951,6 +952,54 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             numero = numero_etape(id_, etape, projet)
             verifier_etag(id_, projet)
             resultat = moteur.ecrire(["step", "remove"], projet, [], [id_, numero])
+        return resultat_ecriture(resultat)
+
+    @app.get(PREFIXE + "/tasks/<id_>/notes")
+    def lire_notes(id_):
+        """Notes d'une tâche, de la plus ancienne (n° 1) à la plus récente (comme `note list ID --format json`)."""
+        options_requete(request.args, (), ())
+        return repondre(moteur.json(["note", "list"], projet_demande(), positionnels=[identifiant(id_)]))
+
+    @app.post(PREFIXE + "/tasks/<id_>/notes")
+    def ajouter_note(id_):
+        id_ = identifiant(id_)
+        corps = corps_json()
+        if set(corps) - {"texte"} or "texte" not in corps:
+            raise ErreurApi(400, "invalid_body", "seul « texte » est accepté (et obligatoire)")
+        texte = _texte(corps["texte"], "texte")
+        projet = projet_demande()
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["note", "add"], projet, [], [id_, texte])
+        return resultat_ecriture(resultat, 201, Location=f"{PREFIXE}/tasks/{id_}/notes")
+
+    def numero_note(numero):
+        if not numero.isdigit() or int(numero) < 1:
+            raise ErreurApi(404, "invalid_note_number", "numéro de note invalide (1 = la plus ancienne)")
+        return numero
+
+    @app.patch(PREFIXE + "/tasks/<id_>/notes/<numero>")
+    def modifier_note(id_, numero):
+        id_ = identifiant(id_)
+        corps = corps_json()
+        if set(corps) - {"texte"} or "texte" not in corps:
+            raise ErreurApi(400, "invalid_body", "seul « texte » est modifiable (et obligatoire)")
+        texte = _texte(corps["texte"], "texte")
+        numero = numero_note(numero)
+        projet = projet_demande()
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["note", "edit"], projet, [], [id_, numero, texte])
+        return resultat_ecriture(resultat)
+
+    @app.delete(PREFIXE + "/tasks/<id_>/notes/<numero>")
+    def supprimer_note(id_, numero):
+        id_ = identifiant(id_)
+        numero = numero_note(numero)
+        projet = projet_demande()
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["note", "delete"], projet, [], [id_, numero])
         return resultat_ecriture(resultat)
 
     @app.post(PREFIXE + "/tasks/<id_>/<action>")

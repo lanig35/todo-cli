@@ -11,7 +11,7 @@ from datetime import datetime
 from . import config
 from . import revision
 from .formats import imprimer_plain, tableau
-from . import couleurs, journal
+from . import couleurs, ecriture_json, journal
 from .sauvegardes import sauvegarder_base
 from .stockage import _base_existe, _normaliser_tache, _resoudre_id
 
@@ -113,7 +113,12 @@ def commande_note(id_recherche, mots, fmt="text", modifier=None, supprimer=None)
     if ecriture:
         sauvegarder_base()          # APRÈS fermeture de la base, pour capturer la modification
         total = len(t['notes'])
-        if fmt == "json":
+        if fmt == "json" and ecriture_json.actif():
+            # l'objet d'écriture habituel part à la sortie ; la note et son numéro s'y ajoutent
+            ecriture_json.ajouter_extras(**{"supprimee" if supprimer is not None else "note": resultat},
+                                         operation="delete" if supprimer is not None else ("edit" if modifier is not None else "add"),
+                                         id=id_complet, titre=t['titre'], numero=numero if numero is not None else total, total=total)
+        elif fmt == "json":
             cle_json = "supprimee" if supprimer is not None else "note"
             print(json.dumps({"id": id_complet, "titre": t['titre'], cle_json: resultat, "total": total},
                              indent=2, ensure_ascii=False))

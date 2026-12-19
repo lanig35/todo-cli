@@ -1159,6 +1159,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `DELETE /tasks/ID/time/N` | supprime l'entrée n°N du journal du temps |
 | `PUT /tasks/ID/remaining` | saisit le reste à faire : `{"reste": 60}` ou `{"reste": "1h"}` (0 accepté) ; gardé dans `reste_historique` |
 | `POST /tasks/ID/steps` | ajoute à la checklist : `{"texte": "…"}` ou `{"etapes": ["…", "…"]}` (20 au plus, lot tout ou rien) → `201` |
+| `GET` · `POST /tasks/ID/notes` · `PATCH` · `DELETE /tasks/ID/notes/N` | notes d'une tâche (`note list`, `add`, `edit`, `delete`) : `{"texte": "…"}`, `N` = numéro (1 = la plus ancienne) ; la date d'une note corrigée est gardée (`modifiee`) ; écritures avec `ETag` / `If-Match` |
 | `POST /tasks/ID/steps/N/done` `undone` `move` · `PATCH` · `DELETE /tasks/ID/steps/N` | cocher, décocher, déplacer (`{"to": 1}`), modifier (`{"texte": "…"}`), supprimer ; `N` = numéro ou identifiant stable (`s3`) ; rendent la tâche, `progression` et `ETag` (`If-Match` accepté) |
 | `POST /inbox` | capture comme `inbox add` : corps `{"texte": "…"}` (une ligne = une tâche, ligne indentée = description) ; `saisie_rapide` (vrai par défaut ici), `doublons` → `201`, ou `200` si tout est doublon |
 | `GET /inbox`, `POST /inbox/ID/clear` | tâches à trier (avec `age_jours`) ; « c'est trié » (`inbox clear`) |
