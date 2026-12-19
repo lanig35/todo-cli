@@ -3,6 +3,30 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.63.0] - 2026-12-19
+
+**Interface web : états et temps de travail.** Quatrième étape du cycle de vie des tâches : suspendre, reprendre, annuler et
+noter du temps depuis le navigateur, sans JavaScript.
+
+### Ajouté
+
+- **Tableau en quatre colonnes** : À faire, En cours, **Suspendues** (date de la suspension), Terminé ; boutons **Suspendre**
+  (en cours) et **Reprendre** (suspendues). Les annulées n'y figurent pas.
+- **Fiche** : état (« suspendue depuis… », « annulée »), boutons selon l'état (Démarrer, Suspendre, Reprendre, Arrêter, Terminer,
+  Rouvrir), **Annuler la tâche** avec motif, délai hors suspension, champ **Temps estimé** dans le formulaire de modification.
+- **Section « Temps de travail »** de la fiche : estimé, passé (dépassement en rouge), reste à faire, journal du temps (entrées
+  supprimables), formulaires **Noter** (`task log` : durée, jour, note, nouveau reste) et **Reste à faire** (`task remaining`).
+  Routes `POST /tasks/ID/time`, `/tasks/ID/time/N/remove`, `/tasks/ID/remaining`, avec `ETag` et « Annuler ».
+- **Liste** : statuts En cours, Suspendues, Annulées ; badges « suspendue », « annulée » et `⏱ passé/estimé` ; boutons selon l'état.
+- **Actions groupées** : Suspendre, Reprendre, Annuler les tâches.
+- **Agenda** : reste à faire de chaque jour. **Statistiques** : en cours, suspendues, annulées, temps passé sur 7 jours, reste à
+  faire, dépassements ; avancement hors annulées. **Archive** : badge « annulée », colonne « Fermée ».
+
+### Modifié
+
+- Sur le tableau, le bouton ⏸ d'une carte en cours **suspend** la tâche (`task pause`) au lieu de la remettre à faire
+  (`task unstart`) ; « Arrêter » (annuler le démarrage) reste dans la fiche.
+
 ## [4.62.0] - 2026-12-19
 
 **API : états et temps de travail.** Troisième étape du cycle de vie des tâches : ce que 4.60.0 et 4.61.0 ont ajouté au CLI
@@ -2412,6 +2436,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0
 [4.62.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.62.0
 [4.61.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.61.0
 [4.60.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.60.0

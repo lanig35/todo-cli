@@ -32,7 +32,7 @@
     <tr class="groupe"><th colspan="4" scope="rowgroup">
       {{ case_tout("Tout cocher : " ~ nom) }} <time datetime="{{ j.date }}" title="{{ j.date|date_longue }}">{{ nom }}</time>
       {% if j.date == aujourdhui %}<span class="badge text-bg-primary">aujourd'hui</span>{% elif j.date|date_relative == 'demain' %}<span class="badge text-bg-light border">demain</span>{% endif %}
-      <span class="groupe-compte">{{ j.taches|length }} tâche{{ 's' if j.taches|length > 1 }}</span>
+      <span class="groupe-compte">{{ j.taches|length }} tâche{{ 's' if j.taches|length > 1 }}{% if j.reste_minutes %} · {{ j.reste_minutes|duree }} à faire{% endif %}</span>
     </th></tr>
     {% for t in j.taches %}{{ ligne(t, chemin, selection=True, colonne_echeance=False) }}{% endfor %}
   </tbody>

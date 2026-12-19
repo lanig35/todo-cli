@@ -70,7 +70,10 @@
   <div class="col-6 col-md-2">
     <select class="form-select" name="status" aria-label="Statut">
       <option value="todo"{% if filtres.status == 'todo' %} selected{% endif %}>À faire</option>
-      <option value="done"{% if filtres.status == 'done' %} selected{% endif %}>Terminées</option>
+      <option value="doing"{% if filtres.status == 'doing' %} selected{% endif %}>En cours</option>
+      <option value="paused"{% if filtres.status == 'paused' %} selected{% endif %}>Suspendues</option>
+      <option value="done"{% if filtres.status == 'done' %} selected{% endif %}>Terminées (et annulées)</option>
+      <option value="cancelled"{% if filtres.status == 'cancelled' %} selected{% endif %}>Annulées</option>
       <option value="waiting"{% if filtres.status == 'waiting' %} selected{% endif %}>Masquées (date de début à venir)</option>
       <option value="blocked"{% if filtres.status == 'blocked' %} selected{% endif %}>Bloquées</option>
       <option value="ready"{% if filtres.status == 'ready' %} selected{% endif %}>Prêtes</option>
