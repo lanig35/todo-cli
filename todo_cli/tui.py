@@ -15,12 +15,13 @@ import unicodedata
 
 from . import reglages, sources
 from .client import ErreurClient, depuis_reglages
-from .tui_modele import Etat
+from .temps import lisible as duree
+from .tui_modele import Etat, etat_de
 
-AIDE_LISTE = ("j/k ↑↓ naviguer · Entrée fiche · a ajouter · i capturer · I boîte · v trié · d terminer · s démarrer · p reporter · m déplacer · x supprimer · "
+AIDE_LISTE = ("j/k ↑↓ naviguer · Entrée fiche · a ajouter · i capturer · I boîte · v trié · d terminer · s démarrer/suspendre · T temps · p reporter · m déplacer · x supprimer · "
               "/ chercher · P projet · ? aide · q quitter")
 AIDE_FICHE = ("j/k défiler · [ ] étape · Espace cocher · + ajouter · E texte · < > ordre · X suppr. étape · "
-              "e D w W t ! n · d s p m x v · H historique · Esc retour")
+              "e D w W t ! n = · d s z C T R p m x v · H historique · Esc retour")
 AIDE_HISTORIQUE = " j/k version · R restaurer · Esc retour à la fiche"
 TEXTE_AIDE = [
     ("Liste", ""),
@@ -32,15 +33,20 @@ TEXTE_AIDE = [
     ("  i", "capturer dans la boîte : une idée à trier plus tard (même saisie rapide)"),
     ("  I", "afficher la boîte (tâches à trier, la plus ancienne d'abord) / revenir aux tâches"),
     ("  v", "« c'est trié » : retire la tâche de la boîte (liste ou fiche)"),
-    ("  d", "terminer / rouvrir"),
-    ("  s", "démarrer / arrêter"),
+    ("  ▶ ⏸ ✗ ⏱1h/2h", "dans la liste : en cours, suspendue, annulée, temps passé / estimé (rouge : dépassement)"),
+    ("  d", "terminer / rouvrir (une tâche terminée ou annulée)"),
+    ("  s", "démarrer (à faire) · suspendre (en cours) · reprendre (suspendue)"),
+    ("  z", "arrêter : annule un démarrage posé par erreur (la tâche redevient à faire)"),
+    ("  C", "annuler la tâche (fermée sans être faite ; motif facultatif, gardé en note)"),
+    ("  T", "noter du temps passé (45m, 1h30), avec une note et le nouveau reste à faire (facultatifs)"),
+    ("  R", "saisir le reste à faire (0m quand il ne reste rien ; gardé pour le burn-down)"),
     ("  p", "reporter (date : +3d, lundi, 2026-12-01…)"),
     ("  m", "déplacer vers un autre projet"),
     ("  e  n  !", "modifier le titre · ajouter une note · changer la priorité"),
     ("  x", "supprimer (annulable : todo undo)"),
     ("Filtres", ""),
     ("  /  t", "rechercher · filtrer par tag"),
-    ("  f  F  o  c", "statut · priorité · tri · réinitialiser"),
+    ("  f  F  o  c", "statut (à faire, en cours, suspendues, terminées, annulées, toutes) · priorité · tri · réinitialiser"),
     ("  P", "changer de projet"),
     ("Autres", ""),
     ("  g  S", "agenda · statistiques"),
@@ -48,7 +54,8 @@ TEXTE_AIDE = [
     ("  q", "quitter"),
     ("Fiche", ""),
     ("  e D w W t ! n", "titre · description · échéance · masquée jusqu'au · tags · priorité · note"),
-    ("  d s p m x v", "comme dans la liste (d : si des étapes restent à cocher, propose de terminer quand même)"),
+    ("  =", "temps estimé (45m, 2h, 1h30 ; vide le retire)"),
+    ("  d s z C T R p m x v", "comme dans la liste (d : si des étapes restent à cocher, propose de terminer quand même)"),
     ("  [  ]", "étape précédente / suivante (la liste d'étapes est dans la fiche, avec sa progression [2/5])"),
     ("  Espace", "cocher / décocher l'étape sélectionnée"),
     ("  +  E  X", "ajouter une étape · modifier son texte · supprimer l'étape (20 au plus par tâche)"),
@@ -94,7 +101,8 @@ def ajuster(texte, n):
 def ligne_tache(t, n, aujourdhui):
     """Segments (texte, style) d'une ligne de la liste, sur `n` cellules."""
     fait = t["statut"] != "A FAIRE"
-    marque = "✓" if fait else "▶" if t.get("demarree") else "!" if t.get("bloquee_par") else " "
+    etat = etat_de(t)
+    marque = {"done": "✓", "cancelled": "✗", "doing": "▶", "paused": "⏸"}.get(etat) or ("!" if t.get("bloquee_par") else " ")
     prio = {"high": "H", "medium": "M", "low": "L"}.get(t["priorite"], "?")
     echeance = t.get("date_echeance") or ""
     if fait:
@@ -112,12 +120,14 @@ def ligne_tache(t, n, aujourdhui):
     suffixe = f" [{sum(1 for e in etapes if e['fait'])}/{len(etapes)}]" if etapes else ""
     notes, pieces = len(t.get("notes") or []), len(t.get("pieces_jointes") or [])
     indicateurs = (f" ✎{notes}" if notes else "") + (f" ⧉{pieces}" if pieces else "")       # notes, pièces jointes (glyphes sur une cellule)
-    if n - fixe - len(suffixe) - len(indicateurs) < 12:           # écran étroit : le titre passe avant les indicateurs
-        indicateurs = ""
-    reste = max(n - fixe - len(suffixe) - len(indicateurs), 0)
+    passe, estime = t.get("passe_minutes") or 0, t.get("estimation")
+    temps_ = (f" ⏱{duree(passe)}" + (f"/{duree(estime)}" if estime else "")) if passe or estime else ""     # temps passé / estimé (4.65.0)
+    if n - fixe - len(suffixe) - len(indicateurs) - len(temps_) < 12:     # écran étroit : le titre passe avant les indicateurs
+        indicateurs = temps_ = ""
+    reste = max(n - fixe - len(suffixe) - len(indicateurs) - len(temps_), 0)
     largeur_tags = min(largeur(tags), reste // 3) if tags else 0
     largeur_titre = max(reste - largeur_tags - (1 if largeur_tags else 0), 0)
-    segments = [(marque + " ", "vert" if fait else "cyan" if marque == "▶" else "jaune" if marque == "!" else "normal"),
+    segments = [(marque + " ", "dim" if etat == "cancelled" else "vert" if fait else "cyan" if marque in ("▶", "⏸") else "jaune" if marque == "!" else "normal"),
                 (prio + " ", "rouge" if prio == "H" and not fait else "dim" if prio == "L" else "normal"),
                 (ajuster(t["id"][:8], 8) + " ", "dim"), (ajuster(echeance, 10) + " ", style_ech)]
     if age is not None:
@@ -127,6 +137,8 @@ def ligne_tache(t, n, aujourdhui):
         segments.append((suffixe, "vert" if all(e["fait"] for e in etapes) else "cyan"))
     if indicateurs:
         segments.append((indicateurs, "dim"))
+    if temps_:
+        segments.append((temps_, "rouge" if estime and passe > estime and not fait else "dim"))
     if largeur_tags:
         segments.append((" " + ajuster(tags, largeur_tags), "cyan"))
     return segments
@@ -155,9 +167,11 @@ def lignes_etapes(t, n, sel=None):
 def lignes_fiche(t, n, sel=None):
     """[(texte, style)] de la fiche d'une tâche ; `sel` : étape sélectionnée (voir `lignes_etapes`)."""
     L = [(x, "gras") for x in _paragraphe(t["titre"], n)] + [("", "normal")]
-    fait = t["statut"] != "A FAIRE"
-    L.append((f"Statut      {'terminée' if fait else 'à faire'}" + (" · en cours depuis " + t["demarree"] if t.get("demarree") and not fait else ""),
-              "vert" if fait else "normal"))
+    etat = etat_de(t)
+    suspendue = next((x["instant"] for x in reversed(t.get("transitions") or []) if x.get("vers") == "paused"), None)
+    texte_etat = {"todo": "à faire", "doing": "en cours depuis " + (t.get("demarree") or "?"),
+                  "paused": "suspendue" + (f" depuis {suspendue}" if suspendue else ""), "done": "terminée", "cancelled": "annulée"}[etat]
+    L.append((f"État        {texte_etat}", "vert" if etat == "done" else "dim" if etat == "cancelled" else "cyan" if etat in ("doing", "paused") else "normal"))
     L.append((f"Priorité    {t['priorite']}", "rouge" if t["priorite"] == "high" else "normal"))
     L.append((f"Échéance    {t.get('date_echeance') or '—'}", "normal"))
     if t.get("date_debut"):
@@ -168,7 +182,12 @@ def lignes_fiche(t, n, sel=None):
     if t.get("source"):
         L.append((tronquer("Source      " + sources.libelle(t["source"]), n), "dim"))
     if t.get("date_terminee"):
-        L.append((f"Terminée    {t['date_terminee']}", "dim"))
+        L.append((f"{'Annulée ' if etat == 'cancelled' else 'Terminée'}    {t['date_terminee']}", "dim"))
+    passe, estime, reste = t.get("passe_minutes") or 0, t.get("estimation"), t.get("reste")
+    if passe or estime or reste is not None:
+        morceaux = ([f"estimé {duree(estime)}"] if estime else []) + [f"passé {duree(passe)}"] + ([f"reste {duree(reste)}"] if reste is not None else [])
+        depasse = estime and passe > estime
+        L.append(("Temps       " + " · ".join(morceaux) + (f" · dépassement {duree(passe - estime)}" if depasse else ""), "rouge" if depasse else "normal"))
     if t.get("tags"):
         L.append(("Tags        " + " ".join("#" + x for x in t["tags"]), "cyan"))
     if t.get("bloquee_par"):
@@ -179,6 +198,9 @@ def lignes_fiche(t, n, sel=None):
     L += lignes_etapes(t, n, sel)
     if t.get("description"):
         L += [("", "normal"), ("Description", "gras")] + [(x, "normal") for x in _paragraphe(t["description"], n, "  ")]
+    if t.get("temps"):
+        L += [("", "normal"), (f"Temps passé ({len(t['temps'])} entrée{'s' if len(t['temps']) > 1 else ''})", "gras")]
+        L += [(tronquer(f"  {x['date']}  {duree(x['minutes']):>6}  {x.get('note') or ''}", n), "normal") for x in t["temps"]]
     if t.get("notes"):
         L += [("", "normal"), (f"Notes ({len(t['notes'])})", "gras")]
         for note in t["notes"]:
@@ -216,8 +238,10 @@ def lignes_agenda(ag, n, aujourdhui=""):
         L.append(("", "normal"))
     for jour in ag.get("jours", []):
         if jour["taches"]:
-            L.append((jour["date"] + ("  (aujourd'hui)" if jour["date"] == aujourdhui else ""), "jaune" if jour["date"] == aujourdhui else "gras"))
-            L += [("  " + tronquer(f"{t['priorite'][0].upper()} {t['titre']}", n - 2), "normal") for t in jour["taches"]]
+            charge = f"  · {duree(jour['reste_minutes'])} à faire" if jour.get("reste_minutes") else ""
+            L.append((jour["date"] + ("  (aujourd'hui)" if jour["date"] == aujourdhui else "") + charge, "jaune" if jour["date"] == aujourdhui else "gras"))
+            L += [("  " + tronquer(f"{ {'doing': '▶', 'paused': '⏸'}.get(etat_de(t), ' ')} {t['priorite'][0].upper()} {t['titre']}"
+                                   + (f"  [reste {duree(t['reste'])}]" if t.get("reste") else ""), n - 2), "normal") for t in jour["taches"]]
     if len(L) == 2:
         L.append(("Rien de prévu sur cette période.", "dim"))
     L += [("", "normal"), (f"{ag.get('plus_tard', 0)} plus tard · {ag.get('sans_echeance', 0)} sans échéance", "dim")]
@@ -229,8 +253,11 @@ def lignes_stats(s, n):
     for libelle, cle in (("Total", "total"), ("Terminées", "terminees"), ("Avancement %", "pourcentage_termine"), ("En retard", "en_retard"),
                          ("Pour aujourd'hui", "pour_aujourdhui"), ("Terminées aujourd'hui", "terminees_aujourdhui"),
                          ("Terminées sur 7 jours", "terminees_7_jours"), ("Priorité haute", "priorite_high"),
-                         ("Priorité moyenne", "priorite_medium"), ("Priorité basse", "priorite_low")):
-        L.append((f"  {libelle:<24}{s.get(cle, 0)}", "rouge" if cle == "en_retard" and s.get(cle) else "normal"))
+                         ("Priorité moyenne", "priorite_medium"), ("Priorité basse", "priorite_low"),
+                         ("En cours", "en_cours"), ("Suspendues", "suspendues"), ("Annulées", "annulees"),
+                         ("Temps passé (7 jours)", "temps_passe_7_jours"), ("Reste à faire", "reste_total"), ("En dépassement", "depassements")):
+        valeur = duree(s.get(cle, 0)) if cle in ("temps_passe_7_jours", "reste_total") else s.get(cle, 0)
+        L.append((f"  {libelle:<24}{valeur}", "rouge" if cle in ("en_retard", "depassements") and s.get(cle) else "normal"))
     tags = sorted(((k[4:], v) for k, v in s.items() if k.startswith("tag.")), key=lambda x: -x[1])
     if tags:
         L += [("", "normal"), ("Tags", "gras")] + [(f"  #{k:<22}{v}", "cyan") for k, v in tags]
@@ -500,6 +527,28 @@ class Ecran:
                 self.faire(e.basculer_termine, True)
         elif c == "s":
             self.faire(e.basculer_demarrage)
+        elif c == "z" and t:
+            self.faire(e.annuler_demarrage)
+        elif c == "C" and t:
+            if etat_de(t) in ("done", "cancelled"):
+                e.dire("Tâche déjà fermée.", "info")
+            elif self.confirmer(f"Annuler « {tronquer(t['titre'], 40)} » (fermée sans être faite) ?"):
+                motif = self.saisir("Motif (facultatif) : ")
+                if motif is not None:
+                    self.faire(e.annuler_tache, motif)
+        elif c == "T" and t:
+            temps_passe = self.saisir("Temps passé (45m, 1h30) : ")
+            if temps_passe and temps_passe.strip():
+                note = self.saisir("Ce qui a été fait (facultatif) : ")
+                if note is not None:
+                    reste = self.saisir("Nouveau reste à faire (vide = inchangé) : ")
+                    if reste is not None:
+                        self.faire(e.noter_temps, temps_passe, note, reste)
+        elif c == "R" and t:
+            actuel = t.get("reste")
+            reste = self.saisir("Reste à faire (45m, 2h, 0m) : ", duree(actuel) if actuel is not None else "")
+            if reste and reste.strip():
+                self.faire(e.saisir_reste, reste)
         elif c == "p" and t:
             to = self.saisir("Reporter à (date) : ")
             if to and to.strip():
@@ -634,6 +683,10 @@ class Ecran:
             texte = self.saisir("Tags (séparés par des virgules) : ", ", ".join(t.get("tags", [])))
             if texte is not None:
                 self.faire(e.modifier, {"tags": [x.strip() for x in texte.split(",") if x.strip()]})
+        elif c == "=":
+            texte = self.saisir("Temps estimé (45m, 2h, 1h30 ; vide = aucun) : ", duree(t.get("estimation")) if t.get("estimation") else "")
+            if texte is not None and texte.strip() != (duree(t.get("estimation")) if t.get("estimation") else ""):
+                self.faire(e.estimer, texte)
         elif c == "r":
             self.faire(e.ouvrir_fiche, t["id"])
         elif c == "H":

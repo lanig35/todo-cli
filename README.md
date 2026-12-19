@@ -1578,14 +1578,20 @@ todo tui --url https://todo.example.org -p perso
 | `[` `]` `Espace` | dans la fiche : étape précédente / suivante · cocher ou décocher l'étape sélectionnée (▸) |
 | `H` | dans la fiche : historique de la tâche (`j` `k` choisissent une version, comparée à l'état actuel ; `R` la restaure après confirmation ; `Esc` revient à la fiche) |
 | `+` `E` `X` `<` `>` | dans la fiche : ajouter une étape · modifier son texte · la supprimer · la monter ou la descendre |
-| `d` `s` `p` `m` `x` | terminer ou rouvrir · démarrer ou arrêter · reporter · déplacer · supprimer |
+| `d` `s` `p` `m` `x` | terminer ou rouvrir · démarrer, suspendre ou reprendre (selon l'état) · reporter · déplacer · supprimer |
+| `z` `C` | arrêter (annule un démarrage posé par erreur) · annuler la tâche (confirmation, motif facultatif) |
+| `T` `R` `=` | noter du temps passé (durée, note et nouveau reste facultatifs) · saisir le reste à faire · dans la fiche : temps estimé |
 | `e` `n` `!` | modifier le titre · ajouter une note · changer la priorité (dans la fiche aussi : `D` description, `w` échéance, `W` date de début, `t` tags) |
-| `/` `t` `f` `F` `o` `c` | rechercher · tag · statut · priorité · tri · réinitialiser les filtres |
+| `/` `t` `f` `F` `o` `c` | rechercher · tag · statut (à faire, en cours, suspendues, terminées, annulées, toutes) · priorité · tri · réinitialiser les filtres |
 | `P` | changer de projet |
 | `g` `S` | agenda · statistiques |
 | `r` `?` `q` | recharger · aide · quitter |
 
-La liste affiche, après le titre, la progression des étapes (`[2/5]`), le nombre de notes (`✎2`) et de pièces jointes (`⧉1`), seulement s'il y en a (sur écran étroit, le titre passe avant ces indicateurs) ; la fiche détaille les étapes. `d` sur une tâche dont des étapes restent à cocher et que `[steps] on_done` refuse propose « Terminer quand même ? » (`done` avec `force`).
+La liste affiche, après le titre, la progression des étapes (`[2/5]`), le nombre de notes (`✎2`) et de pièces jointes (`⧉1`), seulement s'il y en a (sur écran étroit, le titre passe avant ces indicateurs) ; la fiche détaille les étapes.
+Depuis 4.65.0, la marque en tête de ligne donne l'état (`▶` en cours, `⏸` suspendue, `✓` terminée, `✗` annulée, `!` bloquée) et
+`⏱1h30/2h` le temps passé / estimé (en rouge en cas de dépassement) ; la fiche montre l'état (« suspendue depuis… »), une ligne
+« Temps » (estimé, passé, reste, dépassement) et le journal du temps ; l'agenda marque ▶ / ⏸ et donne le reste à faire de chaque
+jour ; les statistiques comptent les tâches en cours, suspendues, annulées, le temps passé sur 7 jours, le reste et les dépassements. `d` sur une tâche dont des étapes restent à cocher et que `[steps] on_done` refuse propose « Terminer quand même ? » (`done` avec `force`).
 Les appels réseau tournent dans un fil : l'écran reste vivant pendant que le serveur répond. Les modifications faites depuis une
 fiche envoient `If-Match` : si la tâche a changé ailleurs entre-temps, elle est relue au lieu d'être écrasée. Réglages
 `[client]` : `url`, `token`, `timeout`. Le jeton ne se passe jamais en argument (visible dans `ps`) ; `config show` le masque.
