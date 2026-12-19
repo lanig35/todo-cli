@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `archive` | `add`, `list`, `purge`, `restore` |
 | `reminder` | `check`, `enable`, `disable`, `status` |
 | `project` | `current`, `list`, `create`, `use`, `rename`, `delete` |
-| `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `paused`, `cycle`, `review` |
+| `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `paused`, `cycle`, `time`, `estimates`, `load`, `burndown`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
 | `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch`, `publish`, `ai-worker` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
@@ -1849,6 +1849,37 @@ todo report cycle --since 1m --by tag       # délais moyen, médian, min et max
 - **`report cycle`** : ne mesure que les tâches terminées (pas les annulées) **et** démarrées ; celles qui ne l'ont pas été sont comptées à part
   (`sans_demarrage`). `--by tag` compte une tâche pour chacun de ses tags, `--by prio` la range par priorité.
 
+### Temps de travail : estimation, reste à faire, temps passé
+
+Depuis 4.61.0, chaque tâche peut porter trois mesures, **toutes saisies par vous** (aucun chronomètre : `start`, `pause` et
+`done` donnent le **délai**, voir plus haut ; le temps de travail, lui, se note) :
+
+```bash
+todo add "Rédiger le rapport" --estimate 3h      # temps estimé : 45m, 2h, 1h30 (minutes et heures seulement)
+todo task edit a1b2c3 --estimate 4h             # le corriger ('none' pour le retirer)
+todo task log a1b2c3 1h30 -m "plan et intro"    # temps passé, aujourd'hui (une entrée du journal)
+todo task log a1b2c3 45m --date hier            # ... un autre jour (hier, 3d, AAAA-MM-JJ ; jamais dans le futur)
+todo task log a1b2c3 2h --remaining 1h          # temps passé et nouveau reste à faire en une fois
+todo task log a1b2c3                            # le journal de la tâche (numéroté)
+todo task log a1b2c3 --delete 2                 # supprime l'entrée n°2
+todo task remaining a1b2c3 1h                   # reste à faire (0m quand il ne reste rien)
+```
+
+- **Estimation** (`estimation`, minutes) : fixée à la création ou plus tard.
+- **Temps passé** : somme du journal `temps` (`date`, `minutes`, `note`) ; affiché `passe_minutes` dans les sorties JSON.
+  Une tâche terminée peut encore recevoir du temps noté après coup.
+- **Reste à faire** (`reste`, minutes) : **saisi**, jamais calculé (vide tant qu'il n'a pas été saisi). Chaque saisie est gardée,
+  datée, dans `reste_historique` : c'est ce qui permet le **burn-down**.
+- **Dépassement** : temps passé au-delà de l'estimation ; signalé en rouge dans `list` et `show`, dans `report load`, `report
+  stats` et la revue.
+- **Affichage** : `list` montre `⏱ 1h30/3h` (passé / estimé) ; `show` une ligne « Temps : estimé 3h · passé 1h30 · reste 1h » et,
+  en plain, les lignes `estimation`, `passe`, `reste` (minutes) ; colonnes `estimate`, `spent`, `remaining` (minutes) pour `--columns`.
+- **Rapports** : `report time` (feuille de temps), `report estimates` (estimé ou passé), `report load` (charge restante),
+  `report burndown` (voir « Rapports »). L'agenda donne le reste à faire de chaque jour.
+- Export, import et synchronisation : les champs suivent la tâche ; en cas de modifications sur deux machines, les journaux du
+  temps et l'historique du reste des deux sont **réunis** (comme les notes), et le reste courant devient la dernière valeur saisie.
+- Hooks et webhook : événements `log` et `remaining`.
+
 ### Reporter une échéance
 
 ```bash
@@ -2131,7 +2162,8 @@ todo agenda --format json        # sortie JSON (compatible jq)
 ```
 
 Les tâches **à faire** (y compris en cours, marquées ▶, et suspendues, marquées ⏸) sont regroupées par jour
-d'échéance ; les annulées n'y figurent pas. Chaque jour de la fenêtre apparaît, même
+d'échéance ; les annulées n'y figurent pas. Le reste à faire saisi (`task remaining`) s'affiche à côté de chaque tâche, et
+sa somme à côté de chaque jour (« 3h30 à faire » ; `reste_minutes` par jour en JSON). Chaque jour de la fenêtre apparaît, même
 sans tâche (« rien de prévu »). Au sein d'un jour, la priorité haute passe en premier.
 
 - Une section **En retard** précède les jours quand la fenêtre commence aujourd'hui ou avant ; elle
@@ -2331,6 +2363,10 @@ todo report done --cancelled          # les tâches annulées de la période (le
 todo report active                    # tâches en cours (ni suspendues ni terminées), la plus ancienne d'abord
 todo report paused                    # tâches suspendues : depuis quand, et le motif noté avec `task pause -m`
 todo report cycle --by tag            # délai démarrage → fin des tâches terminées, par tag (voir « Suivi du temps »)
+todo report time --by week            # temps passé (task log) des 7 derniers jours, par jour, semaine, tag ou tâche
+todo report estimates --by tag        # estimé ou passé des tâches terminées : justesse des estimations (30 jours)
+todo report load                      # charge restante : reste à faire par semaine d'échéance, et dépassements
+todo report burndown --since 4w --tag projet-x   # reste à faire total, jour après jour
 todo report steps                     # checklists des tâches à faire : prêtes à terminer, en cours, à commencer (voir « Étapes »)
 todo report review                    # revue hebdomadaire : semaine écoulée, points à traiter, semaine à venir (voir plus bas)
 ```
@@ -2343,6 +2379,10 @@ todo report review                    # revue hebdomadaire : semaine écoulée, 
 | `stale` | tâches à faire **sans échéance**, créées il y a au moins `--older-than` (30d par défaut), les plus anciennes d'abord : celles qu'on oublie | `--older-than DURÉE` |
 | `done` | tâches terminées (sans les annulées) entre `--since` (7d par défaut) et `--until` (aujourd'hui), dates incluses, regroupées par jour, le plus récent d'abord ; `--cancelled` : les annulées à la place | `--since`, `--until`, `--with-archive`, `--cancelled` |
 | `active` | tâches **en cours** (ni suspendues ni terminées), la plus ancienne d'abord, avec le temps écoulé hors suspension | — |
+| `time` | temps passé noté (`task log`) entre `--since` (7d) et `--until`, regroupé, avec les tâches de chaque groupe | `--since`, `--until`, `--by day\|week\|tag\|task`, `--with-archive` |
+| `estimates` | tâches terminées (30d) qui ont une estimation et du temps noté : estimé, passé, rapport passé / estimé (et sa médiane), sous-estimées ; les autres sont comptées à part | `--since`, `--until`, `--by tag\|prio`, `--with-archive` |
+| `load` | reste à faire des tâches ouvertes par semaine d'échéance (en retard, semaines, sans échéance), tâches sans reste saisi, dépassements | — |
+| `burndown` | reste à faire total à la fin de chaque jour (ou semaine) ; une tâche compte dès sa première saisie du reste, pour 0 une fois fermée ; archive comprise | `--since` (4w), `--until`, `--tag`, `--by day\|week` |
 | `paused` | tâches **suspendues**, la plus anciennement suspendue d'abord, avec la durée de la suspension et le dernier motif (`task pause -m`) | — |
 | `cycle` | délai démarrage → fin (nombre, moyenne, médiane, plus court, plus long) des tâches terminées entre `--since` (30d par défaut) et `--until`, avec ou sans regroupement | `--since`, `--until`, `--by tag\|prio`, `--with-archive` |
 | `steps` | tâches à faire **qui ont des étapes**, en trois groupes : *prêtes à terminer* (toutes cochées, reste à terminer la tâche), *en cours*, *à commencer* ; de la plus avancée à la moins avancée, avec la prochaine étape à cocher | — |
@@ -2362,6 +2402,10 @@ Sorties `plain` (champs séparés par des tabulations, identifiant complet, rien
 | `done` | `terminee` (date et heure), `id`, `priorite`, `titre` |
 | `active` | `id`, `ecoule_minutes`, `demarree` (`AAAA-MM-JJ HH:MM`), `priorite`, `titre` |
 | `paused` | `id`, `suspendue_minutes`, `suspendue_depuis`, `priorite`, `titre`, `motif` |
+| `time` | `groupe` (jour, lundi de la semaine, tag ou id), `minutes`, `titre` (avec `--by task`) |
+| `estimates` | `groupe`, `nombre`, `estime`, `passe` (minutes), `rapport`, `mediane` |
+| `load` | `groupe` (`en_retard`, lundi de la semaine, `sans_echeance`, `depassement`), `id`, `minutes`, `echeance`, `titre` |
+| `burndown` | `date`, `reste` (minutes), `taches` |
 | `cycle` | `groupe` (`tout`, un tag, `(sans tag)` ou une priorité), `nombre`, `moyenne`, `mediane`, `min`, `max` (en minutes) |
 | `steps` | `id`, `faites`, `total`, `priorite`, `titre`, `prochaine_etape` (texte ; vide si toutes cochées) |
 
@@ -3123,6 +3167,9 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `diagnostic.py` | `admin doctor` : diagnostic de la base, du stockage et de la configuration, réparations sûres |
 | `etat_systeme.py` | `admin status` : état du système (stockage, projets, sauvegardes, journal, files, connecteurs, synchronisation), sans secret ; `GET /system`, page *Système* |
 | `rapports.py` | rapports `report tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `paused`, `cycle`, `review` |
+| `temps.py` | temps de travail : durées, estimation, reste à faire et son historique, journal du temps passé, fusion en synchronisation |
+| `travail.py` | commandes `task log` et `task remaining` |
+| `rapports_temps.py` | rapports `report time`, `estimates`, `load`, `burndown` |
 | `etats.py` | état fin des tâches (`etat` : todo, doing, paused, done, cancelled), changements d'état datés, délai hors suspension |
 | `agenda.py` | vue agenda (tâches regroupées par jour) |
 | `formats.py` | formats de sortie (text, table, plain, json, choix automatique) et catalogue des colonnes `--columns` |

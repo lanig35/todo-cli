@@ -65,7 +65,8 @@ def progression(etapes):
 
 def avec_progression(t):
     """Copie de la tâche avec sa `progression` calculée (pour les sorties JSON ; elle n'est jamais écrite dans la base)."""
-    return {**t, "progression": progression(t.get('etapes') or [])}
+    return {**t, "progression": progression(t.get('etapes') or []),
+            "passe_minutes": sum(e['minutes'] for e in t.get('temps') or [])}       # temps passé (4.61.0, voir temps.py)
 
 
 def etiquette(t):

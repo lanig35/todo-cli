@@ -29,7 +29,7 @@ import sys
 from . import changements, config, couleurs, journal, mqtt_etat, reglages, verrou, webhook
 from .stockage import _normaliser_tache
 
-EVENEMENTS = ("add", "done", "undone", "start", "unstart", "pause", "resume", "cancel", "edit", "postpone", "revert", "remove", "move", "step_add", "step_done", "step_undone")
+EVENEMENTS = ("add", "done", "undone", "start", "unstart", "pause", "resume", "cancel", "log", "remaining", "edit", "postpone", "revert", "remove", "move", "step_add", "step_done", "step_undone")
 MAX_EXECUTIONS = 20
 
 

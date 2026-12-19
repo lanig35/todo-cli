@@ -33,7 +33,7 @@ import sys
 import threading
 import time
 
-from . import __version__, changements, client, config, couleurs, echange, historique, journal, pieces_jointes, reglages, revision, tombes, verrou
+from . import __version__, changements, client, config, couleurs, echange, historique, journal, pieces_jointes, reglages, revision, temps, tombes, verrou
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_pieces, _normaliser_tache
 
@@ -206,6 +206,21 @@ def fusionner_notes(gagnante, autre):
     return sorted([*gagnante, *en_plus], key=lambda n: n.get("date", "")), len(en_plus)
 
 
+def fusionner_journaux(gagnante, autre):
+    """Fusion d'une divergence : notes, journal du temps et historique du reste à faire des deux versions (union).
+
+    Retourne `(champs à remplacer dans la gagnante, nombre d'éléments ajoutés)`.
+    """
+    notes, ajoutees = fusionner_notes(gagnante["notes"], autre["notes"])
+    champs = {"notes": notes} if ajoutees else {}
+    travail, en_plus = temps.fusionner(gagnante, autre)
+    champs.update(travail)
+    return champs, ajoutees + en_plus
+
+
+_JOURNAUX = {"notes": [], "temps": [], "reste_historique": [], "reste": None}
+
+
 def _en_archive(enregistrement):
     """Un enregistrement archivé porte `date_archivage` ; jamais une tâche de la liste (`unarchive` la retire)."""
     return "date_archivage" in enregistrement
@@ -279,12 +294,12 @@ def planifier(entrantes, tombes_entrantes, bases, base_connue=True):
                 bilan["identiques"] += 1
                 sort["statut"] = "identique"
             elif non_echangee(vivante, base) and diverge:
-                notes, ajoutees = fusionner_notes(vivante["notes"], r["notes"])
-                if ajoutees:                                                   # divergence : les notes des deux sont gardées
-                    fusion = revision.estampiller({**_stocke(vivante), "notes": notes}, vivante, r)
+                champs, ajoutees = fusionner_journaux(vivante, r)
+                if ajoutees:                                                   # divergence : notes et temps des deux sont gardés
+                    fusion = revision.estampiller({**_stocke(vivante), **champs}, vivante, r)
                     ecrire(identifiant, fusion)
                     bilan["fusionnees"] += 1
-                    if not _meme_contenu({**r, "notes": []}, {**vivante, "notes": []}):
+                    if not _meme_contenu({**r, **_JOURNAUX}, {**vivante, **_JOURNAUX}):
                         ecrase(identifiant, "entrante", vivante, r, "fusionnee")
                     sort["statut"] = "fusionnee"
                     continue
@@ -318,12 +333,12 @@ def planifier(entrantes, tombes_entrantes, bases, base_connue=True):
             sort["statut"] = "acceptee"
             ecrite = r
             if non_echangee(vivante, base) and diverge:
-                notes, ajoutees = fusionner_notes(r["notes"], vivante["notes"])
+                champs, ajoutees = fusionner_journaux(r, vivante)
                 if ajoutees:
-                    ecrite = revision.estampiller({**r, "notes": notes}, vivante, r)
+                    ecrite = revision.estampiller({**r, **champs}, vivante, r)
                     bilan["fusionnees"] += 1
                     sort["statut"] = "fusionnee"
-                if not _meme_contenu({**r, "notes": []}, {**vivante, "notes": []}):
+                if not _meme_contenu({**r, **_JOURNAUX}, {**vivante, **_JOURNAUX}):
                     ecrase(identifiant, "locale", vivante, r, "remplacee")
             ecrire(identifiant, ecrite)
     return actions, bilan, a_adopter, a_oublier

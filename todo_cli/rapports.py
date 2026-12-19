@@ -9,7 +9,7 @@ Les rapports lisent la base sans la modifier.
 import json
 from datetime import datetime, timedelta
 
-from . import boite, couleurs, dependances, etapes, etats
+from . import boite, couleurs, dependances, etapes, etats, temps
 from .affichage import _afficher_texte
 from .agenda import _libelle_jour, _ligne_tache, _ordre
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
@@ -434,6 +434,9 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
     for t in en_cours:
         del t["_debut"]
     suspendues = construire_suspendues(a_faire, maintenant)
+    depassements = sorted(({**t, "depassement_minutes": temps.depassement(t)} for t in a_faire if temps.depassement(t)),
+                          key=lambda t: (-t["depassement_minutes"], t['id']))
+    temps_passe = sum(temps.passe(t, depuis, aujourdhui) for t in taches + archivees)
 
     par_id = {t['id']: t for t in taches}
     bloquees = []
@@ -480,13 +483,15 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
     return {
         "date": aujourdhui.isoformat(), "depuis": depuis.isoformat(), "jusqu_a": aujourdhui.isoformat(), "jours": jours,
         "bilan": {"terminees": len(terminees), "creees": len(creees), "a_faire": len(a_faire), "en_retard": len(retards),
-                  "en_cours": len(en_cours), "suspendues": len(suspendues), "annulees": len(annulees), "bloquees": len(bloquees), "a_trier": len(a_trier), "qui_trainent": len(trainent),
+                  "en_cours": len(en_cours), "suspendues": len(suspendues), "annulees": len(annulees),
+                  "depassements": len(depassements), "temps_passe_minutes": temps_passe, "bloquees": len(bloquees), "a_trier": len(a_trier), "qui_trainent": len(trainent),
                   "a_venir": sum(len(j["taches"]) for j in jours_avenir), "a_terminer": len(a_terminer),
                   "etapes_cochees": etapes_cochees, "etapes_a_cocher": etapes_a_cocher},
         "terminees": {"total": len(terminees), "taches": terminees},
         "en_retard": {"total": len(retards), "taches": retards},
         "en_cours": {"total": len(en_cours), "taches": en_cours},
         "suspendues": {"total": len(suspendues), "taches": suspendues},
+        "depassements": {"total": len(depassements), "taches": depassements},
         "annulees": {"total": len(annulees), "taches": annulees},
         "bloquees": {"total": len(bloquees), "taches": bloquees},
         "a_trier": {"tag": tag_boite, "total": len(a_trier), "taches": a_trier},
@@ -522,6 +527,8 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
         rangees.append(["en_cours", t['id'], t['priorite'], t['demarree'], t['titre']])
     for t in revue["suspendues"]["taches"]:
         rangees.append(["suspendue", t['id'], t['priorite'], t['suspendue_depuis'] or "", t['titre']])
+    for t in revue["depassements"]["taches"]:
+        rangees.append(["depassement", t['id'], t['priorite'], str(t['depassement_minutes']), t['titre']])
     for t in revue["bloquees"]["taches"]:
         rangees.append(["bloquee", t['id'], t['priorite'], t['date_echeance'] or "", t['titre']])
     for t in revue["qui_trainent"]["taches"]:
@@ -549,6 +556,7 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
              f"  {couleurs.CLR_BOLD}{b['terminees']}{couleurs.CLR_RESET} terminée(s) · {couleurs.CLR_BOLD}{b['creees']}{couleurs.CLR_RESET} créée(s) · "
              f"{couleurs.CLR_BOLD}{b['a_faire']}{couleurs.CLR_RESET} à faire"
              + (f" · {b['annulees']} annulée(s)" if b['annulees'] else "")
+             + (f" · {couleurs.CLR_BOLD}{temps.lisible(b['temps_passe_minutes'])}{couleurs.CLR_RESET} de travail noté" if b['temps_passe_minutes'] else "")
              + (f" · {couleurs.CLR_DEL}{b['en_retard']} en retard{couleurs.CLR_RESET}" if b['en_retard'] else "")
              + (f" · {couleurs.CLR_BOLD}{b['etapes_cochees']}{couleurs.CLR_RESET} étape(s) cochée(s)" if b['etapes_cochees'] else "")]
     texte += bloc(f"📥 À TRIER (boîte #{boite.tag()})", revue["a_trier"]["taches"],
@@ -567,6 +575,10 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
     if revue["annulees"]["total"]:
         texte += bloc("✖️  ANNULÉES CETTE SEMAINE", revue["annulees"]["taches"],
                       lambda t: f" {couleurs.CLR_DIM}[{t['date_terminee'][:10]}]{couleurs.CLR_RESET}", f"todo report done --cancelled --since {jours}d")
+    if revue["depassements"]["total"]:                           # section de décision : réestimer, découper ?
+        texte += bloc("⚠️  EN DÉPASSEMENT (temps passé au-delà de l'estimation)", revue["depassements"]["taches"],
+                      lambda t: f" {couleurs.CLR_DEL}[+{temps.lisible(t['depassement_minutes'])} sur {temps.lisible(t['estimation'])}]{couleurs.CLR_RESET}",
+                      "todo report load")
     texte += bloc("🔒 BLOQUÉES", revue["bloquees"]["taches"], lambda t: f" {couleurs.CLR_DIM}↳ attend : "
                   + ", ".join(a['titre'] for a in t['attend']) + couleurs.CLR_RESET, "todo report blocked")
     texte += bloc(f"🕸️  QUI TRAÎNENT (sans échéance, créées il y a {libelle_avant} ou plus)", revue["qui_trainent"]["taches"],

@@ -3281,6 +3281,31 @@
             "enum": ["todo", "doing", "paused", "done", "cancelled"],
             "description": "État fin (4.60.0) : todo, doing (en cours), paused (suspendue) avec le statut `A FAIRE` ; done, cancelled (annulée) avec `TERMINE`."
           },
+          "estimation": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Temps estimé, en minutes (4.61.0)."
+          },
+          "reste": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Reste à faire saisi (`task remaining`), en minutes ; null tant qu'il n'a jamais été saisi (il n'est pas calculé)."
+          },
+          "reste_historique": {
+            "type": "array",
+            "description": "Chaque valeur saisie du reste à faire, datée (burn-down).",
+            "items": {"type": "object", "properties": {"instant": {"type": "string"}, "minutes": {"type": "integer"}}}
+          },
+          "temps": {
+            "type": "array",
+            "description": "Journal du temps passé (`task log`).",
+            "items": {"type": "object", "properties": {"date": {"type": "string", "example": "2026-12-19"}, "minutes": {"type": "integer"},
+                                                       "note": {"type": "string"}, "cree": {"type": "string"}}}
+          },
+          "passe_minutes": {
+            "type": "integer",
+            "description": "Temps passé : somme du journal (calculé, jamais écrit dans la base)."
+          },
           "transitions": {
             "type": "array",
             "description": "Changements d'état datés (200 au plus) ; servent au délai hors suspension.",
@@ -3692,6 +3717,18 @@
           "annulees": {
             "type": "integer",
             "description": "Annulées ; ni comptées dans `terminees`, ni dans la progression."
+          },
+          "temps_passe_7_jours": {
+            "type": "integer",
+            "description": "Minutes notées (`task log`) sur les 7 derniers jours."
+          },
+          "reste_total": {
+            "type": "integer",
+            "description": "Somme des restes à faire saisis des tâches ouvertes (minutes)."
+          },
+          "depassements": {
+            "type": "integer",
+            "description": "Tâches ouvertes dont le temps passé dépasse l'estimation."
           },
           "pourcentage_annule": {
             "type": "integer",

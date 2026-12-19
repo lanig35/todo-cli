@@ -7,17 +7,22 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
 from . import couleurs, dependances, journal
 from .dates import en_attente, _jours_restants, _libelle_echeance, _libelle_recurrence, _parse_date, _sans_accents, duree_lisible, lire_instant
 from .filtres import garder
 from .formats import imprimer_plain, sortie_taches, tableau
-from . import etapes, etats, sources
+from . import etapes, etats, sources, temps
 from .notes import lignes_notes
 from .pieces_jointes import lignes_pieces
 from .stockage import etiquette_projet, _base_existe, _lire_archive, _lire_taches, _normaliser_tache, _resoudre_id
+
+
+def _resume_temps(t):
+    from .travail import resume              # importé ici : seulement pour `show` d'une tâche qui a du temps
+    return resume(t) if (t.get('estimation') or t.get('temps') or t.get('reste') is not None) else ""
 
 
 def champs_tache(t, id_complet):
@@ -35,6 +40,13 @@ def champs_tache(t, id_complet):
         champs.append(("demarree", "Démarrée le", t['demarree']))
     if t['statut'] == STATUT_TERMINE:
         champs.append(("terminee", "Annulée le" if t['etat'] == etats.ANNULEE else "Terminée le", t['date_terminee'] or ""))
+    passe = sum(e['minutes'] for e in t.get('temps') or [])
+    if t.get('estimation'):
+        champs.append(("estimation", "Estimé (min)", str(t['estimation'])))
+    if passe:
+        champs.append(("passe", "Passé (min)", str(passe)))
+    if t.get('reste') is not None:
+        champs.append(("reste", "Reste (min)", str(t['reste'])))
     if t['recurrence']:
         champs.append(("repetition", "Répétition", t['recurrence']))
     if t['suivante']:
@@ -143,6 +155,9 @@ def afficher_tache(id_recherche, fmt="text"):
         if delai:
             suspendu = f", hors {duree_lisible(delai[1])} de suspension" if delai[1] else ""
             print(f"  {couleurs.CLR_BOLD}Délai       :{couleurs.CLR_RESET} {duree_lisible(delai[0])} {couleurs.CLR_DIM}(démarrage → fin, durée calendaire{suspendu}){couleurs.CLR_RESET}")
+    travail = _resume_temps(t)
+    if travail:
+        print(f"  {couleurs.CLR_BOLD}Temps       :{couleurs.CLR_RESET} {travail} {couleurs.CLR_DIM}(todo task log){couleurs.CLR_RESET}")
     if t['recurrence']:
         print(f"  {couleurs.CLR_BOLD}Répétition  :{couleurs.CLR_RESET} ↻ {_libelle_recurrence(t['recurrence'])}")
     if t['suivante']:
@@ -397,6 +412,11 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
             nb_notes = f" {couleurs.CLR_TODO}▶ {duree_lisible(etats.delai(t)[0])}{couleurs.CLR_RESET}" + nb_notes
         if t['pieces_jointes']:
             nb_notes += f" {couleurs.CLR_DIM}📎{len(t['pieces_jointes'])}{couleurs.CLR_RESET}"
+        passe = sum(e['minutes'] for e in t.get('temps') or [])
+        if passe or t.get('estimation'):          # ⏱ passé/estimé (4.61.0)
+            depasse = t.get('estimation') and passe > t['estimation']
+            couleur = couleurs.CLR_DEL if depasse else couleurs.CLR_DIM
+            nb_notes += f" {couleur}⏱ {temps.lisible(passe)}{'/' + temps.lisible(t['estimation']) if t.get('estimation') else ''}{couleurs.CLR_RESET}"
         if en_attente(t, maintenant):
             nb_notes += f" {couleurs.CLR_DIM}💤 dès le {t['date_debut']}{couleurs.CLR_RESET}"
         if t.get('bloquee_par'):
@@ -440,6 +460,7 @@ def afficher_stats(avec_archive=False, fmt="text"):
 
     faits = 0
     par_etat = dict.fromkeys(etats.ETATS, 0)
+    passe_7_jours = reste_total = depassements = 0
     faits_aujourdhui = 0
     faits_7_jours = 0
     prio_counts = {"high": 0, "medium": 0, "low": 0}
@@ -457,6 +478,10 @@ def afficher_stats(avec_archive=False, fmt="text"):
             if t['statut'] == STATUT_A_FAIRE:
                 etapes_a_cocher += len(etapes.ouvertes(t))
         par_etat[t['etat']] += 1
+        passe_7_jours += temps.passe(t, maintenant - timedelta(days=6), maintenant)
+        if t['statut'] == STATUT_A_FAIRE:
+            reste_total += t.get('reste') or 0
+            depassements += 1 if temps.depassement(t) else 0
         if t['etat'] == etats.ANNULEE:
             continue  # annulée : ni faite, ni charge, ni alerte (comptée dans `annulees`)
         if t['statut'] == STATUT_TERMINE:
@@ -494,6 +519,8 @@ def afficher_stats(avec_archive=False, fmt="text"):
                     ("pourcentage_annule", "Annulées (% des fermées)", int(par_etat[etats.ANNULEE] * 100 / fermees) if fermees else 0)]
         mesures += [(f"priorite_{p}", f"À faire, priorité {p}", prio_counts[p]) for p in PRIORITES[::-1]]
         mesures += [("en_retard", "En retard", retards), ("pour_aujourdhui", "Pour aujourd'hui", aujourdhui)]
+        mesures += [("temps_passe_7_jours", "Temps passé sur 7 jours (min)", passe_7_jours), ("reste_total", "Reste à faire (min)", reste_total),
+                    ("depassements", "Tâches ouvertes en dépassement", depassements)]
         if avec_etapes:                                           # absentes tant qu'aucune tâche n'a de checklist
             mesures += [("etapes_cochees", "Étapes cochées", etapes_cochees), ("etapes_a_cocher", "Étapes à cocher", etapes_a_cocher)]
         mesures += [(f"tag.{tg}", f"Tag #{tg}", c) for tg, c in top]
@@ -518,6 +545,9 @@ def afficher_stats(avec_archive=False, fmt="text"):
     print(f"  {couleurs.CLR_BOLD}Rythme        :{couleurs.CLR_RESET} {couleurs.CLR_DONE}{faits_aujourdhui}{couleurs.CLR_RESET} terminée(s) aujourd'hui · {couleurs.CLR_DONE}{faits_7_jours}{couleurs.CLR_RESET} sur les 7 derniers jours")
     print(f"  {couleurs.CLR_BOLD}États         :{couleurs.CLR_RESET} {par_etat[etats.A_FAIRE]} à faire · {couleurs.CLR_TODO}▶ {par_etat[etats.EN_COURS]}{couleurs.CLR_RESET} en cours · "
           f"⏸ {par_etat[etats.SUSPENDUE]} suspendue(s) · {couleurs.CLR_DONE}✓ {faits}{couleurs.CLR_RESET} terminée(s) · {couleurs.CLR_DIM}✗ {par_etat[etats.ANNULEE]} annulée(s){couleurs.CLR_RESET}")
+    if passe_7_jours or reste_total or depassements:
+        print(f"  {couleurs.CLR_BOLD}Temps         :{couleurs.CLR_RESET} passé {temps.lisible(passe_7_jours)} sur 7 jours · reste à faire "
+              f"{temps.lisible(reste_total)}" + (f" · {couleurs.CLR_DEL}{depassements} en dépassement{couleurs.CLR_RESET}" if depassements else ""))
     if avec_etapes:
         print(f"  {couleurs.CLR_BOLD}Étapes        :{couleurs.CLR_RESET} {couleurs.CLR_DONE}{etapes_cochees}{couleurs.CLR_RESET} cochée(s) · {etapes_a_cocher} à cocher sur les tâches à faire")
 
