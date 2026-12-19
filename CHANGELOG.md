@@ -3,6 +3,24 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.68.0] - 2026-12-19
+
+**API REST : les projets.** Seule la liste des projets existait dans l'API ; sans création, un `POST /tasks/{id}/move` vers un
+projet neuf était impossible. Quatre routes reprennent `todo project create | describe | rename | delete`.
+
+### Ajouté
+
+- **`POST /projects`** `{"nom": "travail", "description": "…"}` : crée un projet (`201`, `Location`). `409` `project_exists`,
+  `422` `invalid_project_name` ou `invalid_description`.
+- **`GET /projects/{nom}`** : le projet et sa description (les compteurs restent dans `GET /projects`).
+- **`PATCH /projects/{nom}`** : `{"nom": "nouveau"}` renomme, `{"description": "…"}` change la description (`null` ou `""`
+  l'efface) ; une seule chose par appel. Les tâches suivent le projet renommé.
+- **`DELETE /projects/{nom}`** : déplace le projet dans la corbeille (`.trash/`), comme `todo project delete -y`. Refusé (`409`)
+  s'il contient des tâches (`project_not_empty`, sauf `?force=1`), s'il est le projet courant du serveur (`current_project`)
+  ou s'il s'appelle `default` (`reserved_project`).
+- Routes décrites dans `openapi.json` (étiquette « Projets »). Le projet courant du serveur (`todo project use`) n'est pas
+  modifiable par l'API : un client choisit son projet par `?project=NOM` à chaque appel.
+
 ## [4.67.0] - 2026-12-19
 
 **API REST : les notes.** La CLI savait modifier et supprimer une note (`todo note edit`, `note delete`) ; l'API ne pouvait
@@ -2521,6 +2539,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
 [4.66.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.66.0
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
+[4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
 [4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0
 [4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0
