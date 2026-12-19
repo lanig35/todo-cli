@@ -7,7 +7,7 @@ from datetime import datetime
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
 from . import revision, tombes
-from . import couleurs, dependances, etapes, hooks, journal, sources
+from . import couleurs, dependances, etapes, etats, hooks, journal, sources
 from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, debut_suivant, _libelle_recurrence, _parse_date, _parser_recurrence, _prochaine_echeance, _resoudre_date, _sans_accents
 from . import notes as carnet
 from . import pieces_jointes
@@ -111,6 +111,7 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
             "description": description if description else "",
             "priorite": priorite,
             "statut": STATUT_A_FAIRE,
+            "etat": etats.A_FAIRE,
             "date_creation": datetime.now().strftime("%Y-%m-%d %H:%M"),
             "date_echeance": date_echeance,
             "tags": tags,
@@ -179,6 +180,7 @@ def _creer_occurrence_suivante(db, t, identifiant):
         "description": t['description'],
         "priorite": t['priorite'],
         "statut": STATUT_A_FAIRE,
+        "etat": etats.A_FAIRE,
         "date_creation": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "date_echeance": prochaine.strftime("%Y-%m-%d"),
         "tags": list(t['tags']),
@@ -226,6 +228,11 @@ def marquer_terminee(ids, note=None, forcer=False):
                 print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} Cette entrée est corrompue et ne peut pas être modifiée.")
                 echecs += 1
                 continue
+            if t['etat'] == etats.ANNULEE:
+                journal.echec("task_cancelled")
+                print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} La tâche '{t['titre']}' est annulée : 'undone' pour la rouvrir avant de la terminer.")
+                echecs += 1
+                continue
             if t['statut'] == STATUT_TERMINE:
                 print(f" {couleurs.CLR_DIM}ℹ️  La tâche '{t['titre']}' est déjà terminée.{couleurs.CLR_RESET}")
                 continue
@@ -237,8 +244,8 @@ def marquer_terminee(ids, note=None, forcer=False):
                 echecs += 1
                 continue
             attendues = dependances.en_attente(db, t)
-            t['statut'] = STATUT_TERMINE
             t['date_terminee'] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            etats.changer(t, etats.TERMINEE, t['date_terminee'])    # statut TERMINE ; depuis à faire, en cours ou suspendue
             occurrence = _creer_occurrence_suivante(db, t, key.decode('utf-8')) if t['recurrence'] else None
             if note:
                 carnet.ajouter_a(t, note, "done")  # la note reste sur l'occurrence terminée, pas sur la suivante
@@ -291,8 +298,21 @@ def demarrer_taches(ids, instant=None, note=None):
                 continue
             if t['statut'] == STATUT_TERMINE:
                 journal.echec("start_done_task")
-                print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} La tâche '{t['titre']}' est terminée : rien à démarrer ('undone' pour la rouvrir).")
+                quoi = "annulée" if t['etat'] == etats.ANNULEE else "terminée"
+                print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} La tâche '{t['titre']}' est {quoi} : rien à démarrer ('undone' pour la rouvrir).")
                 echecs += 1
+                continue
+            if t['etat'] == etats.SUSPENDUE:          # démarrer une tâche suspendue la reprend (comme `resume`)
+                etats.changer(t, etats.EN_COURS, quand)
+                if note:
+                    carnet.ajouter_a(t, note, "start")
+                revision.ecrire(db, key, t)
+                print(f" {couleurs.CLR_TODO}▶️{couleurs.CLR_RESET}  Tâche '{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}' reprise "
+                      f"{couleurs.CLR_DIM}({quand} ; démarrée le {t['demarree']}){couleurs.CLR_RESET}.")
+                if note:
+                    carnet.confirmer_ajout()
+                nb_ok += 1
+                journal.noter(ids=[key], titres=[t['titre']], modifie=True)
                 continue
             if t['demarree']:
                 print(f" {couleurs.CLR_DIM}ℹ️  La tâche '{t['titre']}' est déjà démarrée depuis le {t['demarree']} "
@@ -300,6 +320,7 @@ def demarrer_taches(ids, instant=None, note=None):
                 continue
             attendues = dependances.en_attente(db, t)
             t['demarree'] = quand
+            etats.changer(t, etats.EN_COURS, quand)
             if note:
                 carnet.ajouter_a(t, note, "start")
             revision.ecrire(db, key, t)
@@ -320,7 +341,7 @@ def demarrer_taches(ids, instant=None, note=None):
     return echecs == 0
 
 def annuler_demarrage(ids, note=None):
-    """Efface l'instant de démarrage de une ou plusieurs tâches (démarrage posé par erreur). Le statut ne change pas."""
+    """Efface l'instant de démarrage de une ou plusieurs tâches (démarrage posé par erreur) : en cours ou suspendue -> à faire."""
     note = carnet.valider_note(note) if note is not None else None
     if not _base_existe():
         print(f" 📋 {couleurs.CLR_DIM}La liste est vide, rien à annuler.{couleurs.CLR_RESET}")
@@ -342,6 +363,8 @@ def annuler_demarrage(ids, note=None):
                 continue
             ancien = t['demarree']
             t['demarree'] = None
+            if t['etat'] in (etats.EN_COURS, etats.SUSPENDUE):
+                etats.changer(t, etats.A_FAIRE)    # en cours ou suspendue -> à faire ; une tâche fermée le reste
             if note:
                 carnet.ajouter_a(t, note, "unstart")
             revision.ecrire(db, key, t)
@@ -358,8 +381,101 @@ def annuler_demarrage(ids, note=None):
         _afficher_bilan_lot(len(ids), nb_ok, "annulée(s)", echecs)
     return echecs == 0
 
+def _changer_etats(ids, note, evenement, vide, participe, traiter):
+    """Boucle commune de `pause`, `resume` et `cancel` : `traiter(t)` rend (True, message) si la tâche change,
+    (None, message) si rien à faire (pas une erreur), (False, (cause, message)) si refusée."""
+    note = carnet.valider_note(note) if note is not None else None
+    if not _base_existe():
+        print(f" 📋 {couleurs.CLR_DIM}La liste est vide, rien à {vide}.{couleurs.CLR_RESET}")
+        return False
+    nb_ok = 0
+    with dbm.open(config.DB_NAME, 'w') as db:
+        cles, echecs = _resoudre_ids(db, ids)
+        for key in cles:
+            try:
+                t = _normaliser_tache(db[key])
+            except ValueError:
+                journal.echec("corrupted_entry")
+                print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} Cette entrée est corrompue et ne peut pas être modifiée.")
+                echecs += 1
+                continue
+            change, message = traiter(t)
+            if change is None:
+                print(f" {couleurs.CLR_DIM}ℹ️  {message}{couleurs.CLR_RESET}")
+                continue
+            if not change:
+                journal.echec(message[0])
+                print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} {message[1]}")
+                echecs += 1
+                continue
+            if note:
+                carnet.ajouter_a(t, note, evenement)
+            revision.ecrire(db, key, t)
+            print(f" {message}")
+            if note:
+                carnet.confirmer_ajout()
+            nb_ok += 1
+            journal.noter(ids=[key], titres=[t['titre']], modifie=True)
+    if nb_ok:
+        sauvegarder_base()
+    if len(ids) > 1:
+        _afficher_bilan_lot(len(ids), nb_ok, participe, echecs)
+    return echecs == 0
+
+
+def _nom(t):
+    return f"'{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}'"
+
+
+def suspendre_taches(ids, note=None):
+    """Suspend des tâches en cours (`pause`) : en cours -> suspendue. Le démarrage est gardé ; le délai ne compte pas la suspension."""
+    def traiter(t):
+        if t['etat'] == etats.SUSPENDUE:
+            return None, f"La tâche '{t['titre']}' est déjà suspendue depuis le {etats.depuis_quand(t, etats.SUSPENDUE) or '?'}."
+        if t['etat'] != etats.EN_COURS:
+            return False, ("not_started", f"La tâche '{t['titre']}' n'est pas en cours ({etats.LIBELLES[t['etat']].lower()}) : "
+                                          f"seule une tâche en cours se suspend.")
+        etats.changer(t, etats.SUSPENDUE)
+        return True, f"{couleurs.CLR_TODO}⏸️{couleurs.CLR_RESET}  Tâche {_nom(t)} suspendue ('resume' pour la reprendre)."
+    return _changer_etats(ids, note, "pause", "suspendre", "suspendue(s)", traiter)
+
+
+def reprendre_taches(ids, note=None):
+    """Reprend des tâches suspendues (`resume`) : suspendue -> en cours."""
+    def traiter(t):
+        if t['etat'] == etats.EN_COURS:
+            return None, f"La tâche '{t['titre']}' est déjà en cours."
+        if t['etat'] != etats.SUSPENDUE:
+            return False, ("not_paused", f"La tâche '{t['titre']}' n'est pas suspendue ({etats.LIBELLES[t['etat']].lower()}) : "
+                                         f"'start' pour démarrer une tâche à faire.")
+        depuis = etats.depuis_quand(t, etats.SUSPENDUE)
+        etats.changer(t, etats.EN_COURS)
+        return True, (f"{couleurs.CLR_TODO}▶️{couleurs.CLR_RESET}  Tâche {_nom(t)} reprise"
+                      f"{f' {couleurs.CLR_DIM}(suspendue depuis le {depuis}){couleurs.CLR_RESET}' if depuis else ''}.")
+    return _changer_etats(ids, note, "resume", "reprendre", "reprise(s)", traiter)
+
+
+def annuler_taches(ids, note=None):
+    """Annule des tâches ouvertes (`cancel`) : statut TERMINE, état `cancelled`, `date_terminee` = date de fermeture.
+
+    Une tâche annulée ne bloque plus celles qui en dépendent, et s'archive comme une terminée. Une tâche récurrente
+    annulée arrête la série : aucune occurrence suivante n'est créée (`done` termine une occurrence et garde la série).
+    `note` : le motif, gardé dans les notes de la tâche.
+    """
+    def traiter(t):
+        if t['etat'] == etats.ANNULEE:
+            return None, f"La tâche '{t['titre']}' est déjà annulée."
+        if t['etat'] == etats.TERMINEE:
+            return False, ("task_done", f"La tâche '{t['titre']}' est terminée : 'undone' pour la rouvrir avant de l'annuler.")
+        t['date_terminee'] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        etats.changer(t, etats.ANNULEE, t['date_terminee'])
+        serie = f"\n    {couleurs.CLR_DIM}↻ Tâche récurrente : la série s'arrête (aucune occurrence suivante).{couleurs.CLR_RESET}" if t['recurrence'] else ""
+        return True, f"{couleurs.CLR_DEL}✖️{couleurs.CLR_RESET}  Tâche {_nom(t)} annulée.{serie}"
+    return _changer_etats(ids, note, "cancel", "annuler", "annulée(s)", traiter)
+
+
 def rouvrir_tache(ids, note=None):
-    """Repasse une ou plusieurs tâches terminées au statut 'A FAIRE' via préfixes d'ID (uniques).
+    """Repasse une ou plusieurs tâches terminées ou annulées au statut 'A FAIRE' via préfixes d'ID (uniques).
 
     `note` est ajoutée à chaque tâche effectivement rouverte. Une seule sauvegarde pour tout le lot.
     Retourne True si aucun identifiant n'a posé problème (introuvable, ambigu, occurrence suivante déjà terminée).
@@ -406,7 +522,7 @@ def rouvrir_tache(ids, note=None):
                         echeance_supprimee = suivante['date_echeance']
                 t['suivante'] = None
 
-            t['statut'] = STATUT_A_FAIRE
+            etats.changer(t, etats.A_FAIRE)  # terminée ou annulée -> à faire (statut A FAIRE)
             t['date_terminee'] = None  # une tâche rouverte n'est plus terminée
             t['demarree'] = None       # ... ni démarrée : le cycle repart de zéro (`task start` pour le relancer)
             if note:

@@ -26,7 +26,7 @@ def _progression_texte(t):
 CHAMPS_TACHES = {
     'id': ('ID', lambda t, court: t['id'][:8] if court else t['id']),
     'status': ('STATUT', lambda t, court: 'done' if t['statut'] == "TERMINE" else 'todo'),
-    'state': ('ÉTAT', lambda t, court: 'done' if t['statut'] == "TERMINE" else 'doing' if t.get('demarree') else 'todo'),
+    'state': ('ÉTAT', lambda t, court: t.get('etat') or ('done' if t['statut'] == "TERMINE" else 'doing' if t.get('demarree') else 'todo')),
     'prio': ('PRIO', lambda t, court: t['priorite']),
     'due': ('ÉCHÉANCE', lambda t, court: t['date_echeance'] or ""),
     'wait': ('DÉBUT', lambda t, court: t.get('date_debut') or ""),

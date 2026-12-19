@@ -3276,6 +3276,23 @@
             "type": "string",
             "nullable": true
           },
+          "etat": {
+            "type": "string",
+            "enum": ["todo", "doing", "paused", "done", "cancelled"],
+            "description": "État fin (4.60.0) : todo, doing (en cours), paused (suspendue) avec le statut `A FAIRE` ; done, cancelled (annulée) avec `TERMINE`."
+          },
+          "transitions": {
+            "type": "array",
+            "description": "Changements d'état datés (200 au plus) ; servent au délai hors suspension.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "instant": {"type": "string", "example": "2026-12-19 14:30"},
+                "de": {"type": "string", "nullable": true},
+                "vers": {"type": "string"}
+              }
+            }
+          },
           "suivante": {
             "type": "string",
             "nullable": true,
@@ -3661,6 +3678,24 @@
           },
           "terminees_7_jours": {
             "type": "integer"
+          },
+          "a_faire": {
+            "type": "integer",
+            "description": "Tâches à faire pas démarrées (état todo)."
+          },
+          "en_cours": {
+            "type": "integer"
+          },
+          "suspendues": {
+            "type": "integer"
+          },
+          "annulees": {
+            "type": "integer",
+            "description": "Annulées ; ni comptées dans `terminees`, ni dans la progression."
+          },
+          "pourcentage_annule": {
+            "type": "integer",
+            "description": "Annulées, en pourcentage des tâches fermées (terminées + annulées)."
           },
           "priorite_high": {
             "type": "integer"

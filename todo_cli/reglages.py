@@ -242,7 +242,7 @@ REGLAGES = (
               f"Commande lancée pour chaque tâche touchée par `{cmd}` (voir README : variables TODO_* et JSON sur l'entrée "
               "standard ; pas de shell, utiliser `sh -c '…'` pour des variables ou des pipes).")
       for evt, cmd in (("add", "add"), ("done", "done"), ("undone", "task undone"), ("start", "task start"),
-                       ("unstart", "task unstart"), ("edit", "task edit"), ("postpone", "postpone"), ("revert", "task revert"),
+                       ("unstart", "task unstart"), ("pause", "task pause"), ("resume", "task resume"), ("cancel", "task cancel"), ("edit", "task edit"), ("postpone", "postpone"), ("revert", "task revert"),
                        ("remove", "task remove"), ("move", "task move"), ("step_add", "step add"),
                        ("step_done", "step done"), ("step_undone", "step undone"))),
     Reglage("hooks", "before_add", "texte", "",

@@ -38,7 +38,7 @@ def _sans_id(t):
 
 
 def archiver_taches(ids=None, anciennete=None, tags=None, silencieux=False, bilan=None):
-    """Déplace des tâches terminées vers l'archive.
+    """Déplace des tâches terminées ou annulées (statut TERMINE) vers l'archive.
 
     ids        : préfixes d'identifiants à archiver (ils doivent désigner des tâches terminées).
     anciennete : (n, unité) ; ne retient que les tâches terminées depuis au moins cette durée.
@@ -74,7 +74,7 @@ def archiver_taches(ids=None, anciennete=None, tags=None, silencieux=False, bila
                 if t['statut'] != STATUT_TERMINE:
                     journal.echec("not_done")
                     print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} La tâche '{t['titre']}' n'est pas terminée : "
-                          f"seules les tâches terminées s'archivent.")
+                          f"seules les tâches terminées ou annulées s'archivent.")
                     echecs += 1
                     continue
                 a_traiter.append((cle, t))
@@ -113,10 +113,10 @@ def archiver_taches(ids=None, anciennete=None, tags=None, silencieux=False, bila
         else:
             qualif = f" depuis au moins {anciennete[0]}{anciennete[1]}" if anciennete else ""
             marque = f" portant {'+'.join('#' + x for x in tags)}" if tags else ""
-            print(f" {couleurs.CLR_DIM}Aucune tâche terminée{qualif}{marque} à archiver.{couleurs.CLR_RESET}")
+            print(f" {couleurs.CLR_DIM}Aucune tâche terminée ou annulée{qualif}{marque} à archiver.{couleurs.CLR_RESET}")
         if tags and restent_a_faire:
             print(f" {couleurs.CLR_DIM}ℹ️  {restent_a_faire} tâche(s) à faire portant ce(s) tag(s) restent dans la liste : "
-                  f"seules les tâches terminées s'archivent.{couleurs.CLR_RESET}")
+                  f"seules les tâches terminées ou annulées s'archivent.{couleurs.CLR_RESET}")
         if sans_date:
             print(f" {couleurs.CLR_DIM}ℹ️  {sans_date} tâche(s) terminée(s) sans date de complétion ignorée(s) : "
                   f"âge inconnu (archivez-les par identifiant).{couleurs.CLR_RESET}")

@@ -6,7 +6,7 @@ topic par valeur, chacun **retenu** et en QoS 0 : un abonné qui arrive plus tar
     todo/<projet>/stats/a_faire              12      tâches à faire visibles (hors tâches masquées par une date de début)
     todo/<projet>/stats/en_retard            3       dont l'échéance est passée
     todo/<projet>/stats/aujourdhui           1       dont l'échéance est aujourd'hui
-    todo/<projet>/stats/en_cours             1       démarrées (`task start`), pas terminées
+    todo/<projet>/stats/en_cours             1       en cours (`task start`), ni suspendues ni terminées
     todo/<projet>/stats/a_trier              2       dans la boîte de capture (tag `inbox`)
     todo/<projet>/stats/masquees             4       masquées jusqu'à leur date de début (`--wait`)
     todo/<projet>/stats/terminees_aujourdhui 5       terminées aujourd'hui
@@ -183,7 +183,7 @@ def calculer_etat(taches, maintenant=None):
             etat["en_retard"] += 1
         elif jours == 0:
             etat["aujourdhui"] += 1
-        if t.get("demarree"):
+        if t.get("demarree") and t.get("etat", "doing") == "doing":     # une tâche suspendue (4.60.0) n'est pas en cours
             etat["en_cours"] += 1
     visibles = _visibles(taches, aujourdhui)
     etat["a_trier"] = len(boite.a_trier(visibles))
@@ -192,7 +192,7 @@ def calculer_etat(taches, maintenant=None):
     choisies, _ = choisir_prochaines(taches, 1, aujourdhui, exclure=masque)
     p = choisies[0] if choisies else None
     etat["prochaine"] = {"id": p["id"] if p else "", "titre": p["titre"] if p else "", "echeance": (p["date_echeance"] or "") if p else ""}
-    demarrees = sorted((t for t in visibles if t.get("demarree")), key=lambda t: t["demarree"])
+    demarrees = sorted((t for t in visibles if t.get("demarree") and t.get("etat", "doing") == "doing"), key=lambda t: t["demarree"])
     a = demarrees[-1] if demarrees else None
     etat["active"] = {"id": a["id"], "titre": a["titre"], "depuis": a["demarree"]} if a else None
     etat["maj"] = maintenant.strftime("%Y-%m-%dT%H:%M:%S%z")

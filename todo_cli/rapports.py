@@ -9,7 +9,7 @@ Les rapports lisent la base sans la modifier.
 import json
 from datetime import datetime, timedelta
 
-from . import boite, couleurs, dependances, etapes
+from . import boite, couleurs, dependances, etapes, etats
 from .affichage import _afficher_texte
 from .agenda import _libelle_jour, _ligne_tache, _ordre
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
@@ -167,13 +167,18 @@ def rapport_stagnantes(avant, libelle, fmt="text", pager=True):
 
 
 # ---------------------------------------------------------------------------------------------- terminées
-def rapport_terminees(depuis, jusqu_a, avec_archive=False, fmt="text", pager=True):
-    """Bilan des tâches terminées entre `depuis` et `jusqu_a` (dates incluses), jour par jour, le plus récent d'abord."""
+def rapport_terminees(depuis, jusqu_a, avec_archive=False, fmt="text", pager=True, annulees=False):
+    """Bilan des tâches terminées entre `depuis` et `jusqu_a` (dates incluses), jour par jour, le plus récent d'abord.
+
+    Les annulées n'y sont pas (4.60.0) ; `annulees=True` les donne à leur place (`report done --cancelled`).
+    """
+    vise = etats.ANNULEE if annulees else etats.TERMINEE
+    nom, nom_pluriel = ("annulée", "annulées") if annulees else ("terminée", "terminées")
     taches = _lire_taches() + (_lire_archive() if avec_archive else [])
     par_jour = {}
     for t in taches:
         jour = _jour(t.get('date_terminee'))
-        if t['statut'] == STATUT_TERMINE and jour is not None and depuis <= jour <= jusqu_a:
+        if t['statut'] == STATUT_TERMINE and t['etat'] == vise and jour is not None and depuis <= jour <= jusqu_a:
             par_jour.setdefault(jour, []).append(t)
     jours = sorted(par_jour, reverse=True)
     for j in jours:
@@ -181,30 +186,31 @@ def rapport_terminees(depuis, jusqu_a, avec_archive=False, fmt="text", pager=Tru
     total = sum(len(v) for v in par_jour.values())
 
     if fmt == "json":
-        _en_json({"depuis": depuis.isoformat(), "jusqu_a": jusqu_a.isoformat(), "avec_archive": avec_archive, "total": total,
+        _en_json({"depuis": depuis.isoformat(), "jusqu_a": jusqu_a.isoformat(), "avec_archive": avec_archive, "etat": vise, "total": total,
                   "jours": [{"date": j.isoformat(), "taches": [etapes.avec_progression(t) for t in par_jour[j]]} for j in jours]})
         return
     aujourdhui = datetime.now().date()
-    texte = [_titre(f"✅ TÂCHES TERMINÉES : {_libelle_jour(depuis, aujourdhui)} → {_libelle_jour(jusqu_a, aujourdhui)}")]
+    texte = [_titre(f"{'✖️  TÂCHES ANNULÉES' if annulees else '✅ TÂCHES TERMINÉES'} : {_libelle_jour(depuis, aujourdhui)} → {_libelle_jour(jusqu_a, aujourdhui)}")]
     for j in jours:
         texte.append(f"\n  {couleurs.CLR_BOLD}{_libelle_jour(j, aujourdhui).capitalize()}{couleurs.CLR_RESET} {couleurs.CLR_DIM}({len(par_jour[j])}){couleurs.CLR_RESET}")
         texte += [_ligne_tache(t) for t in par_jour[j]]
     if not jours:
-        texte.append(f"\n  {couleurs.CLR_DIM}Aucune tâche terminée sur cette période.{couleurs.CLR_RESET}")
-    texte += _pied(f"{total} tâche(s) terminée(s)", f"{len(jours)} jour(s) actif(s)")
+        texte.append(f"\n  {couleurs.CLR_DIM}Aucune tâche {nom} sur cette période.{couleurs.CLR_RESET}")
+    texte += _pied(f"{total} tâche(s) {nom}(s)", f"{len(jours)} jour(s) actif(s)")
     rangees = [[t['date_terminee'], t['id'], t['priorite'], t['titre']] for j in jours for t in par_jour[j]]
-    _sortie(fmt, ("TERMINÉE", "ID", "PRIO", "TITRE"), rangees, "Aucune tâche terminée sur cette période.", texte, pager)
+    _sortie(fmt, ("ANNULÉE" if annulees else "TERMINÉE", "ID", "PRIO", "TITRE"), rangees,
+            f"Aucune tâche {nom} sur cette période.", texte, pager)
 
 
 # ---------------------------------------------------------------------------------------------- en cours
 def rapport_en_cours(fmt="text", pager=True):
-    """Tâches démarrées et pas terminées, la plus ancienne en premier, avec le temps écoulé (calendaire)."""
+    """Tâches en cours (état `doing`), la plus ancienne en premier, avec le temps écoulé hors suspension (calendaire)."""
     maintenant = datetime.now()
     actives = []
     for t in _lire_taches():
         debut = lire_instant(t.get('demarree'))
-        if t['statut'] == STATUT_A_FAIRE and debut is not None:
-            actives.append((t, debut, duree_minutes(debut, maintenant)))
+        if t['etat'] == etats.EN_COURS and debut is not None:
+            actives.append((t, debut, etats.delai(t, maintenant)[0]))
     actives.sort(key=lambda r: (r[1], r[0]['id']))
 
     if fmt == "json":
@@ -216,9 +222,48 @@ def rapport_en_cours(fmt="text", pager=True):
         texte.append(_ligne_tache(t) + f" {couleurs.CLR_TODO}[▶ {duree_lisible(m)}]{couleurs.CLR_RESET}")
     if not actives:
         texte.append(f"  {couleurs.CLR_DIM}Aucune tâche en cours (`todo task start ID`).{couleurs.CLR_RESET}")
-    texte += _pied(f"{len(actives)} tâche(s) en cours", "durées calendaires")
+    suspendues = sum(1 for t in _lire_taches() if t['etat'] == etats.SUSPENDUE)
+    texte += _pied(f"{len(actives)} tâche(s) en cours", "durées calendaires, hors suspension",
+                   *([f"{suspendues} suspendue(s) : todo report paused"] if suspendues else []))
     rangees = [[t['id'], str(m), t['demarree'], t['priorite'], t['titre']] for t, _, m in actives]
     _sortie(fmt, ("ID", "ÉCOULÉ (MIN)", "DÉMARRÉE", "PRIO", "TITRE"), rangees, "Aucune tâche en cours.", texte, pager)
+
+
+# ---------------------------------------------------------------------------------------------- suspendues
+def construire_suspendues(taches, maintenant):
+    """Tâches suspendues, la plus anciennement suspendue d'abord : depuis quand, depuis combien de temps, dernier motif noté."""
+    resultat = []
+    for t in taches:
+        if t['etat'] != etats.SUSPENDUE:
+            continue
+        depuis = etats.depuis_quand(t, etats.SUSPENDUE)
+        instant = lire_instant(depuis)
+        motif = next((n['texte'] for n in reversed(t.get('notes') or []) if n.get('action') == "pause"), None)
+        resultat.append({**etapes.avec_progression(t), "suspendue_depuis": depuis,
+                         "suspendue_minutes": duree_minutes(instant, maintenant) if instant else None, "motif": motif})
+    resultat.sort(key=lambda t: (t['suspendue_depuis'] or "", t['id']))
+    return resultat
+
+
+def rapport_suspendues(fmt="text", pager=True):
+    """Tâches suspendues (`task pause`) : depuis quand et pourquoi (dernière note posée avec `pause -m`)."""
+    maintenant = datetime.now()
+    suspendues = construire_suspendues(_lire_taches(), maintenant)
+    if fmt == "json":
+        _en_json({"date": maintenant.strftime("%Y-%m-%d %H:%M"), "total": len(suspendues), "taches": suspendues})
+        return
+    texte = [_titre("⏸️  TÂCHES SUSPENDUES")]
+    for t in suspendues:
+        duree = f" {couleurs.CLR_TODO}[⏸ {duree_lisible(t['suspendue_minutes'])}]{couleurs.CLR_RESET}" if t['suspendue_minutes'] is not None else ""
+        texte.append(_ligne_tache(t) + duree)
+        if t['motif']:
+            texte.append(f"      {couleurs.CLR_DIM}↳ {t['motif']}{couleurs.CLR_RESET}")
+    if not suspendues:
+        texte.append(f"  {couleurs.CLR_DIM}Aucune tâche suspendue (`todo task pause ID`).{couleurs.CLR_RESET}")
+    texte += _pied(f"{len(suspendues)} tâche(s) suspendue(s)", "todo task resume ID pour reprendre")
+    rangees = [[t['id'], str(t['suspendue_minutes'] if t['suspendue_minutes'] is not None else ""), t['suspendue_depuis'] or "",
+                t['priorite'], t['titre'], t['motif'] or ""] for t in suspendues]
+    _sortie(fmt, ("ID", "SUSPENDUE (MIN)", "DEPUIS", "PRIO", "TITRE", "MOTIF"), rangees, "Aucune tâche suspendue.", texte, pager)
 
 
 # ---------------------------------------------------------------------------------------------- délais
@@ -230,21 +275,23 @@ def _resume_delais(nom, minutes):
 
 
 def rapport_delais(depuis, jusqu_a, avec_archive=False, par=None, fmt="text", pager=True):
-    """Délai démarrage → fin des tâches terminées entre `depuis` et `jusqu_a` (dates incluses).
+    """Délai démarrage → fin, hors suspension (4.60.0), des tâches terminées entre `depuis` et `jusqu_a` (dates incluses).
 
     `par` : None (tout ensemble), "tag" (une tâche compte pour chacun de ses tags) ou "prio". Les tâches terminées
     sans instant de démarrage ne peuvent pas être mesurées : elles sont comptées à part. Délais calendaires.
     """
-    mesurees, sans_demarrage = [], 0
+    mesurees, sans_demarrage, suspensions = [], 0, {}
     for t in _lire_taches() + (_lire_archive() if avec_archive else []):
         jour = _jour(t.get('date_terminee'))
-        if t['statut'] != STATUT_TERMINE or jour is None or not (depuis <= jour <= jusqu_a):
-            continue
+        if t['etat'] != etats.TERMINEE or jour is None or not (depuis <= jour <= jusqu_a):
+            continue                                   # les annulées ne sont pas mesurées (pas faites)
         debut, fin = lire_instant(t.get('demarree')), lire_instant(t.get('date_terminee'))
         if debut is None or fin is None:
             sans_demarrage += 1
         else:
-            mesurees.append((t, duree_minutes(debut, fin)))
+            delai, suspendu = etats.delai(t, fin)       # hors suspension (4.60.0)
+            suspensions[t['id']] = suspendu
+            mesurees.append((t, delai))
     mesurees.sort(key=lambda r: (r[0]['date_terminee'], r[0]['id']))
 
     series = {}
@@ -266,7 +313,8 @@ def rapport_delais(depuis, jusqu_a, avec_archive=False, par=None, fmt="text", pa
     if fmt == "json":
         _en_json({"depuis": depuis.isoformat(), "jusqu_a": jusqu_a.isoformat(), "avec_archive": avec_archive, "par": par,
                   "mesurees": len(mesurees), "sans_demarrage": sans_demarrage, "unite": "minutes", "groupes": groupes,
-                  "taches": [{**etapes.avec_progression(t), "delai_minutes": m} for t, m in mesurees]})
+                  "hors_suspension": True,
+                  "taches": [{**etapes.avec_progression(t), "delai_minutes": m, "suspendu_minutes": suspensions[t['id']]} for t, m in mesurees]})
         return
     aujourdhui = datetime.now().date()
     texte = [_titre(f"⏱️  DÉLAIS DE TRAITEMENT : {_libelle_jour(depuis, aujourdhui)} → {_libelle_jour(jusqu_a, aujourdhui)}")]
@@ -282,7 +330,10 @@ def rapport_delais(depuis, jusqu_a, avec_archive=False, par=None, fmt="text", pa
     morceaux = [f"{len(mesurees)} tâche(s) mesurée(s)"]
     if sans_demarrage:
         morceaux.append(f"{sans_demarrage} terminée(s) sans démarrage (non mesurées)")
-    texte += _pied(*morceaux, "durées calendaires")
+    total_suspendu = sum(suspensions.values())
+    if total_suspendu:
+        morceaux.append(f"{duree_lisible(total_suspendu)} de suspension non comptée")
+    texte += _pied(*morceaux, "durées calendaires, hors suspension")
     rangees = [[g["nom"], str(g["nombre"]), str(g["moyenne"]), str(g["mediane"]), str(g["min"]), str(g["max"])] for g in groupes]
     _sortie(fmt, ("GROUPE", "NOMBRE", "MOYENNE (MIN)", "MÉDIANE (MIN)", "MIN", "MAX"), rangees,
             "Aucune tâche terminée et démarrée sur cette période.", texte, pager)
@@ -361,8 +412,10 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
         jour = _jour(valeur)
         return jour is not None and depuis <= jour <= aujourdhui
 
-    terminees = [t for t in taches + archivees if t['statut'] == STATUT_TERMINE and dans_la_periode(t.get('date_terminee'))]
-    terminees.sort(key=lambda t: (t['date_terminee'], t['id']), reverse=True)
+    fermees = [t for t in taches + archivees if t['statut'] == STATUT_TERMINE and dans_la_periode(t.get('date_terminee'))]
+    fermees.sort(key=lambda t: (t['date_terminee'], t['id']), reverse=True)
+    terminees = [t for t in fermees if t['etat'] != etats.ANNULEE]
+    annulees = [t for t in fermees if t['etat'] == etats.ANNULEE]
     creees = [t for t in taches + archivees if dans_la_periode(t.get('date_creation'))]
 
     retards = []
@@ -375,11 +428,12 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
     en_cours = []
     for t in a_faire:
         debut = lire_instant(t.get('demarree'))
-        if debut is not None:
-            en_cours.append({**t, "ecoule_minutes": duree_minutes(debut, maintenant), "_debut": debut})
+        if debut is not None and t['etat'] == etats.EN_COURS:
+            en_cours.append({**t, "ecoule_minutes": etats.delai(t, maintenant)[0], "_debut": debut})
     en_cours.sort(key=lambda t: (t["_debut"], t['id']))
     for t in en_cours:
         del t["_debut"]
+    suspendues = construire_suspendues(a_faire, maintenant)
 
     par_id = {t['id']: t for t in taches}
     bloquees = []
@@ -426,12 +480,14 @@ def construire_revue(taches, archivees, aujourdhui, jours, avant, maintenant=Non
     return {
         "date": aujourdhui.isoformat(), "depuis": depuis.isoformat(), "jusqu_a": aujourdhui.isoformat(), "jours": jours,
         "bilan": {"terminees": len(terminees), "creees": len(creees), "a_faire": len(a_faire), "en_retard": len(retards),
-                  "en_cours": len(en_cours), "bloquees": len(bloquees), "a_trier": len(a_trier), "qui_trainent": len(trainent),
+                  "en_cours": len(en_cours), "suspendues": len(suspendues), "annulees": len(annulees), "bloquees": len(bloquees), "a_trier": len(a_trier), "qui_trainent": len(trainent),
                   "a_venir": sum(len(j["taches"]) for j in jours_avenir), "a_terminer": len(a_terminer),
                   "etapes_cochees": etapes_cochees, "etapes_a_cocher": etapes_a_cocher},
         "terminees": {"total": len(terminees), "taches": terminees},
         "en_retard": {"total": len(retards), "taches": retards},
         "en_cours": {"total": len(en_cours), "taches": en_cours},
+        "suspendues": {"total": len(suspendues), "taches": suspendues},
+        "annulees": {"total": len(annulees), "taches": annulees},
         "bloquees": {"total": len(bloquees), "taches": bloquees},
         "a_trier": {"tag": tag_boite, "total": len(a_trier), "taches": a_trier},
         "a_terminer": {"total": len(a_terminer), "taches": a_terminer},
@@ -460,8 +516,12 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
         rangees.append(["a_terminer", t['id'], t['priorite'], t['date_echeance'] or "", t['titre']])
     for t in revue["en_retard"]["taches"]:
         rangees.append(["retard", t['id'], t['priorite'], t['date_echeance'], t['titre']])
+    for t in revue["annulees"]["taches"]:
+        rangees.append(["annulee", t['id'], t['priorite'], t['date_terminee'], t['titre']])
     for t in revue["en_cours"]["taches"]:
         rangees.append(["en_cours", t['id'], t['priorite'], t['demarree'], t['titre']])
+    for t in revue["suspendues"]["taches"]:
+        rangees.append(["suspendue", t['id'], t['priorite'], t['suspendue_depuis'] or "", t['titre']])
     for t in revue["bloquees"]["taches"]:
         rangees.append(["bloquee", t['id'], t['priorite'], t['date_echeance'] or "", t['titre']])
     for t in revue["qui_trainent"]["taches"]:
@@ -488,6 +548,7 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
     texte = [_titre(f"📋 REVUE : {_libelle_jour(depuis, aujourdhui)} → {_libelle_jour(aujourdhui, aujourdhui)}"),
              f"  {couleurs.CLR_BOLD}{b['terminees']}{couleurs.CLR_RESET} terminée(s) · {couleurs.CLR_BOLD}{b['creees']}{couleurs.CLR_RESET} créée(s) · "
              f"{couleurs.CLR_BOLD}{b['a_faire']}{couleurs.CLR_RESET} à faire"
+             + (f" · {b['annulees']} annulée(s)" if b['annulees'] else "")
              + (f" · {couleurs.CLR_DEL}{b['en_retard']} en retard{couleurs.CLR_RESET}" if b['en_retard'] else "")
              + (f" · {couleurs.CLR_BOLD}{b['etapes_cochees']}{couleurs.CLR_RESET} étape(s) cochée(s)" if b['etapes_cochees'] else "")]
     texte += bloc(f"📥 À TRIER (boîte #{boite.tag()})", revue["a_trier"]["taches"],
@@ -500,6 +561,12 @@ def rapport_revue(jours=7, avant=None, libelle_avant="30d", limite=10, fmt="text
                   "todo report overdue")
     texte += bloc("▶️  EN COURS", revue["en_cours"]["taches"], lambda t: f" {couleurs.CLR_TODO}[▶ {duree_lisible(t['ecoule_minutes'])}]{couleurs.CLR_RESET}",
                   "todo report active")
+    if revue["suspendues"]["total"]:                             # section de décision : reprendre, ou annuler ?
+        texte += bloc("⏸️  SUSPENDUES (reprendre ou annuler ?)", revue["suspendues"]["taches"],
+                      lambda t: f" {couleurs.CLR_DIM}[⏸ {duree_lisible(t['suspendue_minutes'] or 0)}]{couleurs.CLR_RESET}", "todo report paused")
+    if revue["annulees"]["total"]:
+        texte += bloc("✖️  ANNULÉES CETTE SEMAINE", revue["annulees"]["taches"],
+                      lambda t: f" {couleurs.CLR_DIM}[{t['date_terminee'][:10]}]{couleurs.CLR_RESET}", f"todo report done --cancelled --since {jours}d")
     texte += bloc("🔒 BLOQUÉES", revue["bloquees"]["taches"], lambda t: f" {couleurs.CLR_DIM}↳ attend : "
                   + ", ".join(a['titre'] for a in t['attend']) + couleurs.CLR_RESET, "todo report blocked")
     texte += bloc(f"🕸️  QUI TRAÎNENT (sans échéance, créées il y a {libelle_avant} ou plus)", revue["qui_trainent"]["taches"],
