@@ -90,7 +90,7 @@ def test_toutes_les_routes_sont_documentees_et_inversement(spec, app):
         chemin = regle.rule.removeprefix(serveur.PREFIXE)
         if chemin == "/docs":  # page HTML de Swagger UI, pas une opération de l'API
             continue
-        chemin = chemin.replace("<id_>", "{id}").replace("<nom>", "{nom}").replace("<etape>", "{etape}").replace("<source>", "{source}")
+        chemin = chemin.replace("<id_>", "{id}").replace("<nom>", "{nom}").replace("<etape>", "{etape}").replace("<source>", "{source}").replace("<numero>", "{numero}")
         if "<geste>" in chemin:  # done | undone | move sur une étape
             reelles |= {(chemin.replace("<geste>", g), "post") for g in ("done", "undone", "move")}
             continue
@@ -113,9 +113,9 @@ def test_parametres_de_filtre_documentes(spec):
 def test_champs_de_creation_et_modification_documentes(spec):
     s = spec["components"]["schemas"]
     assert set(s["TacheEntree"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "date_debut", "recurrence", "tags", "apres",
-                                                   "saisie_rapide", "etapes"}
+                                                   "saisie_rapide", "etapes", "estimation"}
     assert set(s["TacheModification"]["properties"]) == {"titre", "description", "priorite", "date_echeance", "date_debut", "recurrence", "tags",
-                                                         "apres", "ajouter_tags", "retirer_tags", "note"}
+                                                         "apres", "ajouter_tags", "retirer_tags", "note", "estimation"}
 
 
 def test_document_servi_sans_jeton(app, spec):

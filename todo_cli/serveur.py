@@ -36,7 +36,7 @@ _PROGRAMME = "from todo_cli.cli import executer; executer()"
 
 # Paramètres de filtre de GET /tasks (et de /next, /agenda pour ceux qui y existent) -> option du CLI
 _FILTRES_VALEUR = ("status", "search", "search_in", "tag", "any_tag", "not_tag", "prio", "not_prio", "created_after",
-                   "created_before", "done_after", "done_before", "due_before", "due_after", "sort", "limit", "start", "steps")
+                   "created_before", "done_after", "done_before", "due_before", "due_after", "sort", "limit", "start", "steps", "state")
 _FILTRES_BOOLEENS = ("no_tag", "overdue", "today", "no_due", "blocked", "ready", "started", "was_started", "not_started", "recurring",
                      "no_recurring", "has_notes", "no_notes", "has_files", "no_files", "waiting", "with_waiting", "all_projects")
 PAS_SURVEILLANCE = changements.PAS_SURVEILLANCE      # secondes entre deux regards sur le journal (long polling)
@@ -46,18 +46,19 @@ _ENTIERS = ("limit", "start", "days", "n")
 _CHAMPS_AJOUT = {"description": "desc", "priorite": "prio", "date_echeance": "due", "date_debut": "wait", "recurrence": "repeat"}
 _CHAMPS_MODIF = {"titre": "title", "description": "desc", "priorite": "prio", "date_echeance": "due", "date_debut": "wait",
                  "recurrence": "repeat"}
-_ACTIONS = ("done", "undone", "start", "unstart", "postpone", "move")
+_ACTIONS = ("done", "undone", "start", "unstart", "pause", "resume", "cancel", "postpone", "move")
 
 # Raison technique du journal -> statut HTTP (les raisons absentes valent 400)
 _STATUT_ERREUR = {"unknown_id": 404, "unknown_project": 404, "invalid_target_project": 404, "ambiguous_id": 409, "duplicate_id": 409,
                   "db_locked": 503, "dependency_cycle": 409, "hook_refused": 409, "hook_timeout": 409,
                   "hook_unavailable": 409, "hook_invalid": 409, "hook_error": 409, "not_done": 409,
                   "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409, "invalid_step_number": 404,
-                  "open_steps": 409, "confirmation_required": 409, "no_history": 409, "no_previous_version": 409, "unknown_version": 404}
+                  "open_steps": 409, "confirmation_required": 409, "no_history": 409, "no_previous_version": 409, "unknown_version": 404,
+                  "task_cancelled": 409, "task_done": 409, "not_started": 409, "not_paused": 409, "invalid_entry_number": 404}
 _STATUT_422 = ("invalid_date", "invalid_priority", "invalid_repeat", "invalid_duration", "empty_title", "empty_note",
                "note_too_long", "recurrence_needs_due", "wait_after_due", "date_out_of_range", "invalid_combination",
                "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input", "empty_step", "step_too_long",
-               "too_many_steps", "invalid_step_position")
+               "too_many_steps", "invalid_step_position", "missing_duration")
 
 
 _SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/"
@@ -220,7 +221,8 @@ def _texte(valeur, nom):
 
 def options_ajout(corps):
     """(titre, options) de `add` d'après le corps JSON."""
-    inconnus = set(corps) - {"titre", "description", "priorite", "date_echeance", "date_debut", "recurrence", "tags", "apres", "saisie_rapide", "etapes"}
+    inconnus = set(corps) - {"titre", "description", "priorite", "date_echeance", "date_debut", "recurrence", "tags", "apres", "saisie_rapide", "etapes",
+                             "estimation"}
     if inconnus:
         raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
     titre = corps.get("titre")
@@ -234,7 +236,20 @@ def options_ajout(corps):
         if corps.get(champ):
             options.append(f"--{option}={_liste(corps[champ], champ)}")
     options += [f"--step={texte}" for texte in _etapes(corps.get("etapes", []), "etapes")]
+    if corps.get("estimation") is not None:
+        options.append(f"--estimate={duree(corps['estimation'], 'estimation')}")
     return titre, options
+
+
+def duree(valeur, nom, zero=False):
+    """Durée du corps JSON -> texte du CLI : un entier (minutes) ou un texte du CLI (`45m`, `2h`, `1h30`)."""
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, str)):
+        raise ErreurApi(400, "invalid_body", f"« {nom} » doit être un nombre de minutes ou une durée (45m, 2h, 1h30)")
+    if isinstance(valeur, int):
+        if valeur < (0 if zero else 1) or valeur > 60000:
+            raise ErreurApi(422, "invalid_duration", f"« {nom} » : de {0 if zero else 1} à 60000 minutes")
+        return f"{valeur}m"
+    return valeur
 
 
 def _etapes(valeur, nom):
@@ -265,7 +280,7 @@ def options_capture(corps):
 
 def options_modification(corps):
     """Options de `task edit` d'après le corps JSON (null = supprimer, quand le CLI le permet)."""
-    inconnus = set(corps) - set(_CHAMPS_MODIF) - {"tags", "apres", "ajouter_tags", "retirer_tags", "note"}
+    inconnus = set(corps) - set(_CHAMPS_MODIF) - {"tags", "apres", "ajouter_tags", "retirer_tags", "note", "estimation"}
     if inconnus:
         raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
     options = []
@@ -286,6 +301,8 @@ def options_modification(corps):
             options.append(f"--{option}={_liste(corps[champ], champ)}")
     if corps.get("note"):
         options.append(f"--note={_texte(corps['note'], 'note')}")
+    if "estimation" in corps:
+        options.append(f"--estimate={'none' if corps['estimation'] is None else duree(corps['estimation'], 'estimation')}")
     return options
 
 
@@ -942,8 +959,8 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             raise ErreurApi(404, "not_found", f"action inconnue : {action}")
         id_ = identifiant(id_)
         corps = corps_json(obligatoire=False)
-        autorises = {"note"} | {"done": {"force"}, "undone": set(), "start": {"at"}, "unstart": set(),
-                                "postpone": {"to"}, "move": {"to"}}[action]
+        autorises = {"note"} | {"done": {"force"}, "undone": set(), "start": {"at"}, "unstart": set(), "pause": set(), "resume": set(),
+                                "cancel": set(), "postpone": {"to"}, "move": {"to"}}[action]
         if set(corps) - autorises:
             raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(set(corps) - autorises))}")
         options = ["-y"]
@@ -960,7 +977,7 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             options.append(f"--to={_texte(corps['to'], 'to')}")
         if corps.get("at"):
             options.append(f"--at={_texte(corps['at'], 'at')}")
-        if corps.get("note") and action in ("done", "start", "postpone"):
+        if corps.get("note") and action in ("done", "start", "unstart", "undone", "pause", "resume", "cancel", "postpone"):
             options.append(f"--note={_texte(corps['note'], 'note')}")
         elif corps.get("note"):
             raise ErreurApi(400, "invalid_body", f"« note » n'existe pas pour {action}")
@@ -969,6 +986,61 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         with moteur.ecriture:
             verifier_etag(id_, projet)
             resultat = moteur.ecrire(mots, projet, options, [id_])
+        return resultat_ecriture(resultat)
+
+    # ---- temps de travail (4.62.0) ----
+    @app.get(PREFIXE + "/tasks/<id_>/time")
+    def journal_temps(id_):
+        """Journal du temps passé, estimation, reste à faire et son historique (comme `task log ID --format json`)."""
+        options_requete(request.args, (), ())
+        return repondre(moteur.json(["task", "log"], projet_demande(), positionnels=[identifiant(id_)]))
+
+    @app.post(PREFIXE + "/tasks/<id_>/time")
+    def noter_temps(id_):
+        """Ajoute une entrée au journal du temps passé : `{"minutes": 90}` ou `{"duree": "1h30"}`, `date`, `note`, `reste`."""
+        id_ = identifiant(id_)
+        corps = corps_json()
+        inconnus = set(corps) - {"minutes", "duree", "date", "note", "reste"}
+        if inconnus:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
+        if ("minutes" in corps) == ("duree" in corps):
+            raise ErreurApi(422, "missing_duration", "indiquez « minutes » (entier) ou « duree » (45m, 2h, 1h30), pas les deux")
+        valeur = duree(corps["minutes"] if "minutes" in corps else _texte(corps["duree"], "duree"), "minutes" if "minutes" in corps else "duree")
+        options = []
+        if corps.get("date"):
+            options.append(f"--date={_texte(corps['date'], 'date')}")
+        if corps.get("note"):
+            options.append(f"--note={_texte(corps['note'], 'note')}")
+        if corps.get("reste") is not None:
+            options.append(f"--remaining={duree(corps['reste'], 'reste', zero=True)}")
+        projet = projet_demande()
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["task", "log"], projet, options, [id_, valeur])
+        return resultat_ecriture(resultat, 201)
+
+    @app.delete(PREFIXE + "/tasks/<id_>/time/<numero>")
+    def supprimer_temps(id_, numero):
+        id_ = identifiant(id_)
+        if not numero.isdigit() or int(numero) < 1:
+            raise ErreurApi(404, "invalid_entry_number", "numéro d'entrée invalide (1 = la première)")
+        projet = projet_demande()
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["task", "log"], projet, [f"--delete={numero}"], [id_])
+        return resultat_ecriture(resultat)
+
+    @app.put(PREFIXE + "/tasks/<id_>/remaining")
+    def saisir_reste(id_):
+        """Saisit le reste à faire : `{"reste": 60}` (minutes) ou `{"reste": "1h"}` ; gardé dans l'historique (burn-down)."""
+        id_ = identifiant(id_)
+        corps = corps_json()
+        if set(corps) != {"reste"}:
+            raise ErreurApi(400, "invalid_body", "le corps doit contenir « reste » seulement")
+        projet = projet_demande()
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = moteur.ecrire(["task", "remaining"], projet, [], [id_, duree(corps["reste"], "reste", zero=True)])
         return resultat_ecriture(resultat)
 
     @app.post(PREFIXE + "/hooks/<source>")

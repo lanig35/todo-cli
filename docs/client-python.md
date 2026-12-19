@@ -33,7 +33,11 @@ Le constructeur est `Client(url, jeton, delai=15, session=None)` (`delai` : dél
 | `trier(id_, projet=None, etag=None)` | `(tâche, etag)` | marque une capture comme triée (retire le tag de la boîte) |
 | `modifier(id_, champs, projet=None, etag=None)` | `(tâche, etag)` | champs de `ajouter`, plus `ajouter_tags`, `retirer_tags` et `note` |
 | `supprimer(id_, projet=None, etag=None)` | `None` | supprime la tâche |
-| `action(id_, action, corps=None, projet=None, etag=None)` | `(tâche, etag)` | `done`, `undone`, `start`, `unstart`, `postpone`, `move` ; `corps` : `{"to": "+3d"}` (postpone, move : projet cible), `{"at": "09:00"}` (start), `{"note": "…"}` (done, start, postpone) |
+| `action(id_, action, corps=None, projet=None, etag=None)` | `(tâche, etag)` | `done`, `undone`, `start`, `unstart`, `pause`, `resume`, `cancel`, `postpone`, `move` ; `corps` : `{"to": "+3d"}` (postpone, move : projet cible), `{"at": "09:00"}` (start), `{"note": "…"}` (toutes sauf move ; pour cancel : le motif) |
+| `journal_temps(id_, projet=None)` | `dict` | estimation, reste, `passe_minutes`, journal `temps`, `reste_historique` (4.62.0) |
+| `noter_temps(id_, duree, date=None, note=None, reste=None, projet=None, etag=None)` | `(tâche, etag)` | temps passé : `duree` en minutes (int) ou `"1h30"` ; `reste` saisit aussi le reste à faire |
+| `supprimer_temps(id_, numero, projet=None, etag=None)` | `(tâche, etag)` | supprime l'entrée n° `numero` du journal |
+| `saisir_reste(id_, reste, projet=None, etag=None)` | `(tâche, etag)` | reste à faire (minutes ou `"1h"`), gardé dans l'historique (burn-down) |
 | `ajouter_etapes(id_, etapes, projet=None, etag=None)` | `(tâche, etag)` | une étape (`str`) ou plusieurs (liste) à la fin de la checklist ; 20 étapes au plus par tâche |
 | `cocher_etape(id_, etape, …)` · `decocher_etape(id_, etape, …)` | `(tâche, etag)` | `etape` : numéro (1 = la première) ou identifiant stable (`"s3"`) |
 | `modifier_etape(id_, etape, texte, …)` · `deplacer_etape(id_, etape, vers, …)` · `supprimer_etape(id_, etape, …)` | `(tâche, etag)` | texte, position (1 = en tête), suppression (les suivantes sont renumérotées) |

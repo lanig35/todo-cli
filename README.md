@@ -1141,7 +1141,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 |---|---|
 | `GET /health` | `{"ok": true, "version": …}` (sans jeton) |
 | `GET /projects` | projets et compteurs (`project list`) |
-| `GET /tasks` | liste `{"tasks": […], "total": N}` (`total` : nombre de tâches après filtres, avant `start`/`limit`, pour paginer) ; filtres en paramètres : `status`, `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
+| `GET /tasks` | liste `{"tasks": […], "total": N}` (`total` : nombre de tâches après filtres, avant `start`/`limit`, pour paginer) ; filtres en paramètres : `status`, `state` (`todo`, `doing`, `paused`, `done`, `cancelled`, séparés par des virgules), `steps` (`open`, `done`, `none`), `search`, `tag`, `any_tag`, `not_tag`, `prio`, `not_prio`, `due_before`, `due_after`, `created_*`, `done_*`, `sort`, `limit`, `start` ; booléens `overdue`, `today`, `no_due`, `blocked`, `ready`, `started`, `no_tag`, `has_notes`, `all_projects`… |
 | `POST /tasks` | ajoute une tâche → `201`, `Location`, `ETag` |
 | `POST /sync/push` | reçoit les tâches et tombes d'une autre machine et arbitre (la plus récente gagne, notes fusionnées) ; `create_project=true`, `dry_run=true` (voir *Synchronisation entre machines*) |
 | `GET /archive` | tâches archivées `{"tasks": […], "total": N}` ; `limit`, `start` (la synchronisation s'en sert pour suivre l'archivage) |
@@ -1153,7 +1153,11 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `DELETE /tasks/ID` | supprime (corbeille, `undo` possible) |
 | `GET /tasks/ID/history` | versions de la tâche (`?version=N`, `?diff=true`) |
 | `POST /tasks/ID/revert` | revient à une version : `{"to": N}` (facultatif : dernière version dont le contenu diffère) ; `If-Match` accepté ; rend la tâche et `ETag` |
-| `POST /tasks/ID/done` `undone` `start` `unstart` `postpone` `move` | actions ; corps facultatif : `note`, `at` (start), `to` (postpone : date, move : projet), `force` (done : malgré des étapes ouvertes) |
+| `POST /tasks/ID/done` `undone` `start` `unstart` `pause` `resume` `cancel` `postpone` `move` | actions ; corps facultatif : `note` (toutes sauf move ; pour cancel : le motif), `at` (start), `to` (postpone : date, move : projet), `force` (done : malgré des étapes ouvertes) ; transition impossible : `409` (`not_started`, `not_paused`, `task_done`, `task_cancelled`) |
+| `GET /tasks/ID/time` | temps de travail : `estimation`, `reste`, `passe_minutes`, journal `temps`, `reste_historique` (`task log ID`) |
+| `POST /tasks/ID/time` | note du temps passé (`task log`) : `{"minutes": 90}` ou `{"duree": "1h30"}`, et `date` (hier, AAAA-MM-JJ), `note`, `reste` → `201` |
+| `DELETE /tasks/ID/time/N` | supprime l'entrée n°N du journal du temps |
+| `PUT /tasks/ID/remaining` | saisit le reste à faire : `{"reste": 60}` ou `{"reste": "1h"}` (0 accepté) ; gardé dans `reste_historique` |
 | `POST /tasks/ID/steps` | ajoute à la checklist : `{"texte": "…"}` ou `{"etapes": ["…", "…"]}` (20 au plus, lot tout ou rien) → `201` |
 | `POST /tasks/ID/steps/N/done` `undone` `move` · `PATCH` · `DELETE /tasks/ID/steps/N` | cocher, décocher, déplacer (`{"to": 1}`), modifier (`{"texte": "…"}`), supprimer ; `N` = numéro ou identifiant stable (`s3`) ; rendent la tâche, `progression` et `ETag` (`If-Match` accepté) |
 | `POST /inbox` | capture comme `inbox add` : corps `{"texte": "…"}` (une ligne = une tâche, ligne indentée = description) ; `saisie_rapide` (vrai par défaut ici), `doublons` → `201`, ou `200` si tout est doublon |
@@ -1166,7 +1170,8 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 
 `?project=NOM` (sur toutes les routes sauf `health`) choisit le projet, sinon c'est le projet courant. Les corps JSON reprennent
 les noms de champs de la sortie : `titre`, `description`, `priorite`, `date_echeance`, `date_debut`, `tags` (liste), `recurrence`, `apres`
-(liste d'identifiants), `etapes` (liste de textes, à l'ajout) ; `PATCH` accepte en plus `ajouter_tags`, `retirer_tags`, `note`. À l'ajout, le titre est pris tel
+(liste d'identifiants), `etapes` (liste de textes, à l'ajout) ; `PATCH` accepte en plus `ajouter_tags`, `retirer_tags`, `note`. `estimation` (ajout et `PATCH`, `null` la retire) : minutes
+(entier) ou durée du CLI (`"1h30"`). À l'ajout, le titre est pris tel
 quel ; `"saisie_rapide": true` active la saisie rapide (`Appeler Paul demain !high #pro`).
 
 ```bash
@@ -1809,9 +1814,9 @@ todo report done --cancelled                    # les annulées de la période, 
   `show --format plain` a une ligne `etat`.
 - **Hooks et webhook** : événements `pause`, `resume`, `cancel` (`[hooks] on_pause`, `on_resume`, `on_cancel`).
 - `admin doctor --fix` corrige un `etat` incompatible avec le statut (code `inconsistent_state`).
-- L'API, l'interface web, la TUI et les connecteurs (MQTT, Redis, RabbitMQ) suivront dans des versions suivantes ; en
-  attendant, une annulée y apparaît comme terminée et une suspendue comme en cours (sauf le compteur MQTT / Redis `en_cours`,
-  qui ne compte plus les suspendues).
+- API (4.62.0) : actions `POST /tasks/ID/pause`, `resume`, `cancel`, filtre `state` de `GET /tasks`. L'interface web, la TUI et
+  les connecteurs (RabbitMQ, Redis) suivront ; en attendant, une annulée y apparaît comme terminée et une suspendue comme en
+  cours (sauf le compteur MQTT / Redis `en_cours`, qui ne compte plus les suspendues).
 
 ### Suivi du temps
 
@@ -1879,6 +1884,10 @@ todo task remaining a1b2c3 1h                   # reste à faire (0m quand il ne
 - Export, import et synchronisation : les champs suivent la tâche ; en cas de modifications sur deux machines, les journaux du
   temps et l'historique du reste des deux sont **réunis** (comme les notes), et le reste courant devient la dernière valeur saisie.
 - Hooks et webhook : événements `log` et `remaining`.
+- `task log ID DURÉE --format json` et `task remaining … --format json` écrivent l'objet d'écriture habituel (`ok`, `action`,
+  `tasks` : la tâche à jour) depuis 4.62.0 ; `task log ID --format json` (sans durée) donne le journal.
+- API : `GET` / `POST /tasks/ID/time`, `DELETE /tasks/ID/time/N`, `PUT /tasks/ID/remaining`, `estimation` à l'ajout et dans
+  `PATCH` (voir « API REST ») ; client Python : `noter_temps`, `journal_temps`, `supprimer_temps`, `saisir_reste`.
 
 ### Reporter une échéance
 

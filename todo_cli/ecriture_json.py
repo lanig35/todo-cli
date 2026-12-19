@@ -22,7 +22,7 @@ import sys
 from . import config, dependances, etapes, journal
 from .stockage import _normaliser_tache
 
-COMMANDES = ("add", "edit", "revert", "done", "undone", "start", "unstart", "pause", "resume", "cancel", "remove", "move", "postpone", "inbox_add", "inbox_file", "inbox_mail", "inbox_clear",
+COMMANDES = ("add", "edit", "revert", "done", "undone", "start", "unstart", "pause", "resume", "cancel", "log", "remaining", "remove", "move", "postpone", "inbox_add", "inbox_file", "inbox_mail", "inbox_clear",
              "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove")
 
 _etat = {"actif": False, "stdout": None, "extras": {}}
@@ -30,6 +30,8 @@ _etat = {"actif": False, "stdout": None, "extras": {}}
 
 def demande(args):
     """Vrai si l'utilisateur a écrit `--format json` sur une commande d'écriture (hors --dry-run)."""
+    if getattr(args, "commande", None) == "log" and args.duree is None and args.delete is None:
+        return False                     # `task log ID` sans durée : une lecture (le journal), pas une écriture
     return (getattr(args, "commande", None) in COMMANDES and getattr(args, "format", None) == "json"
             and not getattr(args, "dry_run", False))
 
@@ -40,6 +42,11 @@ def activer(extras=None):
         _etat.update(actif=True, stdout=sys.stdout, extras=dict(extras or {}))
         sys.stdout.flush()
         sys.stdout = sys.stderr
+
+
+def actif():
+    """Vrai pendant une écriture en `--format json` : la commande ne doit pas écrire son propre JSON."""
+    return _etat["actif"]
 
 
 def ajouter_extras(**champs):

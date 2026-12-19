@@ -348,7 +348,7 @@ def test_action_inconnue_ou_champ_inconnu(api):
     t = ajouter(api, "A")
     assert api.post(f"/tasks/{t['id']}/exploser")[0] == 404
     assert api.post(f"/tasks/{t['id']}/done", {"x": 1})[0] == 400
-    assert api.post(f"/tasks/{t['id']}/undone", {"note": "n"})[0] == 400
+    assert api.post(f"/tasks/{t['id']}/move", {"to": "x", "note": "n"})[0] == 400      # note : pas pour move (4.62.0 : permise pour undone)
     assert api.post("/tasks/abcdef12/done")[0] == 404
 
 

@@ -84,8 +84,12 @@ def test_log_n_a_pas_de_lien_avec_start_ni_done(deux):
 
 def test_log_json(deux):
     todo, a, _ = deux
-    r = todo("task", "log", a, "1h", "--remaining", "2h", "--format", "json").json()
-    assert r["entree"]["minutes"] == 60 and r["passe_minutes"] == 60 and r["reste"] == 120
+    r = todo("task", "log", a, "1h", "--remaining", "2h", "--format", "json").json()      # l'objet d'écriture habituel (4.62.0)
+    assert r["ok"] and r["action"] == "log" and r["count"] == 1
+    t = r["tasks"][0]
+    assert t["temps"][0]["minutes"] == 60 and t["passe_minutes"] == 60 and t["reste"] == 120
+    journal = todo("task", "log", a, "--format", "json").json()                            # sans durée : le journal
+    assert journal["passe_minutes"] == 60 and len(journal["temps"]) == 1
 
 
 # ------------------------------------------------------------------ reste à faire
