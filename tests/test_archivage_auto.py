@@ -54,7 +54,7 @@ def test_archive_add_tag_avec_older_than(garni):
 
 def test_archive_add_tag_sans_correspondance(garni):
     r = garni("archive", "add", "--tag", "inconnu")
-    assert r.code == 0 and "Aucune tâche terminée portant #inconnu" in r.sortie and archivees(garni) == set()
+    assert r.code == 0 and "Aucune tâche terminée ou annulée portant #inconnu" in r.sortie and archivees(garni) == set()
 
 
 def test_archive_add_tag_refuse_avec_des_identifiants(garni):

@@ -99,7 +99,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `archive` | `add`, `list`, `purge`, `restore` |
 | `reminder` | `check`, `enable`, `disable`, `status` |
 | `project` | `current`, `list`, `create`, `use`, `rename`, `delete` |
-| `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
+| `report` | `stats`, `agenda`, `tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `paused`, `cycle`, `review` |
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
 | `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch`, `publish`, `ai-worker` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
@@ -1770,6 +1770,49 @@ python3 examples/ia/todo_ia.py worker     # traiter la file d'attente (cron ou m
 - Réglages par variables d'environnement : `TODO_IA_MODEL` (un modèle léger par défaut), `TODO_IA_MAX_CHARS` (8000), `TODO_IA_TIMEOUT` (30 s),
   `TODO_IA_DIR` (file, verrou et journal `todo-ia.log`, défaut `~/.local/state/todo-ia`) : voir l'en-tête du script.
 
+### États d'une tâche (en cours, suspendue, annulée)
+
+Depuis 4.60.0, une tâche a un **état** parmi cinq, en plus de son statut (`A FAIRE` / `TERMINE`, inchangé) :
+
+| État (`etat`) | Statut | Comment y arriver |
+|---|---|---|
+| `todo` (à faire) | `A FAIRE` | création, `task unstart`, `task undone` |
+| `doing` (en cours) | `A FAIRE` | `task start`, `task resume` |
+| `paused` (suspendue) | `A FAIRE` | `task pause` (depuis en cours) |
+| `done` (terminée) | `TERMINE` | `done` (depuis à faire, en cours ou suspendue) |
+| `cancelled` (annulée) | `TERMINE` | `task cancel` (depuis à faire, en cours ou suspendue) |
+
+```bash
+todo task pause a1b2c3 -m "attente du client"   # suspend une tâche en cours (le motif va dans ses notes)
+todo task resume a1b2c3                         # la reprend (`task start` sur une suspendue fait de même)
+todo task cancel a1b2c3 --reason "plus utile"   # l'annule : fermée sans être faite
+todo task undone a1b2c3                         # rouvre une tâche terminée ou annulée
+todo list --state paused,cancelled              # filtre par état (aussi pour archive list et les actions en lot)
+todo report paused                              # les suspendues : depuis quand, et pourquoi
+todo report done --cancelled                    # les annulées de la période, à la place des terminées
+```
+
+- **Statut et état** : le statut reste le contrat avec les scripts, l'export, la synchronisation et les connecteurs ;
+  `--status todo` couvre `todo`, `doing` et `paused`, `--status done` couvre `done` et `cancelled` (`--state done` pour les
+  seules terminées). Une version antérieure voit une tâche en cours ou suspendue comme à faire, une annulée comme terminée ;
+  si elle change le statut, l'état se remet d'accord à la lecture (le statut fait foi). Les tâches d'avant 4.60.0 reçoivent
+  leur état à la lecture (`doing` si elles étaient démarrées), sans migration.
+- **Annuler** : la tâche ne bloque plus celles qui en dépendent (`--after`) ; une tâche **récurrente** annulée **arrête la
+  série** (pas d'occurrence suivante ; pour sauter une seule occurrence, la terminer). `date_terminee` reçoit la date
+  d'annulation : une annulée **s'archive** comme une terminée, y compris par `[archive] auto_days`. `done` refuse une annulée.
+- **Suspendre** : seule une tâche en cours se suspend ; la date de démarrage est gardée. `unstart` annule toujours un
+  démarrage posé par erreur (en cours ou suspendue → à faire). Plusieurs tâches peuvent être en cours ou suspendues à la fois.
+- **Historique des états** : chaque changement est daté dans `transitions` (`instant`, `de`, `vers` ; 200 au plus), présent dans
+  les sorties JSON, l'export et l'import. Il sert au délai **hors suspension** (voir « Suivi du temps »).
+- **Affichage** : `list` marque `[✗]` les annulées et `⏸ suspendue` ; `show` affiche l'état (« Suspendue depuis le… »,
+  « Annulée le ») ; l'agenda marque ▶ les tâches en cours et ⏸ les suspendues ; colonne `state` de `--columns` ;
+  `show --format plain` a une ligne `etat`.
+- **Hooks et webhook** : événements `pause`, `resume`, `cancel` (`[hooks] on_pause`, `on_resume`, `on_cancel`).
+- `admin doctor --fix` corrige un `etat` incompatible avec le statut (code `inconsistent_state`).
+- L'API, l'interface web, la TUI et les connecteurs (MQTT, Redis, RabbitMQ) suivront dans des versions suivantes ; en
+  attendant, une annulée y apparaît comme terminée et une suspendue comme en cours (sauf le compteur MQTT / Redis `en_cours`,
+  qui ne compte plus les suspendues).
+
 ### Suivi du temps
 
 `todo` retient le moment où une tâche est **démarrée** et celui où elle est **terminée**. Ce n'est pas un chronomètre :
@@ -1784,15 +1827,17 @@ todo task unstart a1b2c3                    # annule un démarrage posé par err
 todo done a1b2c3                            # termine : le délai démarrage → fin est connu
 todo list --started                         # les tâches en cours (à faire et démarrées)
 todo list --was-started --status done       # les tâches terminées qui avaient été démarrées
-todo report active                          # ... avec le temps écoulé, la plus ancienne d'abord
+todo report active                          # ... avec le temps écoulé (hors suspension), la plus ancienne d'abord
+todo task pause a1b2c3                      # suspend : le temps suspendu ne compte pas dans le délai (voir « États »)
 todo report cycle --since 1m --by tag       # délais moyen, médian, min et max des tâches terminées, par tag
 ```
 
-- **Pas de nouveau statut** : « en cours » se déduit (démarrée et pas terminée) ; `--started` ne retourne donc que les tâches à
-  faire et démarrées (avant 4.59.0, il retournait aussi les terminées : utilisez `--was-started`). `show` affiche « En cours »,
-  et la colonne `state` de `--columns` vaut `todo`, `doing` ou `done`. Le contrat `todo` / `done` (colonne `status`, champ
-  `statut`) ne change pas, et
-  terminer une tâche jamais démarrée reste possible (aucun délai n'est alors calculé).
+- **En cours** : état `doing` (voir « États d'une tâche ») ; `--started` ne retourne que les tâches en cours, ni suspendues ni
+  terminées (avant 4.59.0, il retournait aussi les terminées : utilisez `--was-started`). Le contrat `todo` / `done` (colonne
+  `status`, champ `statut`) ne change pas, et terminer une tâche jamais démarrée reste possible (aucun délai n'est alors calculé).
+- **Délai hors suspension** (4.60.0) : le délai va du démarrage à la fin, **moins les périodes suspendues** (`task pause` →
+  `task resume`) ; `show` et `report cycle` (champ JSON `suspendu_minutes`) donnent aussi le temps suspendu. Les tâches
+  terminées avant 4.60.0 n'ont pas d'historique des états : leur délai reste brut.
 - **`--at`** : `HH:MM` (aujourd'hui) ou une date **passée** suivie de `HH:MM` (`hier`, `AAAA-MM-JJ`, `3d` = il y a 3 jours) ;
   un instant futur est refusé. Une tâche déjà démarrée garde son instant : `unstart` puis `start --at` pour le corriger.
 - **Règles** : une tâche terminée ne se démarre pas (`undone` d'abord) ; une tâche bloquée par une dépendance (`--after`) se
@@ -1801,7 +1846,7 @@ todo report cycle --since 1m --by tag       # délais moyen, médian, min et max
 - **Affichage** : `list` marque une tâche en cours `▶ 2 j 3 h` ; `show` donne la date de démarrage et le temps écoulé, ou, une
   fois terminée, le **délai** ; colonne `started` pour `--columns`. Le champ `demarree` (`AAAA-MM-JJ HH:MM`, `null` si la tâche n'a pas
   été démarrée) figure dans les sorties JSON, `show --format plain`, l'export et l'import ; il suit les tâches archivées et déplacées.
-- **`report cycle`** : ne mesure que les tâches terminées **et** démarrées ; celles qui ne l'ont pas été sont comptées à part
+- **`report cycle`** : ne mesure que les tâches terminées (pas les annulées) **et** démarrées ; celles qui ne l'ont pas été sont comptées à part
   (`sans_demarrage`). `--by tag` compte une tâche pour chacun de ses tags, `--by prio` la range par priorité.
 
 ### Reporter une échéance
@@ -2085,7 +2130,8 @@ todo agenda --from lundi --days 7   # la semaine prochaine
 todo agenda --format json        # sortie JSON (compatible jq)
 ```
 
-Les tâches **à faire** sont regroupées par jour d'échéance. Chaque jour de la fenêtre apparaît, même
+Les tâches **à faire** (y compris en cours, marquées ▶, et suspendues, marquées ⏸) sont regroupées par jour
+d'échéance ; les annulées n'y figurent pas. Chaque jour de la fenêtre apparaît, même
 sans tâche (« rien de prévu »). Au sein d'un jour, la priorité haute passe en premier.
 
 - Une section **En retard** précède les jours quand la fenêtre commence aujourd'hui ou avant ; elle
@@ -2197,7 +2243,8 @@ Quand le lecteur d'un pipe se ferme avant la fin (`todo list | head`), `todo` s'
 
 ### Archivage
 
-Les tâches terminées peuvent être rangées hors de la liste, sans être supprimées :
+Les tâches terminées **et annulées** (statut `TERMINE`) peuvent être rangées hors de la liste, sans être supprimées
+(`archive list --state cancelled` retrouve les annulées) :
 
 ```bash
 todo archive add                      # archive toutes les tâches terminées
@@ -2280,7 +2327,9 @@ todo report stale                     # tâches sans échéance créées il y a 
 todo report stale --older-than 2w     # ... il y a au moins 2 semaines (7d, 2w, 6m, 1y, hier, AAAA-MM-JJ)
 todo report done                      # bilan des tâches terminées ces 7 derniers jours, jour par jour
 todo report done --since 1m --until 2w --with-archive
-todo report active                    # tâches en cours (démarrées, pas terminées), la plus ancienne d'abord
+todo report done --cancelled          # les tâches annulées de la période (les terminées n'incluent pas les annulées)
+todo report active                    # tâches en cours (ni suspendues ni terminées), la plus ancienne d'abord
+todo report paused                    # tâches suspendues : depuis quand, et le motif noté avec `task pause -m`
 todo report cycle --by tag            # délai démarrage → fin des tâches terminées, par tag (voir « Suivi du temps »)
 todo report steps                     # checklists des tâches à faire : prêtes à terminer, en cours, à commencer (voir « Étapes »)
 todo report review                    # revue hebdomadaire : semaine écoulée, points à traiter, semaine à venir (voir plus bas)
@@ -2292,8 +2341,9 @@ todo report review                    # revue hebdomadaire : semaine écoulée, 
 | `blocked` | tâches à faire qui attendent au moins une dépendance encore à faire, avec les tâches attendues | — |
 | `overdue` | tâches à faire dont l'échéance est passée, avec le nombre de jours de retard ; les plus en retard d'abord | — |
 | `stale` | tâches à faire **sans échéance**, créées il y a au moins `--older-than` (30d par défaut), les plus anciennes d'abord : celles qu'on oublie | `--older-than DURÉE` |
-| `done` | tâches terminées entre `--since` (7d par défaut) et `--until` (aujourd'hui), dates incluses, regroupées par jour, le plus récent d'abord | `--since`, `--until`, `--with-archive` |
-| `active` | tâches **démarrées et pas terminées**, la plus ancienne d'abord, avec le temps écoulé | — |
+| `done` | tâches terminées (sans les annulées) entre `--since` (7d par défaut) et `--until` (aujourd'hui), dates incluses, regroupées par jour, le plus récent d'abord ; `--cancelled` : les annulées à la place | `--since`, `--until`, `--with-archive`, `--cancelled` |
+| `active` | tâches **en cours** (ni suspendues ni terminées), la plus ancienne d'abord, avec le temps écoulé hors suspension | — |
+| `paused` | tâches **suspendues**, la plus anciennement suspendue d'abord, avec la durée de la suspension et le dernier motif (`task pause -m`) | — |
 | `cycle` | délai démarrage → fin (nombre, moyenne, médiane, plus court, plus long) des tâches terminées entre `--since` (30d par défaut) et `--until`, avec ou sans regroupement | `--since`, `--until`, `--by tag\|prio`, `--with-archive` |
 | `steps` | tâches à faire **qui ont des étapes**, en trois groupes : *prêtes à terminer* (toutes cochées, reste à terminer la tâche), *en cours*, *à commencer* ; de la plus avancée à la moins avancée, avec la prochaine étape à cocher | — |
 | `review` | revue hebdomadaire (voir ci-dessous) | `--days`, `--older-than`, `--limit` |
@@ -2311,6 +2361,7 @@ Sorties `plain` (champs séparés par des tabulations, identifiant complet, rien
 | `stale` | `id`, `age_jours`, `priorite`, `titre` |
 | `done` | `terminee` (date et heure), `id`, `priorite`, `titre` |
 | `active` | `id`, `ecoule_minutes`, `demarree` (`AAAA-MM-JJ HH:MM`), `priorite`, `titre` |
+| `paused` | `id`, `suspendue_minutes`, `suspendue_depuis`, `priorite`, `titre`, `motif` |
 | `cycle` | `groupe` (`tout`, un tag, `(sans tag)` ou une priorité), `nombre`, `moyenne`, `mediane`, `min`, `max` (en minutes) |
 | `steps` | `id`, `faites`, `total`, `priorite`, `titre`, `prochaine_etape` (texte ; vide si toutes cochées) |
 
@@ -3071,7 +3122,8 @@ if todo show a1b2c3 --format json > tache.json; then jq .titre tache.json; fi
 | `projets.py` | groupe `project` : current, list, create, use, rename, delete (corbeille) |
 | `diagnostic.py` | `admin doctor` : diagnostic de la base, du stockage et de la configuration, réparations sûres |
 | `etat_systeme.py` | `admin status` : état du système (stockage, projets, sauvegardes, journal, files, connecteurs, synchronisation), sans secret ; `GET /system`, page *Système* |
-| `rapports.py` | rapports `report tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `cycle`, `review` |
+| `rapports.py` | rapports `report tags`, `blocked`, `overdue`, `stale`, `done`, `active`, `paused`, `cycle`, `review` |
+| `etats.py` | état fin des tâches (`etat` : todo, doing, paused, done, cancelled), changements d'état datés, délai hors suspension |
 | `agenda.py` | vue agenda (tâches regroupées par jour) |
 | `formats.py` | formats de sortie (text, table, plain, json, choix automatique) et catalogue des colonnes `--columns` |
 | `affichage.py` | détail d'une tâche, liste (tri, filtres, pagination, pager), statistiques |

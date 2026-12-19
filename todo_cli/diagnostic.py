@@ -24,7 +24,7 @@ import sys
 import urllib.parse
 from datetime import datetime
 
-from . import config, couleurs, etapes, journal, reglages, vues
+from . import config, couleurs, etapes, etats, journal, reglages, vues
 from . import historique, revision, tombes
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from .dates import _parse_date, _parser_recurrence, lire_instant
@@ -60,6 +60,13 @@ def corrections(r, ids_connus):
     if demarree and not (isinstance(demarree, str) and lire_instant(demarree)):
         nouveau["demarree"] = None
         changements.append(("invalid_started", f"instant de démarrage invalide {demarree!r} : retiré (déjà ignoré à la lecture)"))
+
+    if "etat" in r:                         # état fin (4.60.0) en désaccord avec le statut ou le démarrage : celui qu'on lit
+        attendu = etats.deduire({**r, "demarree": nouveau.get("demarree")})
+        if r["etat"] != attendu:
+            nouveau["etat"] = attendu
+            changements.append(("inconsistent_state", f"état {r['etat']!r} incompatible avec le statut ou le démarrage : {attendu!r} "
+                                                      f"(valeur déjà utilisée à la lecture)"))
 
     if (r.get("statut") or STATUT_A_FAIRE) == STATUT_A_FAIRE and r.get("date_terminee"):
         nouveau["date_terminee"] = None

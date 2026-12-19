@@ -20,7 +20,7 @@ from .dates import _decaler
 from .filtres import MSG_FORMATS_DATE_PASSEE, parser_instant, resoudre_date_passee
 from .saisie import analyser_titre
 from .prochaine import afficher_prochaines
-from .rapports import (rapport_bloquees, rapport_delais, rapport_en_cours, rapport_etapes, rapport_retards, rapport_revue, rapport_stagnantes,
+from .rapports import (rapport_bloquees, rapport_delais, rapport_en_cours, rapport_etapes, rapport_retards, rapport_revue, rapport_stagnantes, rapport_suspendues,
                        rapport_tags, rapport_terminees)
 from .rappel import activer_rappels, afficher_etat_rappels, desactiver_rappels, rappeler
 from .sauvegardes import annuler_derniere_action, reinitialiser_base, restaurer_base
@@ -29,8 +29,8 @@ from .echange import exporter, importer
 from .formats import FORMATS, colonnes_tache, resoudre as resoudre_format
 from .notes import commande_note
 from . import boite
-from . import ecriture_json, etapes, hooks, mqtt_etat, pieces_jointes, synchro, versions, vues, webhook
-from .taches import ajouter_tache, annuler_demarrage, demarrer_taches, marquer_terminee, modifier_tache, reporter_taches, rouvrir_tache, supprimer_tache
+from . import ecriture_json, etapes, etats, hooks, mqtt_etat, pieces_jointes, synchro, versions, vues, webhook
+from .taches import ajouter_tache, annuler_demarrage, annuler_taches, demarrer_taches, reprendre_taches, suspendre_taches, marquer_terminee, modifier_tache, reporter_taches, rouvrir_tache, supprimer_tache
 
 
 def _date_filtre(valeur, option):
@@ -110,6 +110,14 @@ _ATTRS_SELECTION = ('tag', 'any_tag', 'no_tag', 'not_tag', 'prio', 'not_prio', '
                     'created_after', 'created_before', 'filtre_id')
 
 
+def _etats(valeur):
+    """Type argparse de --state : états séparés par des virgules (voir etats.py)."""
+    try:
+        return etats.parser_liste(valeur)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(f"état inconnu : {e} (todo, doing, paused, done, cancelled)") from None
+
+
 def _args_filtres_notes(p):
     g = p.add_mutually_exclusive_group()
     g.add_argument('--has-notes', action='store_true', help="Seulement les tâches qui ont au moins une note")
@@ -123,6 +131,9 @@ def _args_filtres_notes(p):
     g.add_argument('--started', action='store_true', help="Seulement les tâches en cours : à faire et démarrées (`task start`)")
     g.add_argument('--was-started', action='store_true', help="Seulement les tâches qui ont été démarrées, terminées ou non (les terminées : --was-started --status done)")
     g.add_argument('--not-started', action='store_true', help="Seulement les tâches jamais démarrées")
+    p.add_argument('--state', type=_etats, default=None, metavar='ÉTATS',
+                   help="Seulement les tâches dans cet état : todo, doing (en cours), paused (suspendue), done (terminée), cancelled "
+                        "(annulée) ; plusieurs séparés par des virgules. --status todo = todo,doing,paused ; --status done = done,cancelled")
 
 
 def _args_filtres_attente(p):
@@ -193,6 +204,8 @@ def _filtres_communs(args, archive=False, sans_prio=False):
         f['fichiers'] = bool(args.has_files)
     if args.started:
         f['en_cours'] = True
+    if getattr(args, 'state', None):
+        f['etats'] = args.state
     if getattr(args, 'was_started', False):
         f['demarree'] = True
     if args.not_started:
@@ -234,12 +247,12 @@ def _args_archive_filtres(p):
 
 
 def _filtres_archive_actifs(args):
-    return any([*(getattr(args, a) for a in _ATTRS_SELECTION), args.has_notes, args.no_notes, args.has_files, args.no_files, args.steps, args.started, getattr(args, 'was_started', False), args.not_started, args.done_after, args.done_before,
+    return any([*(getattr(args, a) for a in _ATTRS_SELECTION), args.has_notes, args.no_notes, args.has_files, args.no_files, args.steps, args.started, getattr(args, 'was_started', False), getattr(args, 'state', None), args.not_started, args.done_after, args.done_before,
                 args.archived_after, args.archived_before, args.sort, args.limit, args.start, args.columns])
 
 
 _ATTRS_LOT = ('status', 'search', 'search_in', 'overdue', 'today', 'due_before', 'due_after', 'no_due', 'blocked', 'ready',
-              'has_notes', 'no_notes', 'has_files', 'no_files', 'steps', 'started', 'was_started', 'not_started', 'waiting', 'done_after', 'done_before',
+              'has_notes', 'no_notes', 'has_files', 'no_files', 'steps', 'started', 'was_started', 'not_started', 'state', 'waiting', 'done_after', 'done_before',
               *_ATTRS_SELECTION)
 
 
@@ -287,7 +300,7 @@ def _erreur_lot(cause, message, code=1):
     sys.exit(code)
 
 
-def _ids_ou_lot(args, statut_implicite, infinitif, participe, sans_prio=False):
+def _ids_ou_lot(args, statut_implicite, infinitif, participe, sans_prio=False, etats_implicites=None):
     """Identifiants visés par une action : ceux donnés, ou la sélection par filtre (`None` : rien à faire).
 
     Sans filtre ni `--all`, les identifiants de la ligne de commande sont rendus tels quels. Avec un filtre, la
@@ -314,9 +327,11 @@ def _ids_ou_lot(args, statut_implicite, infinitif, participe, sans_prio=False):
     apres = _date_filtre(args.due_after, '--due-after')
     if avant is not None and apres is not None and apres > avant:
         _erreur_lot("empty_range", f"Plage vide : --due-after ({apres}) est postérieure à --due-before ({avant}).")
+    filtres = _filtres_communs(args, sans_prio=sans_prio)
+    if etats_implicites:           # pause : les tâches en cours ; resume : les suspendues ; cancel : les ouvertes (--state restreint encore)
+        filtres['etats'] = tuple(e for e in filtres.get('etats', etats_implicites) if e in etats_implicites)
     cibles = selectionner(dependances.annoter(_lire_taches()), statut_implicite or getattr(args, 'status', None), args.search,
-                          args.search_in or CHAMPS_RECHERCHE, args.overdue, args.today, avant, apres,
-                          _filtres_communs(args, sans_prio=sans_prio))
+                          args.search_in or CHAMPS_RECHERCHE, args.overdue, args.today, avant, apres, filtres)
     cibles.sort(key=lambda t: (t['statut'] != STATUT_A_FAIRE, t['date_echeance'] or "9999-12-31",
                                -PRIORITES.index(t['priorite']), t.get('date_creation') or "", t['id']))
     if not cibles:
@@ -618,6 +633,24 @@ def _args_unstart(p):
     _args_lot(p, statut=True)
 
 
+def _args_pause(p):
+    p.add_argument('ids', nargs='*', metavar='id', type=str, help="UUID cible, un ou plusieurs (préfixe unique accepté) ; ou un filtre (voir plus bas)")
+    p.add_argument('-m', '--note', type=str, default=None, help="Ajoute une note à chaque tâche suspendue (le motif, par exemple)")
+    _args_lot(p)
+
+
+def _args_resume(p):
+    p.add_argument('ids', nargs='*', metavar='id', type=str, help="UUID cible, un ou plusieurs (préfixe unique accepté) ; ou un filtre (voir plus bas)")
+    p.add_argument('-m', '--note', type=str, default=None, help="Ajoute une note à chaque tâche reprise")
+    _args_lot(p)
+
+
+def _args_cancel(p):
+    p.add_argument('ids', nargs='*', metavar='id', type=str, help="UUID cible, un ou plusieurs (préfixe unique accepté) ; ou un filtre (voir plus bas)")
+    p.add_argument('-m', '--note', '--reason', dest='note', type=str, default=None, help="Motif de l'annulation, gardé dans les notes de la tâche")
+    _args_lot(p)
+
+
 def _args_undone(p):
     p.add_argument('ids', nargs='*', metavar='id', type=str, help="UUID cible, un ou plusieurs (préfixe unique accepté) ; ou un filtre (voir plus bas)")
     p.add_argument('-m', '--note', type=str, default=None, help="Ajoute une note à chaque tâche rouverte")
@@ -834,6 +867,7 @@ def _args_rapport_done(p):
     p.add_argument('--until', type=str, default=None, metavar='DATE',
                    help="Terminées au plus tard à cette date, incluse (défaut : aujourd'hui ; mêmes formats que --since)")
     p.add_argument('--with-archive', action='store_true', help='Inclure les tâches archivées')
+    p.add_argument('--cancelled', action='store_true', help="Les tâches annulées sur la période, à la place des terminées")
     _args_sortie_rapport(p)
 
 
@@ -1348,7 +1382,10 @@ _GROUPES = [
         ('done', 'done', _args_done, 'Clôturer une ou plusieurs tâches', {}),
         ('start', 'start', _args_start, "Noter le démarrage d'une ou plusieurs tâches (plusieurs peuvent être en cours)", {}),
         ('unstart', 'unstart', _args_unstart, "Annuler le démarrage d'une ou plusieurs tâches", {}),
-        ('undone', 'undone', _args_undone, 'Rouvrir une tâche terminée', {}),
+        ('pause', 'pause', _args_pause, "Suspendre une ou plusieurs tâches en cours (le délai ne compte pas la suspension)", {}),
+        ('resume', 'resume', _args_resume, "Reprendre une ou plusieurs tâches suspendues", {}),
+        ('cancel', 'cancel', _args_cancel, "Annuler une ou plusieurs tâches (fermées sans être faites ; une série récurrente s'arrête)", {}),
+        ('undone', 'undone', _args_undone, 'Rouvrir une tâche terminée ou annulée', {}),
         ('remove', 'remove', _args_remove, 'Supprimer une ou plusieurs tâches', {}),
         ('move', 'move', _args_move, 'Déplacer une ou plusieurs tâches vers un autre projet', {}),
         ('postpone', 'postpone', _args_postpone, "Reporter l'échéance d'une ou plusieurs tâches", {}),
@@ -1417,7 +1454,8 @@ _GROUPES = [
         ('overdue', 'report_overdue', _args_sortie_rapport, 'Tâches en retard, les plus en retard d\'abord', {}),
         ('stale', 'report_stale', _args_rapport_stale, 'Tâches sans échéance qui traînent depuis longtemps', {}),
         ('done', 'report_done', _args_rapport_done, 'Bilan des tâches terminées sur une période', {}),
-        ('active', 'report_active', _args_rapport_active, 'Tâches en cours (démarrées, pas terminées) et temps écoulé', {}),
+        ('active', 'report_active', _args_rapport_active, 'Tâches en cours et temps écoulé (hors suspension)', {}),
+        ('paused', 'report_paused', _args_rapport_active, 'Tâches suspendues : depuis quand, et pourquoi', {}),
         ('cycle', 'report_cycle', _args_rapport_cycle, 'Délai démarrage → fin des tâches terminées', {}),
         ('steps', 'report_steps', _args_sortie_rapport, 'Checklists des tâches à faire : prêtes à terminer, en cours, à commencer', {}),
         ('review', 'report_review', _args_rapport_review, 'Revue hebdomadaire : bilan de la semaine, points à traiter, semaine à venir', {}),
@@ -1693,7 +1731,7 @@ def _mode_verrou(args):
     if c == 'history':
         return verrou.EXCLUSIF if args.purge else verrou.PARTAGE
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
-             'report_stale', 'report_done', 'report_active', 'report_cycle', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'system_status', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
+             'report_stale', 'report_done', 'report_active', 'report_paused', 'report_cycle', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'system_status', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
         return verrou.PARTAGE
     if c in ('inbox_add', 'inbox_file', 'inbox_mail', 'inbox_fetch') and args.dry_run:
         return verrou.PARTAGE
@@ -1705,7 +1743,7 @@ def _mode_verrou(args):
         return verrou.PARTAGE
     if c == 'import' and args.dry_run:
         return verrou.PARTAGE
-    if c in ('done', 'undone', 'postpone', 'remove', 'edit', 'revert', 'start', 'unstart') and args.dry_run:
+    if c in ('done', 'undone', 'postpone', 'remove', 'edit', 'revert', 'start', 'unstart', 'pause', 'resume', 'cancel') and args.dry_run:
         return verrou.PARTAGE          # simulation : ne modifie rien (ni archivage automatique)
     return verrou.EXCLUSIF
 
@@ -1944,6 +1982,15 @@ def main():
     elif args.commande == 'unstart':
         ids = _ids_ou_lot(args, None, "annuler le démarrage de", "annulées")
         succes = annuler_demarrage(ids, args.note) if ids else True
+    elif args.commande == 'pause':
+        ids = _ids_ou_lot(args, 'todo', "suspendre", "suspendues", etats_implicites=(etats.EN_COURS,))
+        succes = suspendre_taches(ids, args.note) if ids else True
+    elif args.commande == 'resume':
+        ids = _ids_ou_lot(args, 'todo', "reprendre", "reprises", etats_implicites=(etats.SUSPENDUE,))
+        succes = reprendre_taches(ids, args.note) if ids else True
+    elif args.commande == 'cancel':
+        ids = _ids_ou_lot(args, 'todo', "annuler", "annulées")
+        succes = annuler_taches(ids, args.note) if ids else True
     elif args.commande == 'undone':
         ids = _ids_ou_lot(args, 'done', "rouvrir", "rouvertes")
         succes = rouvrir_tache(ids, args.note) if ids else True
@@ -2173,9 +2220,12 @@ def main():
         depuis = _date_passee(args.since, '--since')
         jusqu_a = _date_passee(args.until, '--until') or datetime.now().date()
         _plage_vide(depuis, jusqu_a, '--since', '--until')
-        rapport_terminees(depuis, jusqu_a, args.with_archive, args.format, pager=reglages.obtenir('general', 'pager', args.pager))
+        rapport_terminees(depuis, jusqu_a, args.with_archive, args.format, pager=reglages.obtenir('general', 'pager', args.pager),
+                          annulees=args.cancelled)
     elif args.commande == 'report_active':
         rapport_en_cours(args.format, pager=reglages.obtenir('general', 'pager', args.pager))
+    elif args.commande == 'report_paused':
+        rapport_suspendues(args.format, pager=reglages.obtenir('general', 'pager', args.pager))
     elif args.commande == 'report_steps':
         rapport_etapes(args.format, pager=reglages.obtenir('general', 'pager', args.pager))
     elif args.commande == 'report_cycle':

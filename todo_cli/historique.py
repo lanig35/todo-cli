@@ -165,7 +165,13 @@ def _valeur(valeur):
 
 def champs_modifies(avant, apres):
     """Noms des champs qui diffèrent entre deux contenus de tâche (dicts)."""
-    return sorted(c for c in set(avant) | set(apres) if _valeur(avant.get(c)) != _valeur(apres.get(c)))
+    differents = {c for c in set(avant) | set(apres) if _valeur(avant.get(c)) != _valeur(apres.get(c))}
+    # `etat` (4.60.0) absent d'une tâche plus ancienne : sa première réécriture l'ajoute avec la valeur déduite, sans rien changer
+    if "etat" in differents and "etat" not in avant:
+        from .etats import deduire
+        if apres.get("etat") == deduire(avant):
+            differents.discard("etat")
+    return sorted(differents)
 
 
 def version(identifiant, numero):

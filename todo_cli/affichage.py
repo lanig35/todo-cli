@@ -11,10 +11,10 @@ from datetime import datetime
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
 from . import couleurs, dependances, journal
-from .dates import en_attente, _jours_restants, _libelle_echeance, _libelle_recurrence, _parse_date, _sans_accents, duree_lisible, duree_minutes, lire_instant
+from .dates import en_attente, _jours_restants, _libelle_echeance, _libelle_recurrence, _parse_date, _sans_accents, duree_lisible, lire_instant
 from .filtres import garder
 from .formats import imprimer_plain, sortie_taches, tableau
-from . import etapes, sources
+from . import etapes, etats, sources
 from .notes import lignes_notes
 from .pieces_jointes import lignes_pieces
 from .stockage import etiquette_projet, _base_existe, _lire_archive, _lire_taches, _normaliser_tache, _resoudre_id
@@ -26,7 +26,7 @@ def champs_tache(t, id_complet):
     Les notes sont des tuples (date, texte). Les clés sont stables : c'est le contrat du format plain.
     """
     champs = [("id", "ID", id_complet), ("titre", "Titre", t['titre']),
-              ("statut", "Statut", "done" if t['statut'] == STATUT_TERMINE else "todo"),
+              ("statut", "Statut", "done" if t['statut'] == STATUT_TERMINE else "todo"), ("etat", "État", t['etat']),
               ("priorite", "Priorité", t['priorite']), ("creee", "Créée le", t.get('date_creation') or ""),
               ("echeance", "Échéance", t['date_echeance'] or "")]
     if t['date_debut']:
@@ -34,7 +34,7 @@ def champs_tache(t, id_complet):
     if t['demarree']:
         champs.append(("demarree", "Démarrée le", t['demarree']))
     if t['statut'] == STATUT_TERMINE:
-        champs.append(("terminee", "Terminée le", t['date_terminee'] or ""))
+        champs.append(("terminee", "Annulée le" if t['etat'] == etats.ANNULEE else "Terminée le", t['date_terminee'] or ""))
     if t['recurrence']:
         champs.append(("repetition", "Répétition", t['recurrence']))
     if t['suivante']:
@@ -96,8 +96,13 @@ def afficher_tache(id_recherche, fmt="text"):
 
     maintenant = datetime.now().date()
     a_faire = t['statut'] == STATUT_A_FAIRE
-    if not a_faire:
+    if t['etat'] == etats.ANNULEE:
+        statut = f"{couleurs.CLR_DIM}[✗] Annulée{couleurs.CLR_RESET}"
+    elif not a_faire:
         statut = f"{couleurs.CLR_DONE}[✅] Terminée{couleurs.CLR_RESET}"
+    elif t['etat'] == etats.SUSPENDUE:
+        depuis = etats.depuis_quand(t, etats.SUSPENDUE)
+        statut = f"{couleurs.CLR_TODO}[⏸] Suspendue{couleurs.CLR_RESET}" + (f" {couleurs.CLR_DIM}depuis le {depuis}{couleurs.CLR_RESET}" if depuis else "")
     elif t['demarree']:
         statut = f"{couleurs.CLR_TODO}[▶] En cours{couleurs.CLR_RESET}"
     else:
@@ -128,13 +133,16 @@ def afficher_tache(id_recherche, fmt="text"):
     debut = lire_instant(t['demarree'])
     if debut:
         fin = lire_instant(t['date_terminee']) if not a_faire else datetime.now()
-        ecoule = f" {couleurs.CLR_DIM}(depuis {duree_lisible(duree_minutes(debut, fin))}){couleurs.CLR_RESET}" if a_faire else ""
+        ecoule = f" {couleurs.CLR_DIM}(depuis {duree_lisible(etats.delai(t, fin)[0])}, hors suspension){couleurs.CLR_RESET}" if a_faire else ""
         print(f"  {couleurs.CLR_BOLD}Démarrée le :{couleurs.CLR_RESET} {t['demarree']}{ecoule}")
     if not a_faire:
-        print(f"  {couleurs.CLR_BOLD}Terminée le :{couleurs.CLR_RESET} {t['date_terminee'] or f'{couleurs.CLR_DIM}inconnue{couleurs.CLR_RESET}'}")
+        libelle = "Annulée le  :" if t['etat'] == etats.ANNULEE else "Terminée le :"
+        print(f"  {couleurs.CLR_BOLD}{libelle}{couleurs.CLR_RESET} {t['date_terminee'] or f'{couleurs.CLR_DIM}inconnue{couleurs.CLR_RESET}'}")
         fin = lire_instant(t['date_terminee'])
-        if debut and fin:
-            print(f"  {couleurs.CLR_BOLD}Délai       :{couleurs.CLR_RESET} {duree_lisible(duree_minutes(debut, fin))} {couleurs.CLR_DIM}(démarrage → fin, durée calendaire){couleurs.CLR_RESET}")
+        delai = etats.delai(t) if debut and fin else None
+        if delai:
+            suspendu = f", hors {duree_lisible(delai[1])} de suspension" if delai[1] else ""
+            print(f"  {couleurs.CLR_BOLD}Délai       :{couleurs.CLR_RESET} {duree_lisible(delai[0])} {couleurs.CLR_DIM}(démarrage → fin, durée calendaire{suspendu}){couleurs.CLR_RESET}")
     if t['recurrence']:
         print(f"  {couleurs.CLR_BOLD}Répétition  :{couleurs.CLR_RESET} ↻ {_libelle_recurrence(t['recurrence'])}")
     if t['suivante']:
@@ -144,6 +152,8 @@ def afficher_tache(id_recherche, fmt="text"):
             etat = f"{couleurs.CLR_DIM}introuvable (ignorée){couleurs.CLR_RESET}"
         elif dep['statut'] == STATUT_A_FAIRE:
             etat = f"{couleurs.CLR_DEL}🔒 à faire{couleurs.CLR_RESET} · {dep['titre']}"
+        elif dep.get('etat') == etats.ANNULEE:
+            etat = f"{couleurs.CLR_DIM}✗ annulée{couleurs.CLR_RESET} · {dep['titre']}"
         else:
             etat = f"{couleurs.CLR_DONE}✔ terminée{couleurs.CLR_RESET} · {dep['titre']}"
         print(f"  {couleurs.CLR_BOLD}{'Après' if i == 0 else '':<12}:{couleurs.CLR_RESET} {d[:8]} {etat}")
@@ -371,7 +381,8 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
 
     for position, t in enumerate(page, start=indice_debut + 1):
         a_faire = t['statut'] == STATUT_A_FAIRE
-        prefixe = f"{couleurs.CLR_TODO}[⏳]{couleurs.CLR_RESET}" if a_faire else f"{couleurs.CLR_DONE}[✅]{couleurs.CLR_RESET}"
+        prefixe = (f"{couleurs.CLR_TODO}[⏳]{couleurs.CLR_RESET}" if a_faire else f"{couleurs.CLR_DIM}[✗]{couleurs.CLR_RESET}"
+                   if t['etat'] == etats.ANNULEE else f"{couleurs.CLR_DONE}[✅]{couleurs.CLR_RESET}")
         texte_titre = f"{couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}" if a_faire else f"{couleurs.CLR_DIM}{t['titre']}{couleurs.CLR_RESET}"
         prio_color = f"{couleurs.CLR_P_HIGH}[{t['priorite'].upper()}]{couleurs.CLR_RESET}" if t['priorite'] == "high" else f"{couleurs.CLR_P_MED}[{t['priorite'].upper()}]{couleurs.CLR_RESET}" if t['priorite'] == "medium" else f"{couleurs.CLR_P_LOW}[{t['priorite'].upper()}]{couleurs.CLR_RESET}"
         # Évaluation dynamique du compte à rebours de l'échéance
@@ -380,8 +391,10 @@ def lister_taches(statut_filtre=None, recherche_filtre=None, tri=None, fmt="text
         rec_str = f" {couleurs.CLR_DIM}↻ {_libelle_recurrence(t['recurrence'])}{couleurs.CLR_RESET}" if (t['recurrence'] and a_faire) else ""
         nb_notes = f" {couleurs.CLR_DIM}📝{len(t['notes'])}{couleurs.CLR_RESET}" if t['notes'] else ""
         debut = lire_instant(t['demarree']) if a_faire else None
-        if debut:
-            nb_notes = f" {couleurs.CLR_TODO}▶ {duree_lisible(duree_minutes(debut, datetime.now()))}{couleurs.CLR_RESET}" + nb_notes
+        if debut and t['etat'] == etats.SUSPENDUE:
+            nb_notes = f" {couleurs.CLR_TODO}⏸ suspendue{couleurs.CLR_RESET}" + nb_notes
+        elif debut:
+            nb_notes = f" {couleurs.CLR_TODO}▶ {duree_lisible(etats.delai(t)[0])}{couleurs.CLR_RESET}" + nb_notes
         if t['pieces_jointes']:
             nb_notes += f" {couleurs.CLR_DIM}📎{len(t['pieces_jointes'])}{couleurs.CLR_RESET}"
         if en_attente(t, maintenant):
@@ -426,6 +439,7 @@ def afficher_stats(avec_archive=False, fmt="text"):
         return
 
     faits = 0
+    par_etat = dict.fromkeys(etats.ETATS, 0)
     faits_aujourdhui = 0
     faits_7_jours = 0
     prio_counts = {"high": 0, "medium": 0, "low": 0}
@@ -442,6 +456,9 @@ def afficher_stats(avec_archive=False, fmt="text"):
             etapes_cochees += etapes.progression(t['etapes'])['faits']
             if t['statut'] == STATUT_A_FAIRE:
                 etapes_a_cocher += len(etapes.ouvertes(t))
+        par_etat[t['etat']] += 1
+        if t['etat'] == etats.ANNULEE:
+            continue  # annulée : ni faite, ni charge, ni alerte (comptée dans `annulees`)
         if t['statut'] == STATUT_TERMINE:
             faits += 1
             # Rythme de complétion (les anciennes tâches sans date ne sont pas comptées)
@@ -462,14 +479,19 @@ def afficher_stats(avec_archive=False, fmt="text"):
             if jours < 0: retards += 1
             elif jours == 0: aujourdhui += 1
 
+    utiles = max(1, total - par_etat[etats.ANNULEE])      # la progression ne compte pas les annulées
     if fmt in ("json", "plain", "table"):
         top = Counter(tous_les_tags).most_common(3)
         mesures = [("total", "Tâches au total", total)]
         if avec_archive:
             mesures.append(("archivees", "dont archivées", len(archivees)))
-        mesures += [("terminees", "Terminées", faits), ("pourcentage_termine", "Terminées (%)", int((faits / total) * 100)),
+        mesures += [("terminees", "Terminées", faits), ("pourcentage_termine", "Terminées (%)", int((faits / utiles) * 100)),
                     ("terminees_aujourdhui", "Terminées aujourd'hui", faits_aujourdhui),
                     ("terminees_7_jours", "Terminées sur 7 jours", faits_7_jours)]
+        fermees = faits + par_etat[etats.ANNULEE]
+        mesures += [("a_faire", "À faire (pas démarrées)", par_etat[etats.A_FAIRE]), ("en_cours", "En cours", par_etat[etats.EN_COURS]),
+                    ("suspendues", "Suspendues", par_etat[etats.SUSPENDUE]), ("annulees", "Annulées", par_etat[etats.ANNULEE]),
+                    ("pourcentage_annule", "Annulées (% des fermées)", int(par_etat[etats.ANNULEE] * 100 / fermees) if fermees else 0)]
         mesures += [(f"priorite_{p}", f"À faire, priorité {p}", prio_counts[p]) for p in PRIORITES[::-1]]
         mesures += [("en_retard", "En retard", retards), ("pour_aujourdhui", "Pour aujourd'hui", aujourdhui)]
         if avec_etapes:                                           # absentes tant qu'aucune tâche n'a de checklist
@@ -484,16 +506,18 @@ def afficher_stats(avec_archive=False, fmt="text"):
         return
 
     # Rendu de la barre de complétion horizontale
-    pct_accompli = int((faits / total) * 100)
+    pct_accompli = int((faits / utiles) * 100)
     barre_longueur = 20
-    blocs_faits = int((faits / total) * barre_longueur)
+    blocs_faits = int((faits / utiles) * barre_longueur)
     barre_str = f"{couleurs.CLR_DONE}{'█' * blocs_faits}{couleurs.CLR_RESET}{couleurs.CLR_DIM}{'░' * (barre_longueur - blocs_faits)}{couleurs.CLR_RESET}"
 
     print(f"\n {couleurs.CLR_CYAN}─── 📊 TABLEAU DE BORD DE VOS TÂCHES ───{couleurs.CLR_RESET}")
     print(f"  {couleurs.CLR_BOLD}Volume global :{couleurs.CLR_RESET} {total} tâche(s) au total"
           + (f" {couleurs.CLR_DIM}(dont {len(archivees)} archivée(s)){couleurs.CLR_RESET}" if avec_archive else ""))
-    print(f"  {couleurs.CLR_BOLD}Progression   :{couleurs.CLR_RESET} [{barre_str}] {couleurs.CLR_BOLD}{pct_accompli}%{couleurs.CLR_RESET} terminées ({faits}/{total})")
+    print(f"  {couleurs.CLR_BOLD}Progression   :{couleurs.CLR_RESET} [{barre_str}] {couleurs.CLR_BOLD}{pct_accompli}%{couleurs.CLR_RESET} terminées ({faits}/{total - par_etat[etats.ANNULEE]}{', hors annulées' if par_etat[etats.ANNULEE] else ''})")
     print(f"  {couleurs.CLR_BOLD}Rythme        :{couleurs.CLR_RESET} {couleurs.CLR_DONE}{faits_aujourdhui}{couleurs.CLR_RESET} terminée(s) aujourd'hui · {couleurs.CLR_DONE}{faits_7_jours}{couleurs.CLR_RESET} sur les 7 derniers jours")
+    print(f"  {couleurs.CLR_BOLD}États         :{couleurs.CLR_RESET} {par_etat[etats.A_FAIRE]} à faire · {couleurs.CLR_TODO}▶ {par_etat[etats.EN_COURS]}{couleurs.CLR_RESET} en cours · "
+          f"⏸ {par_etat[etats.SUSPENDUE]} suspendue(s) · {couleurs.CLR_DONE}✓ {faits}{couleurs.CLR_RESET} terminée(s) · {couleurs.CLR_DIM}✗ {par_etat[etats.ANNULEE]} annulée(s){couleurs.CLR_RESET}")
     if avec_etapes:
         print(f"  {couleurs.CLR_BOLD}Étapes        :{couleurs.CLR_RESET} {couleurs.CLR_DONE}{etapes_cochees}{couleurs.CLR_RESET} cochée(s) · {etapes_a_cocher} à cocher sur les tâches à faire")
 

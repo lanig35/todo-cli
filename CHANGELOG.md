@@ -3,6 +3,51 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.60.0] - 2026-12-19
+
+**États des tâches : en cours, suspendue, annulée.** Première étape d'un cycle de vie plus fin (choix du propriétaire du
+2026-12-19) : un champ `etat` détaille le statut, qui ne change pas (`A FAIRE` / `TERMINE`). Le suivi du temps (estimation,
+reste à faire, temps passé), l'API, le web, la TUI et les connecteurs viendront dans les versions suivantes.
+
+### Ajouté
+
+- **Champ `etat`** : `todo`, `doing` (en cours), `paused` (suspendue) avec le statut `A FAIRE` ; `done`, `cancelled` (annulée)
+  avec `TERMINE`. Présent dans les sorties JSON, `show --format plain` (ligne `etat`), l'export et l'import, et décrit dans
+  `openapi.json`. Module `etats.py`.
+- **`task pause`** (en cours → suspendue), **`task resume`** (suspendue → en cours ; `task start` sur une suspendue fait de même),
+  **`task cancel`** (`--reason` / `-m` : le motif, gardé dans les notes). Par identifiants ou par filtre, avec `--dry-run`,
+  confirmation en lot et `--format json`, comme `start`.
+- **`transitions`** : chaque changement d'état daté (`instant`, `de`, `vers` ; 200 au plus).
+- **Délai hors suspension** : `show`, `report active` et `report cycle` ne comptent plus les périodes suspendues ;
+  `report cycle --format json` donne `suspendu_minutes` par tâche.
+- **Filtre `--state`** (plusieurs états séparés par des virgules) pour `list`, `archive list` et les actions en lot.
+- **`report paused`** : les suspendues, depuis quand, avec le dernier motif. **`report done --cancelled`** : les annulées.
+- `report stats` : compteurs `a_faire`, `en_cours`, `suspendues`, `annulees`, `pourcentage_annule` ; ligne « États » en texte.
+- `report review` : sections « Suspendues (reprendre ou annuler ?) » et « Annulées cette semaine ».
+- Agenda : ▶ devant les tâches en cours, ⏸ devant les suspendues.
+- Événements de hooks et du webhook `pause`, `resume`, `cancel` (`[hooks] on_pause`, `on_resume`, `on_cancel`).
+- `admin doctor --fix` : corrige un `etat` incompatible avec le statut ou le démarrage (`inconsistent_state`).
+
+### Modifié
+
+- **Annuler** : une annulée ne bloque plus ses dépendantes ; une tâche récurrente annulée **arrête la série** (aucune occurrence
+  suivante) ; `date_terminee` reçoit la date d'annulation, donc une annulée **s'archive** comme une terminée (`archive add`,
+  `--older-than`, `[archive] auto_days`). `done` refuse une annulée (`undone` d'abord), `cancel` refuse une terminée.
+- `task undone` rouvre aussi une annulée.
+- `--started` ne retient plus que les tâches **en cours** (une suspendue n'est pas en cours). `report active` de même.
+- `report done` et `report cycle` ne comptent plus les annulées ; la progression de `report stats` non plus.
+- `list` marque les annulées `[✗]` et les suspendues `⏸ suspendue` ; `show` affiche « Suspendue depuis le… » ou « Annulée le ».
+- Colonne `state` de `--columns` : les cinq états (elle valait `todo`, `doing` ou `done`).
+- MQTT et Redis : le compteur `en_cours` et la tâche `active` ne comptent plus les suspendues.
+
+### Compatibilité
+
+- Aucune migration : une tâche d'avant 4.60.0 reçoit son état à la lecture (`doing` si démarrée et à faire). Le statut fait
+  foi : si une version antérieure change le statut sans connaître `etat` (sur une machine synchronisée pas encore à jour),
+  l'état se remet d'accord à la lecture. Une version antérieure voit une suspendue comme à faire, une annulée comme terminée.
+- `--status todo` couvre à faire, en cours et suspendues ; `--status done` couvre terminées et annulées.
+- API, interface web et TUI inchangées : une annulée y apparaît comme terminée, une suspendue comme en cours.
+
 ## [4.59.0] - 2026-12-18
 
 **Tâches « en cours » : un filtre et un affichage cohérents.** `task start` ne change toujours pas le statut (`A FAIRE` /
@@ -2310,6 +2355,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.60.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.60.0
 [4.59.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.59.0
 [4.58.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.58.0
 [4.57.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.57.0

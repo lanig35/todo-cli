@@ -2,6 +2,7 @@
 import re
 from datetime import datetime
 from .config import STATUT_A_FAIRE
+from .etats import EN_COURS, deduire
 from .dates import _decaler, _parse_date, _resoudre_date, _sans_accents
 from .dates import en_attente as est_en_attente
 from .etapes import etat as etat_etapes
@@ -71,10 +72,14 @@ def _jour(valeur):
     return _parse_date((valeur or "")[:10])
 
 
+def _etat(t):
+    return t.get('etat') or deduire(t)
+
+
 def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None, archive_apres=None, archive_avant=None,
            anciennete=None, tags=None, un_tag=None, sans_tag=False, pas_tags=None, prios=None, pas_prios=None,
            recurrente=None, cree_apres=None, cree_avant=None, ids=None, bloquee=None, fichiers=None, demarree=None, en_cours=None, etapes=None,
-           en_attente=None, aujourdhui=None):
+           en_attente=None, aujourdhui=None, etats=None):
     """Vrai si la tâche satisfait tous les filtres donnés (les filtres absents ne retiennent rien).
 
     sans_echeance : seulement les tâches sans échéance ; notes : True = au moins une note,
@@ -86,7 +91,8 @@ def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None,
     incluses sur la date de création ; ids : début de l'identifiant (l'un d'eux suffit) ; bloquee : True =
     à faire et en attente d'une dépendance, False = à faire et prête (voir dependances.annoter) ; fichiers : True = au moins
     une pièce jointe, False = aucune ; demarree : True = démarrée (champ `demarree` renseigné, terminée ou non), False = jamais démarrée ;
-    en_cours : True = à faire et démarrée, False = tout le reste ;
+    en_cours : True = en cours (état `doing` ; une tâche suspendue n'est pas en cours), False = tout le reste ;
+    etats : états acceptés (`etat`, voir etats.py) ;
     etapes : `none` (aucune étape), `open` (au moins une étape à cocher), `done` (des étapes, toutes cochées) ;
     en_attente : True = masquée jusqu'à sa date de début (à faire, `date_debut` à venir), False = visible ; `aujourdhui` : date de référence.
     """
@@ -120,7 +126,9 @@ def garder(t, sans_echeance=False, notes=None, fini_apres=None, fini_avant=None,
         return False
     if demarree is not None and bool(t.get('demarree')) != demarree:
         return False
-    if en_cours is not None and (t['statut'] == STATUT_A_FAIRE and bool(t.get('demarree'))) != en_cours:
+    if en_cours is not None and (_etat(t) == EN_COURS) != en_cours:
+        return False
+    if etats and _etat(t) not in etats:
         return False
     if etapes is not None and etat_etapes(t) != etapes:
         return False

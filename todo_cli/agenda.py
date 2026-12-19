@@ -55,7 +55,10 @@ def _ligne_tache(t):
     prio = {"high": couleurs.CLR_P_HIGH, "medium": couleurs.CLR_P_MED, "low": couleurs.CLR_P_LOW}[t['priorite']]
     tags = f" {couleurs.CLR_TAG}" + " ".join(f"#{tg}" for tg in t['tags']) + couleurs.CLR_RESET if t['tags'] else ""
     rec = f" {couleurs.CLR_DIM}↻ {_libelle_recurrence(t['recurrence'])}{couleurs.CLR_RESET}" if t['recurrence'] else ""
-    return (f"    {prio}[{t['priorite'].upper()}]{couleurs.CLR_RESET} {couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}"
+    etat = t.get('etat')
+    marque = (f"{couleurs.CLR_TODO}▶{couleurs.CLR_RESET} " if etat == "doing" else
+              f"{couleurs.CLR_TODO}⏸{couleurs.CLR_RESET} " if etat == "paused" else "")     # en cours / suspendue (4.60.0)
+    return (f"    {marque}{prio}[{t['priorite'].upper()}]{couleurs.CLR_RESET} {couleurs.CLR_BOLD}{t['titre']}{couleurs.CLR_RESET}"
             f"{etapes.etiquette(t)}{rec}{tags}{etiquette_projet(t)} {couleurs.CLR_DIM}(id: {t['id'][:8]}){couleurs.CLR_RESET}")
 
 
