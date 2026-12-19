@@ -25,8 +25,10 @@ from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options
 
 _TRIS = ("alpha", "status", "priority", "due")
 _PRIORITES = ("low", "medium", "high")
-_ACTIONS = ("done", "undone", "start", "unstart", "postpone", "move")
+_ACTIONS = ("done", "undone", "start", "unstart", "pause", "resume", "cancel", "postpone", "move")
 _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start": "Tâche démarrée.",
+             "pause": "Tâche suspendue.", "resume": "Tâche reprise.", "cancel": "Tâche annulée.",
+             "time_log": "Temps noté.", "time_remove": "Entrée du temps supprimée.", "remaining": "Reste à faire enregistré.",
              "unstart": "Démarrage annulé.", "postpone": "Échéance reportée.", "move": "Tâche déplacée.",
              "delete": "Tâche supprimée.", "edit": "Tâche modifiée.", "add": "Tâche ajoutée.", "note": "Note ajoutée.",
              "clear": "Tâche marquée comme triée.", "step_add": "Étape(s) ajoutée(s).", "step_done": "Étape cochée.",
@@ -37,7 +39,7 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
              "after": "Dépendances modifiées."}
 # Actions qu'on peut annuler depuis le message qui les confirme (bouton « Annuler », POST /undo) : toutes les écritures
 # d'un seul projet. Pas `move` (deux projets touchés, `undo` n'en rétablirait qu'un) ni `purge` (présentée comme définitive).
-_ANNULABLES = {"done", "undone", "start", "unstart", "postpone", "delete", "edit", "add", "note", "clear", "restore",
+_ANNULABLES = {"done", "undone", "start", "unstart", "pause", "resume", "cancel", "time_log", "time_remove", "remaining", "postpone", "delete", "edit", "add", "note", "clear", "restore",
                "revert", "capture", "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove",
                # pièces jointes : un fichier retiré va à la corbeille, d'où `undo` le reprend (pieces_jointes.py)
                "attach_add", "attach_remove", "after"}
@@ -48,6 +50,9 @@ _ACTIONS_LOT = {
     "undone": (["task", "undone"], ["-y"], "rouverte", "rouvertes"),
     "start": (["task", "start"], ["-y"], "démarrée", "démarrées"),
     "unstart": (["task", "unstart"], ["-y"], "remise à faire", "remises à faire"),
+    "pause": (["task", "pause"], ["-y"], "suspendue", "suspendues"),
+    "resume": (["task", "resume"], ["-y"], "reprise", "reprises"),
+    "cancel": (["task", "cancel"], ["-y"], "annulée", "annulées"),
     "postpone": (["task", "postpone"], ["-y"], "reportée", "reportées"),
     "prio": (["task", "edit"], ["-y"], "modifiée", "modifiées"),
     "add_tag": (["task", "edit"], ["-y"], "modifiée", "modifiées"),
@@ -66,6 +71,11 @@ _LIBELLES_CHANGEMENTS = {
     "step_move": "étape déplacée", "step_remove": "étape retirée", "undo": "annulation", "resync": "relecture complète",
     "sync": "synchronisation", "restore": "restauration", "revert": "version restaurée", "import": "import",
 }
+
+
+def _etat(t):
+    """État fin d'une tâche lue par le CLI (`etat`, 4.60.0) ; déduit pour une réponse qui ne l'aurait pas."""
+    return t.get("etat") or ("done" if t.get("statut") == "TERMINE" else "doing" if t.get("demarree") else "todo")
 
 
 def _depuis(secondes):
@@ -692,6 +702,8 @@ def enregistrer(app, moteur, token):
         options = []
         if statut in ("todo", "done"):
             options.append(f"--status={statut}")
+        elif statut in ("doing", "paused", "cancelled"):      # états fins (4.63.0)
+            options.append(f"--state={statut}")
         elif statut == "waiting":           # tâches masquées jusqu'à leur date de début (`--wait`)
             options += ["--status=todo", "--waiting"]
         elif statut in ("blocked", "ready"):  # à faire qui attendent une dépendance (`--after`), ou qui n'en attendent aucune
@@ -730,12 +742,15 @@ def enregistrer(app, moteur, token):
         depuis = (aujourdhui - datetime.timedelta(days=jours - 1)).isoformat()      # N jours, aujourd'hui compris
         projet = projet_actif()
         a_faire, termine = en_parallele(lambda: moteur.json(["list"], projet, [*options, "--status=todo"]),
-                                        lambda: moteur.json(["list"], projet, [*options, "--status=done", f"--done-after={depuis}"]))
+                                        lambda: moteur.json(["list"], projet, [*options, "--state=done", f"--done-after={depuis}"]))
+
+        def ouvertes(etat):
+            return sorted((t for t in a_faire if _etat(t) == etat), key=lambda t: _rang(t, aujourdhui))
+        # quatre colonnes (4.63.0) : à faire, en cours, suspendues, terminées (les annulées n'y sont pas : liste, `état : annulée`)
         colonnes = [
-            {"cle": "todo", "titre": "À faire", "taches": sorted((t for t in a_faire if not t.get("demarree")),
-                                                                 key=lambda t: _rang(t, aujourdhui))},
-            {"cle": "doing", "titre": "En cours", "taches": sorted((t for t in a_faire if t.get("demarree")),
-                                                                   key=lambda t: _rang(t, aujourdhui))},
+            {"cle": "todo", "titre": "À faire", "taches": ouvertes("todo")},
+            {"cle": "doing", "titre": "En cours", "taches": ouvertes("doing")},
+            {"cle": "paused", "titre": "Suspendues", "taches": ouvertes("paused")},
             {"cle": "done", "titre": "Terminé", "taches": sorted(termine, key=lambda t: t.get("date_terminee") or "", reverse=True)},
         ]
         filtres = {"prio": priorite, "q": request.args.get("q", ""), "tag": request.args.get("tag", "")}
@@ -835,6 +850,13 @@ def enregistrer(app, moteur, token):
         from markupsafe import escape
         return Markup(re.sub(r"`([^`\n]+)`", r"<code>\1</code>", str(escape(texte or ""))))
     app.add_template_filter(code_en_ligne, "code_en_ligne")
+    # états et temps de travail (4.63.0)
+    from . import etats as _etats, temps as _temps
+    app.add_template_filter(_temps.lisible, "duree")
+    app.add_template_filter(_etat, "etat")
+    app.add_template_global(lambda t: _etats.delai(t) if t.get("demarree") else None, "delai")
+    app.add_template_global(lambda t: _etats.depuis_quand(t, "paused"), "suspendue_depuis")
+    app.add_template_global(_temps.depassement, "depassement")
 
     @app.get("/system")
     def page_systeme():
@@ -1109,6 +1131,8 @@ def enregistrer(app, moteur, token):
                  "date_echeance": f.get("date_echeance", "").strip() or None,
                  "date_debut": f.get("date_debut", "").strip() or None,
                  "recurrence": f.get("recurrence", "").strip() or None}
+        if "estimation" in f:                              # temps estimé (4.63.0) : 45m, 2h, 1h30 ; vide = aucun
+            corps["estimation"] = f.get("estimation", "").strip() or None
         return tenter("edit", lambda: ecrire(["task", "edit"], options_modification(corps) + ["-y"], [id_], id_, f.get("etag")),
                       url_for("detail", id_=id_))
 
@@ -1241,6 +1265,41 @@ def enregistrer(app, moteur, token):
             options.append(f"--to={int(f['to'])}")
         return tenter_etape(geste, id_, lambda: ecrire(["step", geste], options, positionnels, id_, f.get("etag")))
 
+    # ------------------------------------------------------------------ temps de travail (4.63.0)
+    @app.post("/tasks/<id_>/time")
+    def form_noter_temps(id_):
+        """Ajoute du temps passé (`task log`) : durée, jour (vide = aujourd'hui), note, et le nouveau reste à faire s'il est donné."""
+        id_ = identifiant(id_)
+        f = request.form
+        defaut = url_for("detail", id_=id_) + "#temps"
+        duree = f.get("duree", "").strip()
+        if not duree:
+            flash("Indiquez le temps passé (45m, 2h, 1h30).", "info")
+            return retour(defaut)
+        options = []
+        for champ, option in (("date", "date"), ("note", "note"), ("reste", "remaining")):
+            if f.get(champ, "").strip():
+                options.append(f"--{option}={f[champ].strip()}")
+        return tenter("time_log", lambda: ecrire(["task", "log"], options, [id_, duree], id_, f.get("etag")), defaut)
+
+    @app.post("/tasks/<id_>/time/<int:numero>/remove")
+    def form_supprimer_temps(id_, numero):
+        id_ = identifiant(id_)
+        return tenter("time_remove", lambda: ecrire(["task", "log"], [f"--delete={numero}"], [id_], id_, request.form.get("etag")),
+                      url_for("detail", id_=id_) + "#temps")
+
+    @app.post("/tasks/<id_>/remaining")
+    def form_reste(id_):
+        """Saisit le reste à faire (`task remaining`) ; gardé dans l'historique pour le burn-down."""
+        id_ = identifiant(id_)
+        f = request.form
+        defaut = url_for("detail", id_=id_) + "#temps"
+        reste = f.get("reste", "").strip()
+        if not reste:
+            flash("Indiquez le reste à faire (45m, 2h, 0m quand il ne reste rien).", "info")
+            return retour(defaut)
+        return tenter("remaining", lambda: ecrire(["task", "remaining"], [], [id_, reste], id_, f.get("etag")), defaut)
+
     @app.post("/tasks/bulk")
     def form_lot():
         """Action sur les tâches cochées (champ `ids`, répété) : une seule commande du CLI, annulable d'un coup (sauf
@@ -1310,7 +1369,7 @@ def enregistrer(app, moteur, token):
                 flash("Indiquez une date." if action == "postpone" else "Indiquez le projet cible.", "danger")
                 return retour(url_for("detail", id_=id_))
             options.append(f"--to={cible}")
-        if f.get("note", "").strip() and action in ("done", "start", "postpone"):
+        if f.get("note", "").strip() and action in ("done", "start", "unstart", "undone", "pause", "resume", "cancel", "postpone"):
             options.append(f"--note={f['note'].strip()}")
         mots = ["done"] if action == "done" else ["task", action]
         # après un déplacement, la tâche n'est plus dans ce projet : retour à la liste

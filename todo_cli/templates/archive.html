@@ -27,14 +27,15 @@
 {% else %}
 <div class="table-responsive">
 <table class="table table-hover align-middle liste">
-  <thead><tr><th>Tâche</th><th>Priorité</th><th>Terminée</th><th>Archivée</th><th>Tags</th><th class="text-end">Actions</th></tr></thead>
+  <thead><tr><th>Tâche</th><th>Priorité</th><th>Fermée</th><th>Archivée</th><th>Tags</th><th class="text-end">Actions</th></tr></thead>
   <tbody>
   {% for t in taches %}
   <tr>
     <td><a href="{{ url_for('detail_archive', id_=t.id) }}" class="text-decoration-none">{{ t.titre }}</a>
+      {% if (t|etat) == 'cancelled' %}<span class="badge text-bg-secondary ms-1">annulée</span>{% endif %}
       {% if t.notes %}<span class="badge text-bg-light border ms-1" title="{{ t.notes|length }} note{{ 's' if t.notes|length > 1 }}">{{ icone('note') }} {{ t.notes|length }}</span>{% endif %}</td>
     <td>{{ priorite(t.priorite) }}</td>
-    <td data-label="Terminée">{{ quand(t.date_terminee) }}</td>
+    <td data-label="Fermée">{{ quand(t.date_terminee) }}</td>
     <td data-label="Archivée">{{ quand(t.date_archivage) }}</td>
     <td>{% for tag in t.tags %}<a class="badge text-bg-light border text-decoration-none" href="{{ url_for('page_archive', tag=tag) }}">{{ tag }}</a> {% endfor %}</td>
     <td class="text-end text-nowrap">

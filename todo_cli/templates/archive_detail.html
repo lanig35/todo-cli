@@ -20,7 +20,7 @@
 <div class="card shadow-sm mb-4"><ul class="list-group list-group-flush">
   <li class="list-group-item">Priorité : {{ priorite(t.priorite) }}</li>
   <li class="list-group-item">Créée : {{ instant(t.date_creation) }}{% if t.date_echeance %} · échéance : {{ quand(t.date_echeance) }}{% endif %}</li>
-  <li class="list-group-item">Terminée : {{ instant(t.date_terminee) }} · archivée : {{ instant(t.date_archivage) }}</li>
+  <li class="list-group-item">{{ 'Annulée' if (t|etat) == 'cancelled' else 'Terminée' }} : {{ instant(t.date_terminee) }} · archivée : {{ instant(t.date_archivage) }}</li>
   {% if t.tags %}<li class="list-group-item">Tags : {% for tag in t.tags %}<a class="badge text-bg-light border text-decoration-none" href="{{ url_for('page_archive', tag=tag) }}">{{ tag }}</a> {% endfor %}</li>{% endif %}
   {% if t.recurrence %}<li class="list-group-item">Récurrence : {{ icone('recurrence') }} {{ t.recurrence }}</li>{% endif %}
   {% if t.description %}<li class="list-group-item text-break" style="white-space: pre-wrap">{{ t.description }}</li>{% endif %}

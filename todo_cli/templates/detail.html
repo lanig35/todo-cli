@@ -4,6 +4,7 @@
 {% block contenu %}
 {% set suivant = url_for('detail', id_=t.id) %}
 {% set faits = t.etapes|selectattr('fait')|list|length %}
+{% set e = t|etat %}
 <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ url_for('accueil') }}" data-raccourci="h">Tâches</a></li>
   <li class="breadcrumb-item active" aria-current="page">{{ t.id[:8] }}</li></ol></nav>
 
@@ -12,8 +13,10 @@
   <div class="d-flex flex-wrap gap-1">
     {% if t.statut == 'A FAIRE' %}
       {{ bouton('done', t, 'Terminer', 'btn-success', suivant, 'Terminer', 'coche') }}
-      {% if not t.demarree %}{{ bouton('start', t, 'Démarrer', 'btn-outline-primary', suivant, 'Démarrer', 'lecture') }}
-      {% else %}{{ bouton('unstart', t, 'Arrêter (annuler le démarrage)', 'btn-outline-secondary', suivant, 'Arrêter', 'arret') }}{% endif %}
+      {% if e == 'todo' %}{{ bouton('start', t, 'Démarrer', 'btn-outline-primary', suivant, 'Démarrer', 'lecture') }}
+      {% elif e == 'doing' %}{{ bouton('pause', t, 'Suspendre', 'btn-outline-secondary', suivant, 'Suspendre', 'pause') }}
+      {% else %}{{ bouton('resume', t, 'Reprendre', 'btn-outline-primary', suivant, 'Reprendre', 'lecture') }}{% endif %}
+      {% if e != 'todo' %}{{ bouton('unstart', t, 'Arrêter (annuler le démarrage, remettre à faire)', 'btn-outline-secondary', suivant, 'Arrêter', 'arret') }}{% endif %}
     {% else %}
       {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', suivant, 'Rouvrir', 'rouvrir') }}
     {% endif %}
@@ -43,6 +46,8 @@
           <input class="form-control" id="e-rec" name="recurrence" value="{{ t.recurrence or '' }}" placeholder="vide = aucune"></div>
         <div class="col-md-4"><label class="form-label" for="e-wait">Masquée jusqu'au</label>
           <input class="form-control" id="e-wait" name="date_debut" value="{{ t.date_debut or '' }}" placeholder="vide = aucune"></div>
+        <div class="col-md-4"><label class="form-label" for="e-estimation">Temps estimé</label>
+          <input class="form-control" id="e-estimation" name="estimation" value="{{ t.estimation|duree if t.estimation else '' }}" placeholder="45m, 2h, 1h30"></div>
         <div class="col-md-8"><label class="form-label" for="e-tags">Tags (séparés par des virgules)</label>
           <input class="form-control" id="e-tags" name="tags" value="{{ t.tags|join(', ') }}"></div>
         <div class="col-12"><label class="form-label" for="e-desc">Description</label>
@@ -54,14 +59,16 @@
 
   <div class="col-lg-5">
     <div class="card shadow-sm mb-3"><ul class="list-group list-group-flush">
-      <li class="list-group-item d-flex justify-content-between">Statut<span>{{ 'terminée' if t.statut != 'A FAIRE' else 'à faire' }}</span></li>
+      <li class="list-group-item d-flex justify-content-between">État<span>{{ {'todo': 'à faire', 'doing': 'en cours', 'paused': 'suspendue', 'done': 'terminée', 'cancelled': 'annulée'}[e] }}{% if e == 'paused' and suspendue_depuis(t) %} {{ instant(suspendue_depuis(t)) }}{% endif %}</span></li>
       <li class="list-group-item d-flex justify-content-between">Priorité<span>{{ priorite(t.priorite) }}</span></li>
       <li class="list-group-item d-flex justify-content-between">Échéance<span>{{ echeance(t) }}</span></li>
       {% if t.date_debut %}<li class="list-group-item d-flex justify-content-between">Masquée jusqu'au<span>{{ quand(t.date_debut) }}</span></li>{% endif %}
       <li class="list-group-item d-flex justify-content-between">Créée<span>{{ instant(t.date_creation) }}</span></li>
       {% if t.source %}<li class="list-group-item">Source<div class="small text-body-secondary text-break">{{ source_libelle(t.source) }}</div></li>{% endif %}
       {% if t.demarree %}<li class="list-group-item d-flex justify-content-between">Démarrée<span>{{ instant(t.demarree) }}</span></li>{% endif %}
-      {% if t.date_terminee %}<li class="list-group-item d-flex justify-content-between">Terminée<span>{{ instant(t.date_terminee) }}</span></li>{% endif %}
+      {% if t.date_terminee %}<li class="list-group-item d-flex justify-content-between">{{ 'Annulée' if e == 'cancelled' else 'Terminée' }}<span>{{ instant(t.date_terminee) }}</span></li>{% endif %}
+      {% set d = delai(t) %}
+      {% if d %}<li class="list-group-item d-flex justify-content-between">{{ 'Délai' if t.statut != 'A FAIRE' else 'En cours depuis' }}<span>{{ d[0]|duree }}{% if d[1] %} <small class="text-body-secondary">(hors {{ d[1]|duree }} de suspension)</small>{% endif %}</span></li>{% endif %}
       {% if t.suivante %}<li class="list-group-item">Occurrence suivante : <a href="{{ url_for('detail', id_=t.suivante) }}"><code>{{ t.suivante[:8] }}</code></a></li>{% endif %}
     </ul></div>
 
@@ -106,6 +113,12 @@
         <div class="col"><input class="form-control" id="p-to" name="to" placeholder="+3d, lundi, 2026-12-01…" required data-raccourci="p"></div>
         <div class="col-auto"><button class="btn btn-outline-secondary">Reporter</button></div>
       </form>
+      <form method="post" action="{{ url_for('form_agir', id_=t.id, action='cancel') }}" class="row g-2 mb-3"{% if not annulation %} data-confirm="Annuler cette tâche ?"{% endif %}>
+        {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
+        <label class="form-label mb-0" for="c-motif">Annuler la tâche (fermée sans être faite{% if t.recurrence %} ; la série s'arrête{% endif %})</label>
+        <div class="col"><input class="form-control" id="c-motif" name="note" placeholder="Motif (facultatif)" maxlength="500"></div>
+        <div class="col-auto"><button class="btn btn-outline-danger">{{ icone('croix') }} Annuler la tâche</button></div>
+      </form>
       {% set autres = nav().projets|rejectattr('projet', 'equalto', nav().courant)|list %}
       {% if autres %}
       <form method="post" action="{{ url_for('form_agir', id_=t.id, action='move') }}" class="row g-2" data-confirm="Déplacer cette tâche ?">
@@ -119,6 +132,54 @@
     {% endif %}
   </div>
 </div>
+
+<h2 class="h5 mt-4" id="temps">Temps de travail</h2>
+<section class="card shadow-sm mb-4" aria-labelledby="temps">
+  <div class="card-body">
+    <dl class="row mb-0 temps-resume">
+      <dt class="col-4 col-md-2">Estimé</dt><dd class="col-8 col-md-2">{{ t.estimation|duree if t.estimation else '—' }}</dd>
+      <dt class="col-4 col-md-2">Passé</dt><dd class="col-8 col-md-2{% if depassement(t) %} text-danger fw-semibold{% endif %}">{{ (t.passe_minutes or 0)|duree }}{% if depassement(t) %} (+{{ depassement(t)|duree }}){% endif %}</dd>
+      <dt class="col-4 col-md-2">Reste à faire</dt><dd class="col-8 col-md-2">{{ t.reste|duree if t.reste is not none else '—' }}</dd>
+    </dl>
+    {% if t.estimation and t.passe_minutes %}
+    <progress class="w-100 mt-2" value="{{ [t.passe_minutes, t.estimation]|min }}" max="{{ t.estimation }}" aria-label="Temps passé par rapport à l'estimation">{{ t.passe_minutes }}/{{ t.estimation }}</progress>
+    {% endif %}
+  </div>
+  {% if t.temps %}
+  <ul class="list-group list-group-flush">
+    {% for x in t.temps %}
+    <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+      <span class="text-nowrap"><time datetime="{{ x.date }}" title="{{ x.date|date_longue }}">{{ x.date|date_relative }}</time></span>
+      <span class="fw-semibold">{{ x.minutes|duree }}</span>
+      <span class="flex-grow-1 text-break text-body-secondary">{{ x.note or '' }}</span>
+      <form method="post" action="{{ url_for('form_supprimer_temps', id_=t.id, numero=loop.index) }}" class="d-inline">
+        {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
+        <button class="btn btn-sm btn-outline-danger" title="Supprimer" aria-label="Supprimer l'entrée du {{ x.date }} ({{ x.minutes|duree }})">{{ icone('croix') }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form method="post" action="{{ url_for('form_noter_temps', id_=t.id) }}" class="card-body border-top row g-2 align-items-end">
+    {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
+    <div class="col-6 col-md-2"><label class="form-label small" for="t-duree">Temps passé</label>
+      <input class="form-control form-control-sm" id="t-duree" name="duree" placeholder="45m, 1h30" required pattern="\s*(\d+\s*h\s*(\d+)?\s*(m|min)?|\d+\s*(m|min))\s*" title="45m, 2h, 1h30"></div>
+    <div class="col-6 col-md-2"><label class="form-label small" for="t-date">Jour</label>
+      <input class="form-control form-control-sm" id="t-date" name="date" placeholder="aujourd'hui"></div>
+    <div class="col-md"><label class="form-label small" for="t-note">Ce qui a été fait</label>
+      <input class="form-control form-control-sm" id="t-note" name="note" maxlength="500"></div>
+    <div class="col-6 col-md-2"><label class="form-label small" for="t-reste">Nouveau reste</label>
+      <input class="form-control form-control-sm" id="t-reste" name="reste" placeholder="facultatif"></div>
+    <div class="col-6 col-md-auto"><button class="btn btn-outline-primary btn-sm">{{ icone('horloge') }} Noter</button></div>
+  </form>
+  <form method="post" action="{{ url_for('form_reste', id_=t.id) }}" class="card-body border-top row g-2 align-items-end">
+    {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
+    <div class="col-6 col-md-3"><label class="form-label small" for="r-reste">Reste à faire</label>
+      <input class="form-control form-control-sm" id="r-reste" name="reste" placeholder="2h, 0m" value="{{ t.reste|duree if t.reste is not none else '' }}" required></div>
+    <div class="col-6 col-md-auto"><button class="btn btn-outline-secondary btn-sm">Enregistrer le reste</button></div>
+    <div class="col-12 form-text">Chaque valeur est gardée avec sa date (burn-down : <code>todo report burndown</code>).</div>
+  </form>
+</section>
 
 <h2 class="h5 mt-4" id="etapes">Étapes{% if t.etapes %} <span class="badge text-bg-light border">{{ faits }}/{{ t.etapes|length }}</span>{% endif %}</h2>
 <div class="card shadow-sm mb-4">

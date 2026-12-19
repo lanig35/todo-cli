@@ -1215,7 +1215,7 @@ processus** (les écritures sont sérialisées par un verrou de processus), par 
 Le même `todo serve` sert, à la racine, une interface web (Flask + Jinja + Bootstrap 5) : `http://127.0.0.1:8765/`. On s'y
 connecte avec le **jeton du serveur** (celui de l'API). Elle offre : la liste des tâches (recherche, tag, statut, priorité, tri),
 l'ajout (case « saisie rapide » pour `Appeler Paul demain !high #pro`), la fiche d'une tâche (modifier, notes, reporter,
-déplacer vers un autre projet, démarrer, terminer, supprimer, pièces jointes, dépendances), un tableau kanban (À faire / En cours / Terminé), l'agenda (7, 14 ou 30 jours), les statistiques, les vues
+déplacer vers un autre projet, démarrer, terminer, supprimer, pièces jointes, dépendances), un tableau kanban (À faire / En cours / Suspendues / Terminé), le temps de travail, l'agenda (7, 14 ou 30 jours), les statistiques, les vues
 enregistrées (menu « Vues ») et le changement de projet (menu en haut à droite). Un **champ de capture** (« Capturer une idée… ») est en haut de la
 liste, et la page **Boîte** (menu, avec le nombre de tâches à trier) offre une zone de saisie en lot (une ligne = une tâche, une ligne indentée =
 description ; case « texte tel quel » pour désactiver la saisie rapide) et la liste des captures, la plus ancienne d'abord, avec leur âge et un bouton
@@ -1326,16 +1326,29 @@ s'achève (« jeudi dernier »), sinon « 24 déc. » (avec l'année si ce n'est
 La date exacte reste en infobulle (« lundi 14 décembre 2026 ») et dans la balise `<time datetime>` ; les champs de saisie gardent le format
 `AAAA-MM-JJ`.
 
-**Tableau (kanban).** Le menu **Tableau** (`/board`) présente les tâches du projet affiché en trois colonnes : **À faire**, **En cours**
-(tâches démarrées par `task start`, avec la date de démarrage) et **Terminé** (terminées depuis `[web] board_done_days` jours, 7 par défaut, et
+**États et temps de travail (4.63.0).** La fiche d'une tâche montre son état (à faire, en cours, suspendue depuis…, terminée,
+annulée) et ses boutons : **Démarrer**, **Suspendre**, **Reprendre**, **Arrêter** (annule le démarrage), **Terminer**, **Rouvrir** ;
+**Annuler la tâche** (avec un motif facultatif, gardé en note) est à côté de « Reporter ». Le champ **Temps estimé** (`45m`, `2h`,
+`1h30` ; vide = aucun) est dans le formulaire de modification, et le délai (hors suspension) dans le résumé. La section **Temps de
+travail** donne l'estimé, le passé (en rouge s'il dépasse l'estimé) et le reste à faire, le journal du temps (une ligne par entrée,
+supprimable) et deux formulaires : **Noter** (durée, jour, ce qui a été fait, nouveau reste facultatif ; `task log`) et **Reste à
+faire** (`task remaining`). La liste a les statuts **En cours**, **Suspendues** et **Annulées**, des badges « suspendue » / « annulée »
+et `⏱ passé/estimé` ; ses boutons suivent l'état (démarrer, suspendre ou reprendre). Les actions groupées ont **Suspendre**,
+**Reprendre** et **Annuler les tâches** (sous « Plus d'actions »). L'agenda donne le reste à faire de chaque jour, les statistiques
+les tâches en cours, suspendues, annulées, le temps passé sur 7 jours, le reste à faire et les dépassements ; l'archive marque les
+annulées. Tout est annulable par « Annuler » dans le message, comme les autres écritures.
+
+**Tableau (kanban).** Le menu **Tableau** (`/board`) présente les tâches du projet affiché en quatre colonnes : **À faire**, **En cours**
+(tâches démarrées par `task start`, avec la date de démarrage), **Suspendues** (`task pause`, avec la date de la suspension ; 4.63.0) et **Terminé** (terminées depuis `[web] board_done_days` jours, 7 par défaut, et
 pas encore archivées). Chaque carte montre le titre (lien vers la fiche), la priorité, l'échéance (« en retard de 3 j » surligné si elle est dépassée),
 « bloquée » si la tâche attend une autre, la progression des étapes, la récurrence et les tags ; dans une colonne, l'ordre est celui de `todo next` (retards, priorité,
-échéance). Les boutons des cartes font passer d'une colonne à l'autre : **▶** démarrer (`task start`), **⏸** remettre à faire (`task unstart` :
-l'heure de démarrage est effacée), **✓** terminer (`done` ; une tâche récurrente laisse sa suivante dans « À faire »), **↺** rouvrir
+échéance). Les boutons des cartes font passer d'une colonne à l'autre : **▶** démarrer (`task start`) ou reprendre une suspendue
+(`task resume`), **⏸** suspendre (`task pause`), **✓** terminer (`done` ; une tâche récurrente laisse sa suivante dans « À faire »), **↺** rouvrir
 (`task undone` : retour dans « À faire »). Ce sont de simples formulaires : le tableau fonctionne **sans JavaScript**, au clavier et sur le
 téléphone. Chaque passage est une écriture ordinaire (historique, hooks, `todo undo`) ; un refus (par exemple `[steps] on_done = refuse`)
 s'affiche en message et la tâche reste où elle était. Filtres : recherche, tag (un clic sur un tag de carte), priorité ; les tâches masquées
-jusqu'à leur date de début n'y figurent pas. Pas de glisser-déposer ni de réordonnancement manuel dans une colonne.
+jusqu'à leur date de début n'y figurent pas, ni les tâches annulées (liste : statut « Annulées »). Une carte montre aussi
+`⏱ passé/estimé` (rouge en dépassement). Pas de glisser-déposer ni de réordonnancement manuel dans une colonne.
 
 **Archive.** Le menu **Archive** ouvre les tâches archivées du projet affiché : recherche (titre, description, tags, notes), tag, ancienneté
 (« terminées depuis au moins 30d, 2w, 6m, 1y »), tri (terminées ou archivées récemment, alphabétique, priorité), pagination comme la liste

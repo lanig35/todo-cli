@@ -70,6 +70,11 @@
         <input class="form-control" id="lot-tag" name="tag" placeholder="pro, urgent" data-entree="add_tag">
         <button class="btn btn-outline-secondary" name="action" value="add_tag">Ajouter</button>
         <button class="btn btn-outline-secondary" name="action" value="remove_tag">Retirer</button></div>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Changer l'état">
+        <button class="btn btn-outline-secondary" name="action" value="pause">{{ icone('pause') }} Suspendre</button>
+        <button class="btn btn-outline-secondary" name="action" value="resume">{{ icone('lecture') }} Reprendre</button>
+        <button class="btn btn-outline-secondary" name="action" value="cancel"{% if not annulation %} data-confirm="Annuler les tâches cochées ?"{% endif %}>{{ icone('croix') }} Annuler les tâches</button>
+      </div>
       {% set autres = nav().projets|rejectattr('projet', 'equalto', nav().courant)|list %}
       {% if autres %}
       <div class="input-group input-group-sm"><label class="input-group-text" for="lot-projet">Vers le projet</label>
@@ -101,7 +106,11 @@
       {% if selection %}{{ case(t) }}{% endif %}
       <a href="{{ url_for('detail', id_=t.id) }}" class="text-decoration-none{% if t.statut != 'A FAIRE' %} text-decoration-line-through{% endif %}">{{ t.titre }}</a>
       {% if retard_dans_titre %}<span class="ms-1">{{ echeance(t) }}</span>{% endif %}
-      {% if t.demarree %}<span class="badge text-bg-primary ms-1" title="Démarrée {{ t.demarree|moment }}">en cours</span>{% endif %}
+      {% set e = t|etat %}
+      {% if e == 'doing' %}<span class="badge text-bg-primary ms-1" title="Démarrée {{ t.demarree|moment }}">en cours</span>
+      {% elif e == 'paused' %}<span class="badge text-bg-warning ms-1">{{ icone('pause') }} suspendue</span>
+      {% elif e == 'cancelled' %}<span class="badge text-bg-secondary ms-1">annulée</span>{% endif %}
+      {% if t.estimation or t.passe_minutes %}<a href="{{ url_for('detail', id_=t.id) }}#temps" class="badge text-bg-light border ms-1 text-decoration-none{% if depassement(t) %} border-danger text-danger{% endif %}" title="Temps passé / estimé">{{ icone('horloge') }} {{ t.passe_minutes|duree }}{% if t.estimation %}/{{ t.estimation|duree }}{% endif %}</a>{% endif %}
       {% if t.statut == 'A FAIRE' and t.date_debut and t.date_debut > aujourdhui %}<span class="badge text-bg-light border ms-1" title="Masquée jusqu'au {{ t.date_debut|date_longue }}">{{ icone('masquee') }} {{ t.date_debut|date_relative }}</span>{% endif %}
       {% if t.bloquee_par %}<span class="badge text-bg-warning ms-1" title="Bloquée par {{ t.bloquee_par|length }} tâche(s)">bloquée</span>{% endif %}
       {% if t.etapes %}<a href="{{ url_for('detail', id_=t.id) }}#etapes" class="badge text-bg-light border ms-1 text-decoration-none" title="Étapes cochées">{{ icone('case-cochee') }} {{ t.etapes|selectattr('fait')|list|length }}/{{ t.etapes|length }}</a>{% endif %}
@@ -116,7 +125,9 @@
     <td class="text-end text-nowrap">
       {% if t.statut == 'A FAIRE' %}
         {{ bouton('done', t, 'Terminer', 'btn-outline-success', suivant, ic='coche') }}
-        {% if not t.demarree %}{{ bouton('start', t, 'Démarrer', 'btn-outline-primary', suivant, ic='lecture') }}{% endif %}
+        {% if e == 'todo' %}{{ bouton('start', t, 'Démarrer', 'btn-outline-primary', suivant, ic='lecture') }}
+        {% elif e == 'doing' %}{{ bouton('pause', t, 'Suspendre', 'btn-outline-secondary', suivant, ic='pause') }}
+        {% elif e == 'paused' %}{{ bouton('resume', t, 'Reprendre', 'btn-outline-primary', suivant, ic='lecture') }}{% endif %}
       {% else %}
         {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', suivant, ic='rouvrir') }}
       {% endif %}

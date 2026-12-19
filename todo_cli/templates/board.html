@@ -25,7 +25,7 @@
 
 <div class="row g-3 tableau">
   {% for c in colonnes %}
-  <section class="col-lg-4" aria-labelledby="col-{{ c.cle }}" data-colonne="{{ c.cle }}">
+  <section class="col-md-6 col-xl-3" aria-labelledby="col-{{ c.cle }}" data-colonne="{{ c.cle }}">
     <div class="colonne rounded p-2 h-100">
       <h2 class="h6 px-1 mb-2 d-flex justify-content-between" id="col-{{ c.cle }}">
         <span>{{ c.titre }}{% if c.cle == 'done' %} <small class="text-body-secondary fw-normal">({{ jours }} derniers jours)</small>{% endif %}</span>
@@ -42,6 +42,8 @@
               {% if t.date_echeance %}<span>{{ icone('calendrier', 'Échéance') }} {{ echeance(t) }}</span>{% endif %}
               {% if t.bloquee_par %}<span class="badge text-bg-warning" title="Bloquée par {{ t.bloquee_par|length }} tâche(s)">{{ icone('cadenas') }} bloquée</span>{% endif %}
               {% if c.cle == 'doing' %}<span class="text-body-secondary">{{ icone('lecture') }} démarrée {{ instant(t.demarree) }}</span>{% endif %}
+              {% if c.cle == 'paused' %}<span class="text-body-secondary">{{ icone('pause') }} suspendue {{ instant(suspendue_depuis(t)) }}</span>{% endif %}
+              {% if t.estimation or t.passe_minutes %}<span class="badge text-bg-light border{% if depassement(t) %} border-danger text-danger{% endif %}" title="Temps passé / estimé">{{ icone('horloge') }} {{ t.passe_minutes|duree }}{% if t.estimation %}/{{ t.estimation|duree }}{% endif %}</span>{% endif %}
             {% else %}
               <span class="text-body-secondary">{{ icone('coche') }} terminée {{ instant(t.date_terminee) }}</span>
             {% endif %}
@@ -54,7 +56,10 @@
               {{ bouton('start', t, 'Démarrer (passer en cours)', 'btn-outline-primary', chemin, ic='lecture') }}
               {{ bouton('done', t, 'Terminer', 'btn-outline-success', chemin, ic='coche') }}
             {% elif c.cle == 'doing' %}
-              {{ bouton('unstart', t, 'Remettre à faire (efface le démarrage)', 'btn-outline-secondary', chemin, ic='pause') }}
+              {{ bouton('pause', t, 'Suspendre', 'btn-outline-secondary', chemin, ic='pause') }}
+              {{ bouton('done', t, 'Terminer', 'btn-outline-success', chemin, ic='coche') }}
+            {% elif c.cle == 'paused' %}
+              {{ bouton('resume', t, 'Reprendre (repasser en cours)', 'btn-outline-primary', chemin, ic='lecture') }}
               {{ bouton('done', t, 'Terminer', 'btn-outline-success', chemin, ic='coche') }}
             {% else %}
               {{ bouton('undone', t, 'Rouvrir', 'btn-outline-secondary', chemin, ic='rouvrir') }}

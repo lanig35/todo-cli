@@ -1,4 +1,4 @@
-"""Tableau (kanban) de l'interface web (4.24.0) : colonnes À faire / En cours / Terminé, boutons de passage d'une colonne
+"""Tableau (kanban) de l'interface web (4.24.0) : colonnes À faire / En cours / Suspendues (4.63.0) / Terminé, boutons de passage d'une colonne
 à l'autre (formulaires, sans JavaScript), filtres, tâches masquées, réglage `[web] board_done_days`."""
 import re
 
@@ -89,7 +89,7 @@ def test_filtres(web):
 
 def test_colonnes_vides(web):
     page = tableau(web)
-    assert page.count("Aucune tâche.") == 3
+    assert page.count("Aucune tâche.") == 4          # à faire, en cours, suspendues, terminé (4.63.0)
 
 
 def test_aucun_script_en_ligne(web):
@@ -112,11 +112,13 @@ def test_parcours_complet(web):
     assert r.status_code == 302 and r.headers["Location"] == "/board"
     page = tableau(web)
     assert titres(page, "doing") == ["Rapport"]
-    web.post(bouton(page, "unstart"), {"next": "/board"})
+    web.post(bouton(page, "pause"), {"next": "/board"})         # 4.63.0 : « suspendre » remplace « remettre à faire » sur la carte
     page = tableau(web)
-    assert titres(page, "todo") == ["Rapport"] and web.taches()[0]["demarree"] is None
-    web.post(bouton(page, "start"), {"next": "/board"})
-    web.post(bouton(tableau(web), "done"), {"next": "/board"})
+    assert titres(page, "paused") == ["Rapport"] and titres(page, "doing") == [] and web.taches()[0]["demarree"]
+    web.post(bouton(page, "resume"), {"next": "/board"})
+    page = tableau(web)
+    assert titres(page, "doing") == ["Rapport"]
+    web.post(bouton(page, "done"), {"next": "/board"})
     page = tableau(web)
     assert titres(page, "done") == ["Rapport"]
     web.post(bouton(page, "undone"), {"next": "/board"})
