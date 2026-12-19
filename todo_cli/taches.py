@@ -7,12 +7,24 @@ from datetime import datetime
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
 from . import revision, tombes
-from . import couleurs, dependances, etapes, etats, hooks, journal, sources
+from . import couleurs, dependances, etapes, etats, hooks, journal, sources, temps
 from .dates import MSG_FORMATS_DATE, MSG_FORMATS_REPETITION, _decaler, debut_suivant, _libelle_recurrence, _parse_date, _parser_recurrence, _prochaine_echeance, _resoudre_date, _sans_accents
 from . import notes as carnet
 from . import pieces_jointes
 from .sauvegardes import sauvegarder_base
 from .stockage import _afficher_bilan_lot, _base_existe, _normaliser_tache, _resoudre_ids
+
+
+def _resoudre_estimation(texte, suppression=False):
+    """Estimation (`--estimate`) en minutes ; 0 pour la supprimer ('none', avec `suppression`). Erreur et sortie sinon."""
+    if suppression and texte.strip().lower() in ("", "none"):
+        return 0
+    try:
+        return temps.parser_duree(texte)
+    except ValueError as e:
+        journal.echec("invalid_duration")
+        print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --estimate : {e}.")
+        sys.exit(1)
 
 
 def _resoudre_debut(texte, suppression=False):
@@ -42,7 +54,7 @@ def _parser_tags(tags_str):
     return [t.strip().lower() for t in tags_str.split(",") if t.strip()] if tags_str else []
 
 def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silencieux=False, sauvegarder=True, repeter=None, apres=None,
-                  hook_avant=True, etapes_texte=None, source=None, date_debut=None):
+                  hook_avant=True, etapes_texte=None, source=None, date_debut=None, estimation=None):
     """Insère une tâche sérialisée en JSON dans la base clé-valeur intégrée.
 
     `date_debut` (`--wait`) : la tâche reste masquée de `list`, `next`, `remind` et de l'agenda jusqu'à cette date."""
@@ -84,6 +96,8 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
         _message_debut_apres_echeance(date_debut, date_echeance)
         sys.exit(1)
 
+    estimation = _resoudre_estimation(estimation) if estimation else None
+
     # Parsing et normalisation des tags optionnels
     tags = _parser_tags(tags_str)
 
@@ -120,6 +134,8 @@ def ajouter_tache(titre, description, priorite, date_echeance, tags_str, silenci
         }
         if date_debut:
             donnees_tache["date_debut"] = date_debut
+        if estimation:
+            donnees_tache["estimation"] = estimation
         if liste_etapes:
             donnees_tache["etapes"] = liste_etapes
         origine = sources.normaliser(source)
@@ -544,7 +560,7 @@ def rouvrir_tache(ids, note=None):
     return echecs == 0
 
 def modifier_tache(ids, titre=None, description=None, priorite=None, date_echeance=None, tags_str=None, repeter=None, note=None, apres=None,
-                   tags_ajout=None, tags_retrait=None, date_debut=None):
+                   tags_ajout=None, tags_retrait=None, date_debut=None, estimation=None):
     """Modifie les champs fournis d'une ou plusieurs tâches (None = champ inchangé).
 
     `ids` : un préfixe d'identifiant ou une liste (les mêmes modifications s'appliquent à chaque tâche, avec une seule
@@ -560,9 +576,9 @@ def modifier_tache(ids, titre=None, description=None, priorite=None, date_echean
     """
     if isinstance(ids, str):
         ids = [ids]
-    if all(v is None for v in (titre, description, priorite, date_echeance, tags_str, repeter, note, apres, tags_ajout, tags_retrait, date_debut)):
+    if all(v is None for v in (titre, description, priorite, date_echeance, tags_str, repeter, note, apres, tags_ajout, tags_retrait, date_debut, estimation)):
         journal.echec("nothing_to_edit")
-        print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} Rien à modifier. Options : --title, --desc, --prio, --due, --wait, --tags, --add-tag, --remove-tag, --repeat, --after, --note.")
+        print(f" {couleurs.CLR_DEL}❌{couleurs.CLR_RESET} Rien à modifier. Options : --title, --desc, --prio, --due, --wait, --tags, --add-tag, --remove-tag, --repeat, --after, --estimate, --note.")
         return False
     if note is not None:
         note = carnet.valider_note(note)
@@ -601,6 +617,8 @@ def modifier_tache(ids, titre=None, description=None, priorite=None, date_echean
 
     if date_debut is not None:
         date_debut = _resoudre_debut(date_debut, suppression=True)
+    if estimation is not None:
+        estimation = _resoudre_estimation(estimation, suppression=True)
 
     if repeter is not None:
         repeter = repeter.strip()
@@ -673,6 +691,9 @@ def modifier_tache(ids, titre=None, description=None, priorite=None, date_echean
             if date_debut is not None and (date_debut or None) != t['date_debut']:
                 t['date_debut'] = date_debut or None
                 modifications.append("date de début")
+            if estimation is not None and (estimation or None) != t['estimation']:
+                t['estimation'] = estimation or None
+                modifications.append("estimation")
             dates_touchees = date_debut is not None or date_echeance is not None or repeter is not None
             if dates_touchees and _debut_apres_echeance(t['date_debut'], t['date_echeance']):
                 _message_debut_apres_echeance(t['date_debut'], t['date_echeance'], t['titre'])

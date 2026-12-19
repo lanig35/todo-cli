@@ -514,6 +514,7 @@ def _args_add(p):
                    help="Tâche(s) à terminer d'abord (identifiants ou préfixes, séparés par des virgules) : elle n'apparaît pas dans `next` tant qu'elles sont à faire")
     p.add_argument('--repeat', type=str, default=None,
                             help="Tâche récurrente : daily, weekly, monthly, yearly ou 3d/2w/1m/1y (échéance = aujourd'hui si --due absent)")
+    p.add_argument('--estimate', type=str, default=None, metavar='DURÉE', help="Temps estimé pour la réaliser : 45m, 2h, 1h30")
 
     p.add_argument('--step', dest='etapes', action='append', default=[], metavar='TEXTE',
                    help=f"Ajoute une étape à la checklist de la tâche (répétable ; {etapes.LIMITE} au plus, {etapes.LONGUEUR_MAX} caractères chacune)")
@@ -584,6 +585,7 @@ def _args_edit(p):
                    help="Remplace les dépendances : tâche(s) à terminer d'abord (identifiants ou préfixes, séparés par des virgules ; 'none' pour les supprimer)")
     p.add_argument('--repeat', type=str, default=None,
                              help="Nouvelle répétition : daily, weekly, monthly, yearly, 3d/2w/1m/1y ('none' pour la supprimer)")
+    p.add_argument('--estimate', type=str, default=None, metavar='DURÉE', help="Nouveau temps estimé : 45m, 2h, 1h30 ('none' pour le supprimer)")
     _args_lot(p, statut=True, prio=False)
 
 
@@ -649,6 +651,23 @@ def _args_cancel(p):
     p.add_argument('ids', nargs='*', metavar='id', type=str, help="UUID cible, un ou plusieurs (préfixe unique accepté) ; ou un filtre (voir plus bas)")
     p.add_argument('-m', '--note', '--reason', dest='note', type=str, default=None, help="Motif de l'annulation, gardé dans les notes de la tâche")
     _args_lot(p)
+
+
+def _args_log(p):
+    p.add_argument('id', type=str, help="UUID cible (préfixe unique accepté)")
+    p.add_argument('duree', nargs='?', default=None, metavar='DURÉE',
+                   help="Temps passé à ajouter : 45m, 2h, 1h30 (sans durée : liste le journal du temps de la tâche)")
+    p.add_argument('--date', type=str, default=None, metavar='DATE', help="Jour du travail (défaut : aujourd'hui) : hier, 3d, AAAA-MM-JJ")
+    p.add_argument('-m', '--note', type=str, default=None, help="Ce qui a été fait (gardé avec l'entrée)")
+    p.add_argument('--remaining', type=str, default=None, metavar='DURÉE', help="Saisit aussi le nouveau reste à faire (comme `task remaining`)")
+    p.add_argument('--delete', type=int, default=None, metavar='N', help="Supprime l'entrée n°N (numéro donné par la liste)")
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : l'entrée ajoutée, ou le journal)")
+
+
+def _args_remaining(p):
+    p.add_argument('id', type=str, help="UUID cible (préfixe unique accepté)")
+    p.add_argument('duree', metavar='DURÉE', help="Reste à faire : 45m, 2h, 1h30 ; 0m quand il ne reste rien (gardé dans l'historique du burn-down)")
+    p.add_argument('--format', choices=FORMATS, default=None, help="json : un objet JSON à la place du message")
 
 
 def _args_undone(p):
@@ -882,6 +901,34 @@ def _args_rapport_cycle(p):
                    help="Terminées au plus tard à cette date, incluse (défaut : aujourd'hui ; mêmes formats que --since)")
     p.add_argument('--by', choices=['tag', 'prio'], default=None, help="Regroupe par tag (une tâche compte pour chacun de ses tags) ou par priorité")
     p.add_argument('--with-archive', action='store_true', help='Inclure les tâches archivées')
+    _args_sortie_rapport(p)
+
+
+def _args_rapport_periode(p, defaut, quoi):
+    p.add_argument('--since', type=str, default=defaut, metavar='DATE',
+                   help=f"{quoi} à partir de cette date, incluse (défaut : {defaut}) : 7d, 2w, 1m, 1y, hier, aujourd'hui ou AAAA-MM-JJ")
+    p.add_argument('--until', type=str, default=None, metavar='DATE',
+                   help=f"{quoi} au plus tard à cette date, incluse (défaut : aujourd'hui ; mêmes formats que --since)")
+
+
+def _args_rapport_time(p):
+    _args_rapport_periode(p, '7d', "Temps noté")
+    p.add_argument('--by', choices=['day', 'week', 'tag', 'task'], default='day', help="Regroupe par jour (défaut), semaine, tag ou tâche")
+    p.add_argument('--with-archive', action='store_true', help='Inclure les tâches archivées')
+    _args_sortie_rapport(p)
+
+
+def _args_rapport_estimates(p):
+    _args_rapport_periode(p, '30d', "Terminées")
+    p.add_argument('--by', choices=['tag', 'prio'], default=None, help="Regroupe par tag (une tâche compte pour chacun de ses tags) ou par priorité")
+    p.add_argument('--with-archive', action='store_true', help='Inclure les tâches archivées')
+    _args_sortie_rapport(p)
+
+
+def _args_rapport_burndown(p):
+    _args_rapport_periode(p, '4w', "Courbe")
+    p.add_argument('--tag', action='append', default=None, metavar='TAGS', help="Seulement les tâches portant TOUS ces tags (répétable ou séparés par des virgules)")
+    p.add_argument('--by', choices=['day', 'week'], default='day', help="Un point par jour (défaut) ou par semaine (le dimanche)")
     _args_sortie_rapport(p)
 
 
@@ -1386,6 +1433,8 @@ _GROUPES = [
         ('resume', 'resume', _args_resume, "Reprendre une ou plusieurs tâches suspendues", {}),
         ('cancel', 'cancel', _args_cancel, "Annuler une ou plusieurs tâches (fermées sans être faites ; une série récurrente s'arrête)", {}),
         ('undone', 'undone', _args_undone, 'Rouvrir une tâche terminée ou annulée', {}),
+        ('log', 'log', _args_log, "Noter du temps passé sur une tâche, ou lister son journal du temps", {}),
+        ('remaining', 'remaining', _args_remaining, "Saisir le reste à faire d'une tâche (historique gardé pour le burn-down)", {}),
         ('remove', 'remove', _args_remove, 'Supprimer une ou plusieurs tâches', {}),
         ('move', 'move', _args_move, 'Déplacer une ou plusieurs tâches vers un autre projet', {}),
         ('postpone', 'postpone', _args_postpone, "Reporter l'échéance d'une ou plusieurs tâches", {}),
@@ -1457,6 +1506,10 @@ _GROUPES = [
         ('active', 'report_active', _args_rapport_active, 'Tâches en cours et temps écoulé (hors suspension)', {}),
         ('paused', 'report_paused', _args_rapport_active, 'Tâches suspendues : depuis quand, et pourquoi', {}),
         ('cycle', 'report_cycle', _args_rapport_cycle, 'Délai démarrage → fin des tâches terminées', {}),
+        ('time', 'report_time', _args_rapport_time, "Temps passé (task log) sur une période, par jour, semaine, tag ou tâche", {}),
+        ('estimates', 'report_estimates', _args_rapport_estimates, "Estimé ou passé : la justesse des estimations des tâches terminées", {}),
+        ('load', 'report_load', _args_rapport_active, "Charge restante : reste à faire par semaine d'échéance, et dépassements", {}),
+        ('burndown', 'report_burndown', _args_rapport_burndown, "Burn-down : le reste à faire total jour après jour", {}),
         ('steps', 'report_steps', _args_sortie_rapport, 'Checklists des tâches à faire : prêtes à terminer, en cours, à commencer', {}),
         ('review', 'report_review', _args_rapport_review, 'Revue hebdomadaire : bilan de la semaine, points à traiter, semaine à venir', {}),
     ]),
@@ -1731,7 +1784,7 @@ def _mode_verrou(args):
     if c == 'history':
         return verrou.EXCLUSIF if args.purge else verrou.PARTAGE
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
-             'report_stale', 'report_done', 'report_active', 'report_paused', 'report_cycle', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'system_status', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
+             'report_stale', 'report_done', 'report_active', 'report_paused', 'report_cycle', 'report_time', 'report_estimates', 'report_load', 'report_burndown', 'report_steps', 'report_review', 'inbox_list', 'view_list', 'view_show', 'hooks_queue', 'hooks_flush', 'hooks_clear', 'system_status', 'step_list', 'attachment_list', 'attachment_check', 'attachment_open', 'attachment_save'):
         return verrou.PARTAGE
     if c in ('inbox_add', 'inbox_file', 'inbox_mail', 'inbox_fetch') and args.dry_run:
         return verrou.PARTAGE
@@ -1739,6 +1792,8 @@ def _mode_verrou(args):
         return verrou.EXCLUSIF if args.fix and not args.dry_run else verrou.PARTAGE
     if c == 'archive' and (args.lister or args.search is not None):
         return verrou.PARTAGE
+    if c == 'log' and args.duree is None and args.delete is None:
+        return verrou.PARTAGE          # lecture du journal du temps
     if c == 'note' and not args.texte and args.edit is None and args.delete is None:
         return verrou.PARTAGE
     if c == 'import' and args.dry_run:
@@ -1939,7 +1994,8 @@ def main():
             else:
                 analyse = None
         prio = prio or reglages.obtenir('add', 'priority')   # option > titre > variable > fichier > défaut
-        ajouter_tache(titre, args.desc, prio, due, tags, repeter=repeter, apres=args.after, etapes_texte=args.etapes, date_debut=args.wait)
+        ajouter_tache(titre, args.desc, prio, due, tags, repeter=repeter, apres=args.after, etapes_texte=args.etapes, date_debut=args.wait,
+                      estimation=args.estimate)
         if analyse:
             compris = []
             if analyse["due"]:
@@ -1995,12 +2051,18 @@ def main():
         ids = _ids_ou_lot(args, 'done', "rouvrir", "rouvertes")
         succes = rouvrir_tache(ids, args.note) if ids else True
     elif args.commande == 'edit':
-        champs = (args.title, args.desc, args.prio, args.due, args.tags, args.repeat, args.note, args.after, args.add_tag, args.remove_tag, args.wait)
+        champs = (args.title, args.desc, args.prio, args.due, args.tags, args.repeat, args.note, args.after, args.add_tag, args.remove_tag, args.wait, args.estimate)
         ids = args.ids if all(v is None for v in champs) else _ids_ou_lot(args, None, "modifier", "modifiées", sans_prio=True)
         if ids is not None and args.title is not None and (len(ids) > 1 or args.tout):
             _erreur_lot("invalid_combination", "--title ne s'applique qu'à une seule tâche.")
         succes = modifier_tache(ids, args.title, args.desc, args.prio, args.due, args.tags, args.repeat, args.note,
-                                apres=args.after, tags_ajout=args.add_tag, tags_retrait=args.remove_tag, date_debut=args.wait) if ids is not None else True
+                                apres=args.after, tags_ajout=args.add_tag, tags_retrait=args.remove_tag, date_debut=args.wait, estimation=args.estimate) if ids is not None else True
+    elif args.commande == 'log':
+        from . import travail
+        succes = travail.commande_log(args.id, args.duree, args.date, args.note, args.remaining, args.delete, resoudre_format(args.format or 'auto'))
+    elif args.commande == 'remaining':
+        from . import travail
+        succes = travail.commande_reste(args.id, args.duree, resoudre_format(args.format or 'auto'))
     elif args.commande == 'note':
         succes = commande_note(args.id, args.texte, args.format, args.edit, args.delete)
     elif args.commande == 'inbox_add':
@@ -2233,6 +2295,21 @@ def main():
         jusqu_a = _date_passee(args.until, '--until') or datetime.now().date()
         _plage_vide(depuis, jusqu_a, '--since', '--until')
         rapport_delais(depuis, jusqu_a, args.with_archive, args.by, args.format, pager=reglages.obtenir('general', 'pager', args.pager))
+    elif args.commande in ('report_time', 'report_estimates', 'report_burndown'):
+        from . import rapports_temps
+        depuis = _date_passee(args.since, '--since')
+        jusqu_a = _date_passee(args.until, '--until') or datetime.now().date()
+        _plage_vide(depuis, jusqu_a, '--since', '--until')
+        pager = reglages.obtenir('general', 'pager', args.pager)
+        if args.commande == 'report_time':
+            rapports_temps.rapport_feuille(depuis, jusqu_a, args.by, args.with_archive, args.format, pager)
+        elif args.commande == 'report_estimates':
+            rapports_temps.rapport_estimations(depuis, jusqu_a, args.by, args.with_archive, args.format, pager)
+        else:
+            rapports_temps.rapport_burndown(depuis, jusqu_a, _liste(args.tag), args.by, args.format, pager)
+    elif args.commande == 'report_load':
+        from . import rapports_temps
+        rapports_temps.rapport_charge(args.format, pager=reglages.obtenir('general', 'pager', args.pager))
     elif args.commande == 'report_review':
         if args.days is not None and args.days > 90:
             journal.echec("days_limit")

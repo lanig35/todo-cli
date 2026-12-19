@@ -1,7 +1,7 @@
 """Vue agenda : les tâches à faire regroupées par jour d'échéance."""
 import json
 from datetime import datetime, timedelta
-from . import couleurs, etapes
+from . import couleurs, etapes, temps
 from .affichage import _afficher_texte
 from .config import PRIORITES, STATUT_A_FAIRE
 from .dates import en_attente, _libelle_recurrence, _parse_date
@@ -51,6 +51,11 @@ def construire_agenda(taches, debut, nb_jours, aujourdhui):
     return retards, jours, plus_tard, sans
 
 
+def _reste(taches):
+    """Somme des restes à faire saisis (`task remaining`) des tâches d'un jour ; les tâches sans reste ne comptent pas."""
+    return sum(t.get('reste') or 0 for t in taches)
+
+
 def _ligne_tache(t):
     prio = {"high": couleurs.CLR_P_HIGH, "medium": couleurs.CLR_P_MED, "low": couleurs.CLR_P_LOW}[t['priorite']]
     tags = f" {couleurs.CLR_TAG}" + " ".join(f"#{tg}" for tg in t['tags']) + couleurs.CLR_RESET if t['tags'] else ""
@@ -73,7 +78,8 @@ def afficher_agenda(debut=None, nb_jours=7, fmt="text", pager=True):
         print(json.dumps({
             "debut": debut.isoformat(), "fin": fin.isoformat(),
             "en_retard": [etapes.avec_progression(t) for t in retards],
-            "jours": [{"date": j.isoformat(), "taches": [etapes.avec_progression(t) for t in ts]} for j, ts in jours.items()],
+            "jours": [{"date": j.isoformat(), "taches": [etapes.avec_progression(t) for t in ts], "reste_minutes": _reste(ts)}
+                      for j, ts in jours.items()],
             "plus_tard": len(plus_tard), "sans_echeance": len(sans),
         }, indent=2, ensure_ascii=False))
         return
@@ -100,9 +106,12 @@ def afficher_agenda(debut=None, nb_jours=7, fmt="text", pager=True):
     for jour, taches in jours.items():
         marque = " — aujourd'hui" if jour == aujourdhui else " — demain" if jour == aujourdhui + timedelta(days=1) else ""
         couleur = couleurs.CLR_BOLD if taches else couleurs.CLR_DIM
-        lignes.append(f"\n  {couleur}{_libelle_jour(jour, aujourdhui).capitalize()}{marque}{couleurs.CLR_RESET}")
+        reste = _reste(taches)
+        charge = f" {couleurs.CLR_DIM}· {temps.lisible(reste)} à faire{couleurs.CLR_RESET}" if reste else ""     # 4.61.0
+        lignes.append(f"\n  {couleur}{_libelle_jour(jour, aujourdhui).capitalize()}{marque}{couleurs.CLR_RESET}{charge}")
         if taches:
-            lignes.extend(_ligne_tache(t) for t in taches)
+            lignes.extend(_ligne_tache(t) + (f" {couleurs.CLR_DIM}[reste {temps.lisible(t['reste'])}]{couleurs.CLR_RESET}" if t.get('reste') else "")
+                          for t in taches)
         else:
             lignes.append(f"    {couleurs.CLR_DIM}rien de prévu{couleurs.CLR_RESET}")
     resume = []

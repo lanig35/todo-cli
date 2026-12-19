@@ -6,7 +6,7 @@ import os
 import sys
 from .config import PRIORITES, STATUT_A_FAIRE
 from . import config
-from . import couleurs, etapes, etats, journal, revision, sources
+from . import couleurs, etapes, etats, journal, revision, sources, temps
 from .dates import _parse_date, _parser_recurrence, lire_instant
 
 
@@ -92,6 +92,7 @@ def _normaliser_tache(brut):
     t['date_terminee'] = t.get('date_terminee') or None  # absente des anciennes tâches terminées
     demarree = t.get('demarree')   # instant de démarrage 'AAAA-MM-JJ HH:MM' (suivi du temps) ; invalide ou absent : jamais démarrée
     t['demarree'] = demarree[:16] if isinstance(demarree, str) and lire_instant(demarree) else None
+    temps.normaliser(t)            # estimation, reste à faire et son historique, journal du temps passé (4.61.0) ; voir temps.py
     etats.normaliser(t)            # état fin (`etat`) et changements d'état datés (`transitions`), 4.60.0 ; voir etats.py
     t['tags'] = t.get('tags') or []
     # Récurrence : valeur invalide ou absente => tâche non récurrente

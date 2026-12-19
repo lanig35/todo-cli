@@ -3,6 +3,41 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.61.0] - 2026-12-19
+
+**Temps de travail : estimation, reste à faire, temps passé.** Deuxième étape du cycle de vie des tâches (décisions du
+2026-12-19) : trois mesures saisies à la main, sans lien avec `start` / `pause` / `done` (qui donnent le délai), et quatre
+rapports. Durées en minutes et en heures (`45m`, `2h`, `1h30`), stockées en minutes.
+
+### Ajouté
+
+- **`add --estimate`** et **`task edit --estimate`** (`none` pour retirer) : champ `estimation`.
+- **`task log ID DURÉE`** (`--date`, `-m`, `--remaining`) : journal du temps passé (`temps`) ; `task log ID` le liste,
+  `--delete N` retire une entrée. Champ calculé `passe_minutes` dans les sorties JSON.
+- **`task remaining ID DURÉE`** : reste à faire (`reste`), jamais calculé ; chaque saisie est gardée, datée, dans
+  `reste_historique`.
+- **`report time`** (feuille de temps par jour, semaine, tag ou tâche), **`report estimates`** (estimé ou passé, rapport et
+  médiane, par tag ou priorité), **`report load`** (charge restante par semaine d'échéance, dépassements),
+  **`report burndown`** (reste à faire total jour après jour, `--tag`, `--by week`).
+- Agenda : reste à faire de chaque tâche et de chaque jour (`reste_minutes` par jour en JSON).
+- `list` : `⏱ passé/estimé` (rouge en dépassement) ; `show` : ligne « Temps » et lignes plain `estimation`, `passe`, `reste` ;
+  colonnes `estimate`, `spent`, `remaining`.
+- `report stats` : `temps_passe_7_jours`, `reste_total`, `depassements` ; revue : section « En dépassement » et temps noté
+  sur la période (`temps_passe_minutes`).
+- Événements de hooks et du webhook `log` et `remaining`. `openapi.json` : nouveaux champs de `Tache` et `Stats`.
+
+### Modifié
+
+- Synchronisation : une divergence réunit aussi les journaux du temps et les historiques du reste des deux machines (comme les
+  notes) ; le reste courant devient la dernière valeur saisie.
+- Export / import : les quatre champs suivent la tâche (entrées invalides écartées à l'import).
+
+### Compatibilité
+
+- Champs absents des tâches plus anciennes : complétés à la lecture (vides). Une version antérieure garde ces champs en
+  réécrivant une tâche, sans les afficher.
+- API, interface web et TUI : les champs figurent dans le JSON des tâches ; pas encore de route ni d'écran pour les saisir.
+
 ## [4.60.0] - 2026-12-19
 
 **États des tâches : en cours, suspendue, annulée.** Première étape d'un cycle de vie plus fin (choix du propriétaire du
@@ -2355,6 +2390,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.61.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.61.0
 [4.60.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.60.0
 [4.59.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.59.0
 [4.58.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.58.0

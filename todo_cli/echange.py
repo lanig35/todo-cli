@@ -18,7 +18,7 @@ from datetime import datetime
 from . import __version__
 from .config import PRIORITES, STATUT_A_FAIRE, STATUT_TERMINE
 from . import config
-from . import couleurs, etapes, etats, garde, historique, journal, revision, sources, tombes
+from . import couleurs, etapes, etats, garde, temps, historique, journal, revision, sources, tombes
 from .dates import _parser_recurrence, lire_instant
 from .sauvegardes import sauvegarder_base
 from .stockage import _lire_archive, _lire_taches, _normaliser_notes
@@ -26,7 +26,8 @@ from .stockage import _lire_archive, _lire_taches, _normaliser_notes
 FORMAT = "todo-cli"
 VERSION = 1
 CHAMPS = ("titre", "description", "priorite", "statut", "date_creation", "date_echeance", "date_debut", "date_terminee",
-          "tags", "recurrence", "suivante", "ancre", "apres", "notes", "demarree", "etapes", "etat", "transitions")
+          "tags", "recurrence", "suivante", "ancre", "apres", "notes", "demarree", "etapes", "etat", "transitions",
+          "estimation", "reste", "reste_historique", "temps")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DATE_HEURE = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?")
 
@@ -188,6 +189,13 @@ def _valider(entree, archive):
     transitions = entree.get("transitions")
     if transitions is not None and not isinstance(transitions, list):
         return None, "transitions : liste attendue"
+    for champ, minimum in (("estimation", 1), ("reste", 0)):
+        valeur = entree.get(champ)
+        if valeur is not None and not (isinstance(valeur, int) and not isinstance(valeur, bool) and minimum <= valeur <= temps.MAXIMUM_MINUTES):
+            return None, f"{champ} invalide : {valeur!r} (minutes, entier)"
+    for champ in ("reste_historique", "temps"):
+        if entree.get(champ) is not None and not isinstance(entree.get(champ), list):
+            return None, f"{champ} : liste attendue"
     liste_etapes = entree.get("etapes")
     if liste_etapes is not None:
         if not isinstance(liste_etapes, list) or not all(isinstance(e, dict) for e in liste_etapes):
@@ -212,6 +220,9 @@ def _valider(entree, archive):
     # état fin (4.60.0) : accordé au statut et au démarrage (un fichier d'avant 4.60.0 n'en a pas : il se déduit)
     enregistrement["etat"] = etats.deduire({"statut": statut, "etat": etat, "demarree": enregistrement["demarree"]})
     enregistrement["transitions"] = etats.normaliser_transitions(transitions)
+    # suivi du temps (4.61.0) : nettoyé comme à la lecture (entrées invalides écartées)
+    enregistrement.update({c: v for c, v in temps.normaliser({c: entree.get(c) for c in ("estimation", "reste", "reste_historique", "temps")}).items()
+                           if v not in (None, [])})
     if liste_etapes:
         enregistrement["etapes"] = liste_etapes
     origine = sources.normaliser(entree.get("source"))
