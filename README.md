@@ -1418,6 +1418,9 @@ curl -sS -X POST http://127.0.0.1:8765/api/v1/hooks/github -H 'Content-Type: app
   le secret de la source, qui n'écrit que dans son projet. Sans secret, la source est refusée (503).
 - **Élément inconnu et ouvert** : tâche créée dans la **liste** du projet (pas dans la boîte), avec ses tags et le nom de la
   source en tag ; l'adresse va dans la description. **Déjà fermé** : rien n'est créé (il le sera s'il est rouvert).
+- **`state`** : `open`, `closed` (fait : tâche terminée) ou, depuis 4.66.0, `cancelled` (fermé **sans être fait** : tâche
+  **annulée**). Le script GitHub envoie `cancelled` pour une issue fermée « not planned » ou en doublon
+  (`GITHUB_CANCELLED_REASONS`, défaut `not_planned,duplicate` ; vide = toujours terminer).
 - **Élément connu, `updated` plus récent** : seuls ses **changements** sont appliqués — titre, tags ajoutés ou retirés, tâche
   terminée à la fermeture, rouverte à la réouverture (sortie de l'archive au besoin). Ce que vous avez fait dans todo n'est pas
   écrasé : une tâche terminée à la main reste terminée tant que l'élément ne change pas d'état, un tag ajouté à la main reste.
@@ -1715,7 +1718,8 @@ client lit `[client] url` et `[client] token` de la configuration.
 - **Lecture seule par défaut** : seuls les outils de lecture existent. Donnez-lui de préférence le **jeton en lecture seule** du serveur
   (`[server] read_token`) : même modifié, le script ne pourrait rien écrire.
 - **Écriture** avec `"TODO_MCP_WRITE": "1"` dans `env` (et le jeton complet) : `add_task`, `edit_task`, `add_note`, `add_steps`, `complete_task`,
-  `move_task`, `revert_task`. Jamais exposés : suppression, configuration, import, restauration, hooks.
+  `change_state` (start, pause, resume, cancel), `log_time`, `set_remaining`, `move_task`, `revert_task` (4.66.0 : états, temps de
+  travail ; `estimate` dans `add_task` / `edit_task` ; `list_tasks` filtre aussi `doing`, `paused`, `cancelled`). Jamais exposés : suppression, configuration, import, restauration, hooks.
 - **Proposer avant d'écrire** : chaque outil d'écriture rend d'abord un **aperçu** (`dry_run`, vrai par défaut) sans rien modifier, avec l'`etag`
   de la tâche. L'écriture (`dry_run=false`) exige cet `etag` : elle est refusée si l'aperçu n'a pas été fait ou si la tâche a changé depuis
   (`If-Match`, 412). Les consignes données à l'IA lui demandent de montrer l'aperçu et d'attendre votre accord ; Claude Desktop demande aussi

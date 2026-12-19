@@ -189,7 +189,7 @@ L'interface de gestion suffit aussi : exchange `todo.taches`, *Publish message*,
 | `content_type` | Corps | Ce que fait le consommateur |
 |---|---|---|
 | `text/plain` (ou absent) | une ou plusieurs lignes en saisie rapide (`Payer la facture demain !high #maison`) | `todo inbox add -` : une ligne = une tâche, ligne indentée = description, 20 tâches au plus, doublons de la boîte ignorés |
-| `application/json` (ou absent, avec un corps qui commence par `{`) | un objet aux **mêmes champs que `POST /api/v1/tasks`** : `titre` (obligatoire), `description`, `priorite`, `date_echeance`, `date_debut`, `recurrence`, `tags`, `apres`, `etapes`, `saisie_rapide` | `todo add` avec les options correspondantes ; le titre est pris tel quel (sauf `"saisie_rapide": true`) |
+| `application/json` (ou absent, avec un corps qui commence par `{`) | un objet aux **mêmes champs que `POST /api/v1/tasks`** : `titre` (obligatoire), `description`, `priorite`, `date_echeance`, `date_debut`, `recurrence`, `tags`, `apres`, `etapes`, `estimation` (4.66.0 : minutes ou `"1h30"`), `saisie_rapide` | `todo add` avec les options correspondantes ; le titre est pris tel quel (sauf `"saisie_rapide": true`) |
 
 Dans les deux cas, la tâche porte le tag `inbox` (elle passe par le tri, comme un courriel ou une capture MQTT), et son
 historique note **`via amqp`** (`todo task history`). Le projet vient de la file, jamais du contenu : un message ne peut pas
