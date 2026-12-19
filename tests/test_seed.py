@@ -26,7 +26,8 @@ def test_realistic_par_defaut_couvre_toutes_les_fonctions(todo):
     bilan = json.loads(r.out)
     assert bilan["profile"] == "realistic" and bilan["counts"]["total"] == 300
     for cle in ("done", "archived", "overdue", "blocked", "with_dependencies", "recurring", "started", "waiting", "inbox",
-                "from_mail", "worker", "with_notes", "with_steps", "with_versions"):
+                "from_mail", "worker", "with_notes", "with_steps", "with_versions",
+                "doing", "paused", "cancelled", "with_estimate", "with_time", "with_remaining"):
         assert bilan["counts"][cle] > 0, cle
     assert bilan["counts"]["with_attachments"] == 0          # seulement avec --attachments
     liste, archive = _toutes(todo)
@@ -63,7 +64,7 @@ def test_coherence_des_donnees(todo):
             assert t["date_creation"] <= t["date_terminee"]
             if t["demarree"]:
                 assert t["date_creation"] <= t["demarree"] <= t["date_terminee"]
-            assert all(e["fait"] for e in t["etapes"])
+            assert t["etat"] == "cancelled" or all(e["fait"] for e in t["etapes"])
         if t["recurrence"]:
             assert t["date_echeance"] and not terminee
         if t["date_debut"] and t["date_echeance"]:
@@ -72,6 +73,24 @@ def test_coherence_des_donnees(todo):
             assert t["date_creation"] <= n["date"]
         if t.get("date_archivage"):
             assert t["date_terminee"] <= t["date_archivage"]
+        # états (4.64.0) : accordés au statut ; transitions datées, dans l'ordre, enchaînées, terminant sur l'état
+        assert t["etat"] in (("done", "cancelled") if terminee else ("todo", "doing", "paused"))
+        assert bool(t["demarree"]) == (t["etat"] in ("doing", "paused")) or terminee
+        tr = t["transitions"]
+        assert [x["instant"] for x in tr] == sorted(x["instant"] for x in tr)
+        assert all(a["vers"] == b["de"] for a, b in zip(tr, tr[1:]))
+        if tr:
+            assert tr[-1]["vers"] == t["etat"] and t["date_creation"] <= tr[0]["instant"]
+        # temps de travail : entrées entre la création et la fermeture (ou maintenant), reste daté dans l'ordre
+        fin = (t["date_terminee"] or "9999")[:10]
+        assert all(t["date_creation"][:10] <= e["date"] <= fin and e["minutes"] > 0 for e in t["temps"])
+        historique = t["reste_historique"]
+        assert [h["instant"] for h in historique] == sorted(h["instant"] for h in historique)
+        assert (t["reste"] is None) == (not historique) and (not historique or t["reste"] == historique[-1]["minutes"])
+        if t["etat"] == "done" and historique:
+            assert t["reste"] == 0
+        if t["recurrence"] or "inbox" in t["tags"]:
+            assert not t["temps"] and t["estimation"] is None
     # admin doctor ne trouve rien à redire
     r = todo("admin", "doctor")
     assert r.code == 0, r.texte
@@ -82,6 +101,15 @@ def test_les_rapports_ne_sont_plus_vides(todo):
     for rapport in ("blocked", "steps", "active"):
         r = todo("report", rapport, "--format", "json")
         assert r.code == 0 and r.json(), rapport
+    # états et temps de travail (4.64.0)
+    assert todo("report", "paused", "--format", "json").json()["total"] > 0
+    assert todo("report", "done", "--cancelled", "--since", "90d", "--format", "json").json()["total"] > 0
+    assert todo("report", "estimates", "--since", "90d", "--format", "json").json()["mesurees"] > 0
+    assert todo("report", "time", "--since", "90d", "--format", "json").json()["total_minutes"] > 0
+    assert todo("report", "load", "--format", "json").json()["reste_minutes"] > 0
+    assert any(p["reste_minutes"] for p in todo("report", "burndown", "--format", "json").json()["points"])
+    cycle = todo("report", "cycle", "--since", "90d", "--with-archive", "--format", "json").json()
+    assert any(x["suspendu_minutes"] for x in cycle["taches"])
     r = todo("report", "done", "--since", jour(-90), "--format", "json")
     assert r.code == 0 and r.json()
     assert todo("inbox", "list", "--format", "json").json()

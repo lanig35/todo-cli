@@ -3,6 +3,25 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.64.0] - 2026-12-19
+
+**`admin seed` : états et temps de travail.** Les données factices du profil `realistic` couvrent maintenant ce qu'ont ajouté
+4.60.0 à 4.63.0, pour essayer les rapports, le web et l'API sur une base qui y ressemble.
+
+### Ajouté
+
+- Tâches **suspendues** (motif en note `pause`) et **annulées** (environ 12 % des fermées, motif en note `cancel`, étapes pas
+  forcément cochées) ; `etat` et `transitions` sur toutes les tâches, dont parfois une suspension passée (délai hors suspension).
+- **Estimation** (environ 45 % des tâches hors boîte et séries), **journal du temps** cohérent avec l'état et **historique du reste
+  à faire** (estimation au départ, saisies au fil du travail, 0 à la fin) ; reste égal à l'estimation pour une partie des tâches
+  estimées pas encore commencées.
+- Bilan : `doing`, `paused`, `cancelled`, `with_estimate`, `with_time`, `with_remaining`. Proportions dans `PARTS` (`suspendue`,
+  `suspension_passee`, `annulee`, `estimation`, `temps_sans_estimation`).
+
+### Modifié
+
+- Avec la même graine (`--seed`), les tâches générées diffèrent de celles de 4.63.0 (nouveaux tirages).
+
 ## [4.63.0] - 2026-12-19
 
 **Interface web : états et temps de travail.** Quatrième étape du cycle de vie des tâches : suspendre, reprendre, annuler et
@@ -2436,6 +2455,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.10.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.10.0
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
+[4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0
 [4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0
 [4.62.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.62.0
 [4.61.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.61.0

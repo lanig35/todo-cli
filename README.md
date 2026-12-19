@@ -3065,8 +3065,18 @@ récurrentes, démarrées, en attente (`--wait`), dans la boîte de réception (
 (tag `[amqp] steps_tag`) avec étapes, et tâches à plusieurs versions dans l'historique. `--attachments` joint en plus de petits
 fichiers texte, CSV ou Markdown à environ 5 % des tâches (ils sont écrits dans le dossier des pièces jointes).
 
+Depuis 4.64.0, il couvre aussi les **états** et le **temps de travail** : tâches en cours, **suspendues** (avec un motif en note) et
+**annulées** (environ 12 % des fermées, motif en note), changements d'état datés (`transitions`, avec parfois une suspension passée,
+pour le délai hors suspension) ; **estimation** pour environ 45 % des tâches (30 min à 8 h), **journal du temps** cohérent avec
+l'état (terminée : passé ≈ estimé × un facteur, souvent un peu plus ; en cours ou suspendue : une partie ; annulée : peu ; sans
+estimation : parfois du temps quand même) et **historique du reste à faire** (l'estimation au départ, des saisies au fil du
+travail, 0 à la fin ; la moitié des tâches estimées pas encore commencées ont un reste égal à l'estimation). De quoi remplir
+`report paused`, `report done --cancelled`, `report time`, `report estimates`, `report load`, `report burndown` et les écrans
+correspondants du web. Le bilan compte `doing`, `paused`, `cancelled`, `with_estimate`, `with_time` et `with_remaining`.
+
 Les données sont cohérentes : une dépendance désigne une tâche créée avant, une tâche terminée ne dépend que de tâches terminées,
-création ≤ démarrage ≤ fin ≤ archivage, une tâche récurrente a une échéance ; `todo admin doctor` ne trouve rien à redire.
+création ≤ démarrage ≤ fin ≤ archivage, les changements d'état s'enchaînent dans l'ordre et finissent sur l'état de la tâche, le
+temps noté tombe entre la création et la fermeture, une tâche récurrente a une échéance ; `todo admin doctor` ne trouve rien à redire.
 La commande affiche un bilan par fonction (`--format json` : sur la sortie standard, les messages sur la sortie d'erreur).
 
 Le profil **`minimal`** garde le comportement d'avant 4.47.0 (tâches à faire avec titre, description, priorité, échéance et tags).
