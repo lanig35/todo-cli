@@ -15,6 +15,7 @@ Sommaire :
 7. [Lire les données : documents, vues, Fauxton](#7-lire-les-données--documents-vues-fauxton)
 8. [Dépannage](#8-dépannage)
 9. [Migrer CouchDB 3.2 vers 3.5](#9-migrer-couchdb-32-vers-35)
+10. [Activer HTTPS pas à pas](#10-activer-https-pas-à-pas)
 
 ## 1. Principe
 
@@ -53,8 +54,8 @@ todo ne modifie pas la configuration du serveur. À vérifier une fois, dans `lo
   ```
 
 - **HTTPS conseillé** : le Pi s'authentifie à chaque requête (authentification Basic) ; sans TLS, le mot de passe du compte
-  `todo` circule en clair sur le réseau local. Section `[ssl]` de CouchDB (port 6984), puis `[couchdb] url = https://…:6984`.
-  Pour un certificat auto-signé, copiez le certificat de l'autorité sur le Pi et indiquez-le dans `[couchdb] ca_file`.
+  `todo` circule en clair sur le réseau local. Procédure complète, avec une petite autorité de certification à vous :
+  [section 10](#10-activer-https-pas-à-pas).
 - Pare-feu du serveur : n'ouvrir le port (5984 ou 6984) qu'au Pi et aux postes qui consultent Fauxton.
 
 ## 3. Configurer todo
@@ -209,7 +210,9 @@ reste vide, car elle demande la liste des bases (`/_all_dbs`), réservée aux ad
 | `le connecteur est désactivé` | `todo config set couchdb.enabled true` |
 | `cette machine (« … ») n'est pas la machine de référence` | lancer depuis la machine de `todo serve`, ou corriger `[couchdb] machine` |
 | `serveur injoignable … connexion refusée` | service CouchDB arrêté, mauvais port, pare-feu |
-| `certificat du serveur refusé` | certificat auto-signé : `[couchdb] ca_file` |
+| `certificat du serveur refusé` | certificat signé par votre autorité : `[couchdb] ca_file` (section 10) |
+| `le certificat du serveur ne couvre pas cette adresse` | l'adresse de `[couchdb] url` n'est pas dans le `subjectAltName` du certificat : le refaire (section 10, étape 1) |
+| `le certificat du serveur a expiré` | renouveler le certificat du serveur (section 10, fin) |
 | `identifiants refusés … « todo »` | mot de passe de `password_file` différent de celui du compte : relancer `todo couchdb init` (il le remet) |
 | `droits insuffisants` (403) juste après des échecs | CouchDB 3.4+ bloque un couple compte + adresse après 5 échecs de connexion (`[chttpd_auth_lockout]`) ; corriger le mot de passe et attendre la fin du blocage |
 | `la base todo-x n'existe pas : lancez todo couchdb init` | projet ajouté à `include` après `init`, ou base supprimée |
@@ -292,3 +295,147 @@ configuration sauvegardés. Ou, plus simplement, garder la 3.5 vide et reconstru
 
 C'est aussi un bon moment pour **activer HTTPS** (section `[ssl]`, port 6984) : `[couchdb] url = https://…:6984` et, pour un
 certificat auto-signé, `[couchdb] ca_file`.
+
+## 10. Activer HTTPS pas à pas
+
+**HTTPS**, c'est le même HTTP, mais transporté dans **TLS** : la connexion est chiffrée (le mot de passe du compte `todo` et
+les tâches ne passent plus en clair) et le Pi vérifie qu'il parle bien au vrai serveur, grâce à un **certificat**.
+
+Un certificat n'est cru que s'il est signé par une **autorité** à laquelle le client fait confiance. Les autorités publiques
+(Let's Encrypt…) ne signent que pour des noms de domaine publics, pas pour `192.168.1.16`. On crée donc **sa propre petite
+autorité** : un certificat « racine » (`ca.crt`) et sa clé (`ca.key`), qui signent le certificat du serveur. Le Pi reçoit
+seulement `ca.crt` (réglage `[couchdb] ca_file`) et fait confiance à tout ce qu'elle a signé.
+
+| Fichier | Rôle | Où il va |
+|---|---|---|
+| `ca.key` | clé de l'autorité : qui l'a peut fabriquer des certificats crus par le Pi | reste dans `~/couchdb-tls` sur le Pi (ou sur une clé USB rangée), jamais ailleurs |
+| `ca.crt` | certificat de l'autorité (public) | sur le Pi (`[couchdb] ca_file`), et sur les postes qui ouvrent Fauxton |
+| `couchdb.key` | clé du serveur | sur le serveur Windows seulement |
+| `couchdb.crt` | certificat du serveur, signé par l'autorité | sur le serveur Windows |
+
+Les commandes ci-dessous ont été essayées avec OpenSSL 3 (celui de Raspberry Pi OS), un serveur TLS de test, `curl` et
+`todo couchdb status`. Remplacez `192.168.1.16` par l'adresse du serveur si elle diffère.
+
+### Étape 1 : créer l'autorité et le certificat du serveur (sur le Pi)
+
+```sh
+mkdir -p ~/couchdb-tls && chmod 700 ~/couchdb-tls && cd ~/couchdb-tls
+
+# L'autorité, valable 10 ans
+openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -keyout ca.key -out ca.crt \
+  -subj "/CN=Autorite maison todo" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+
+# La clé et la demande de certificat du serveur
+openssl req -newkey rsa:2048 -nodes -keyout couchdb.key -out couchdb.csr -subj "/CN=192.168.1.16"
+
+# Ce que le certificat autorise : être un serveur, à l'adresse 192.168.1.16
+cat > couchdb.ext <<'FIN'
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=IP:192.168.1.16
+FIN
+
+# La signature par l'autorité : certificat valable 825 jours (environ 2 ans et 3 mois)
+openssl x509 -req -in couchdb.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -sha256 \
+  -extfile couchdb.ext -out couchdb.crt
+
+chmod 600 *.key
+openssl verify -CAfile ca.crt couchdb.crt                      # doit afficher : couchdb.crt: OK
+```
+
+L'adresse écrite dans `subjectAltName` est celle que le Pi vérifie : elle doit être exactement celle de `[couchdb] url`. Si
+vous joignez le serveur par un nom (par exemple `serveur.local`), ajoutez-le :
+`subjectAltName=IP:192.168.1.16,DNS:serveur.local`.
+
+### Étape 2 : installer le certificat sur le serveur Windows
+
+1. Copier `couchdb.crt` et `couchdb.key` (et eux seuls) dans `C:\CouchDB\etc\cert\` : par une clé USB, ou depuis le Pi
+   avec `scp` si le serveur a OpenSSH. Limiter l'accès au dossier : clic droit → Propriétés → Sécurité, ne garder que les
+   administrateurs et le compte du service CouchDB.
+2. Dans `C:\CouchDB\etc\local.ini`, ajouter (barres obliques `/` dans les chemins) :
+
+   ```ini
+   [ssl]
+   enable = true
+   cert_file = C:/CouchDB/etc/cert/couchdb.crt
+   key_file = C:/CouchDB/etc/cert/couchdb.key
+   ```
+
+3. Redémarrer le service (invite de commandes en administrateur) :
+   `net stop "Apache CouchDB"` puis `net start "Apache CouchDB"`.
+4. Ouvrir le port 6984 au Pi seulement, dans le pare-feu (PowerShell en administrateur ; mettre l'adresse du Pi) :
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "CouchDB HTTPS (Pi todo)" -Direction Inbound -Protocol TCP -LocalPort 6984 -RemoteAddress 192.168.1.XX -Action Allow
+   ```
+
+   Pour consulter Fauxton depuis un autre poste, ajoutez son adresse à `-RemoteAddress` (liste séparée par des virgules).
+
+CouchDB continue d'écouter aussi en HTTP sur 5984 : on le fermera à l'étape 5, une fois HTTPS vérifié.
+
+### Étape 3 : vérifier depuis le Pi
+
+```sh
+curl --cacert ~/couchdb-tls/ca.crt https://192.168.1.16:6984/
+# attendu : {"couchdb":"Welcome","version":"3.2.2",…}
+
+openssl s_client -connect 192.168.1.16:6984 -CAfile ~/couchdb-tls/ca.crt </dev/null 2>/dev/null | grep "Verify return code"
+# attendu : Verify return code: 0 (ok)
+```
+
+| Ce que vous voyez | Cause probable |
+|---|---|
+| `Connection refused` | service pas redémarré, `[ssl] enable` absent, ou pare-feu |
+| `certificate verify failed` / code ≠ 0 | mauvais `ca.crt`, ou adresse absente de `subjectAltName` (refaire l'étape 1) |
+| `wrong version number` | le port parle HTTP, pas TLS (5984 au lieu de 6984) |
+| rien ne répond, puis délai dépassé | règle de pare-feu : adresse du Pi ou port |
+
+### Étape 4 : passer todo en HTTPS (sur le Pi)
+
+```sh
+install -m 644 ~/couchdb-tls/ca.crt ~/.config/todo/couchdb-ca.pem
+todo config set couchdb.ca_file ~/.config/todo/couchdb-ca.pem
+todo config set couchdb.url https://192.168.1.16:6984
+todo couchdb status                  # « CouchDB 3.x répond : https://192.168.1.16:6984 »
+todo couchdb push --dry-run
+```
+
+Tests contre le serveur : ajoutez `TODO_TEST_COUCHDB_URL=https://192.168.1.16:6984` et
+`TODO_TEST_COUCHDB_CA=$HOME/.config/todo/couchdb-ca.pem` à la commande de la section 8.
+
+Avant la 4.73.1, `[couchdb] ca_file` était ignoré si la variable d'environnement `REQUESTS_CA_BUNDLE` ou `CURL_CA_BUNDLE`
+était définie (comportement de `requests`) ; c'est corrigé.
+
+### Étape 5 : fermer le HTTP non chiffré
+
+Une fois `todo couchdb push` passé en HTTPS, plus rien ne doit arriver sur le port 5984 depuis le réseau. Dans le pare-feu
+Windows (« Pare-feu Windows Defender avec fonctions avancées de sécurité » → Règles de trafic entrant), désactivez la règle
+qui ouvrait le port 5984, ou bloquez-le :
+
+```powershell
+New-NetFirewallRule -DisplayName "CouchDB HTTP bloqué" -Direction Inbound -Protocol TCP -LocalPort 5984 -Action Block
+```
+
+Sur le serveur lui-même, `http://127.0.0.1:5984/_utils/` reste utilisable.
+
+### Fauxton en HTTPS depuis un poste
+
+`https://192.168.1.16:6984/_utils/` fonctionne tout de suite, mais le navigateur avertit que l'autorité est inconnue. Pour
+qu'il lui fasse confiance, importez `ca.crt` sur ce poste : sous Windows, double-clic sur le fichier → Installer le certificat
+→ Utilisateur actuel → « Autorités de certification racines de confiance » (Firefox a son propre magasin : Paramètres →
+Vie privée et sécurité → Certificats → Afficher les certificats → Autorités → Importer). N'importez que votre `ca.crt`, jamais
+une clé.
+
+### Renouveler le certificat du serveur
+
+Le certificat du serveur expire au bout de 825 jours :
+
+```sh
+openssl x509 -in ~/couchdb-tls/couchdb.crt -noout -enddate
+```
+
+Pour le renouveler, refaites la fin de l'étape 1 (la clé et la demande du serveur, puis la signature, avec la **même**
+autorité), puis l'étape 2 (copie et redémarrage du service). Rien ne change sur le Pi : `ca.crt` reste valable 10 ans.
+

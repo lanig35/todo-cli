@@ -412,3 +412,46 @@ def test_page_systeme_montre_couchdb(todo, couch, monkeypatch):
     assert "CouchDB" in page and f"{couch.url} · 1 projet(s) retenu(s)" in page and "todo couchdb status" in page
     assert "pas la machine de référence" not in page
     assert couch.requetes == []
+
+
+# ---------------------------------------------------------------------------------------------- HTTPS (4.73.1)
+@pytest.fixture
+def couch_tls():
+    serveur = FauxCouchDB(admins={"admin": MDP_ADMIN}, tls=True)
+    serveur.creer_utilisateur("todo", MDP_TODO, ["todo"])
+    yield serveur
+    serveur.arreter()
+
+
+CA_TEST = str(RACINE / "tests" / "certs" / "ca.pem")
+
+
+def test_https_certificat_refuse_sans_ca_file(projets, couch_tls):
+    r = projets("couchdb", "status", env=env(couch_tls))
+    assert r.code == 1 and "certificat du serveur refusé (réglage couchdb.ca_file ?)" in r.err
+
+
+@pytest.mark.parametrize("bundle", [None, "certifi"])
+def test_https_avec_ca_file(projets, couch_tls, bundle):
+    """`[couchdb] ca_file` l'emporte même si REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE désignent un autre magasin (corrigé en 4.73.1 :
+    requests les faisait passer avant le `verify` de la session)."""
+    autres = {"TODO_COUCHDB_CA_FILE": CA_TEST}
+    if bundle:
+        certifi = pytest.importorskip("certifi")
+        autres.update(REQUESTS_CA_BUNDLE=certifi.where(), CURL_CA_BUNDLE=certifi.where())
+    else:
+        autres.update(REQUESTS_CA_BUNDLE=None, CURL_CA_BUNDLE=None)
+    r = projets("couchdb", "status", "--format", "json", env=env(couch_tls, **autres))
+    assert r.code == 0, r.texte
+    assert r.json()["server"].startswith("https://") and r.json()["username"] == "todo"
+    assert projets("couchdb", "init", env=env(couch_tls, **autres)).code == 0
+    assert projets("couchdb", "push", env=env(couch_tls, **autres)).code == 0
+
+
+def test_https_adresse_hors_du_certificat(projets, couch_tls):
+    """Le certificat de test couvre 127.0.0.1, pas localhost : message qui parle de l'adresse, pas de ca_file."""
+    url = couch_tls.url.replace("127.0.0.1", "localhost")
+    r = projets("couchdb", "status", env=env(couch_tls, TODO_COUCHDB_URL=url, TODO_COUCHDB_CA_FILE=CA_TEST,
+                                             NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost"))
+    assert r.code == 1 and "ne couvre pas ce nom" in r.err
+

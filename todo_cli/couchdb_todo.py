@@ -206,7 +206,12 @@ def requests_():
 def _raison(e):
     """Raison courte d'un échec réseau de requests (sans l'adresse, déjà affichée)."""
     texte = f"{type(e).__name__} {e}"
-    for connue, lisible in (("CERTIFICATE_VERIFY_FAILED", "certificat du serveur refusé (réglage couchdb.ca_file ?)"),
+    for connue, lisible in (("address mismatch", "le certificat du serveur ne couvre pas cette adresse (son subjectAltName "
+                                                 "doit contenir celle de couchdb.url)"),
+                            ("Hostname mismatch", "le certificat du serveur ne couvre pas ce nom (son subjectAltName doit "
+                                                  "contenir celui de couchdb.url)"),
+                            ("certificate has expired", "le certificat du serveur a expiré (à renouveler)"),
+                            ("CERTIFICATE_VERIFY_FAILED", "certificat du serveur refusé (réglage couchdb.ca_file ?)"),
                             ("WRONG_VERSION_NUMBER", "le port ne parle pas TLS (http:// au lieu de https:// ?)"),
                             ("SSLError", "échec de la négociation TLS"),
                             ("Connection refused", "connexion refusée"), ("ConnectTimeout", "délai de connexion dépassé"),
@@ -242,7 +247,9 @@ class Client:
     def requete(self, methode, chemin, corps=None, attendus=(200, 201, 202)):
         """`(statut, réponse JSON)` ; ErreurCouchDB pour un échec réseau, 401, 403 ou tout statut hors de `attendus`."""
         try:
-            r = self.session.request(methode, self.url + chemin, json=corps, timeout=self.delai)
+            # `verify` redonné à chaque requête : sinon REQUESTS_CA_BUNDLE ou CURL_CA_BUNDLE, s'ils sont définis, passent
+            # avant celui de la session et `[couchdb] ca_file` est ignoré (comportement connu de requests).
+            r = self.session.request(methode, self.url + chemin, json=corps, timeout=self.delai, verify=self.session.verify)
         except self.requests.exceptions.RequestException as e:
             raise ErreurCouchDB(f"serveur injoignable ({self.url}) : {_raison(e)}") from None
         try:
