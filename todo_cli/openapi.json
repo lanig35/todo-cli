@@ -48,6 +48,10 @@
     {
       "name": "Notes",
       "description": "Notes datées d'une tâche (`todo note`). Numérotées de 1 (la plus ancienne) à N, dans l'ordre de `notes` de la tâche. Les notes ajoutées par une action (`done`, `postpone`…) se modifient et se suppriment de la même façon ; la date d'une note corrigée est conservée (`modifiee` s'ajoute)."
+    },
+    {
+      "name": "Projets",
+      "description": "Gérer les listes de tâches (projets) : créer, décrire, renommer, supprimer. La lecture (`GET /projects`) est avec les compteurs. Choisir le projet d'une requête se fait par `?project=NOM`, jamais dans le corps ; le projet courant du serveur (`todo project use`) n'est pas modifiable par l'API."
     }
   ],
   "paths": {
@@ -260,6 +264,59 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Projets"
+        ],
+        "operationId": "createProject",
+        "summary": "Créer un projet",
+        "description": "Comme `todo project create`. `409` `project_exists` ; `422` `invalid_project_name` ou `invalid_description`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjetCreation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Projet créé.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetCree"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
           }
         }
       }
@@ -3962,6 +4019,188 @@
           }
         }
       }
+    },
+    "/projects/{nom}": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Projets"
+        ],
+        "operationId": "getProject",
+        "summary": "Lire la description d'un projet",
+        "description": "Comme `todo project describe NOM`. Les compteurs sont dans `GET /projects`.",
+        "responses": {
+          "200": {
+            "description": "Le projet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetDescription"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom du projet (minuscules, chiffres, `-` et `_`, 32 caractères au plus).",
+            "schema": {
+              "type": "string",
+              "example": "travail"
+            }
+          }
+        ]
+      },
+      "patch": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Projets"
+        ],
+        "operationId": "updateProject",
+        "summary": "Renommer ou décrire un projet",
+        "description": "`{\"nom\": \"nouveau\"}` renomme (`todo project rename` ; `409` `reserved_project` pour `default`, `project_exists`) ; `{\"description\": \"…\"}` change la description, `null` ou `\"\"` l'efface (`todo project describe`). Les deux ensemble : `422`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjetModification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Projet renommé (`ancien`, `nouveau`, `renomme`) ou décrit (`projet`, `description`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjetRenomme"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjetDescription"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        },
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom du projet (minuscules, chiffres, `-` et `_`, 32 caractères au plus).",
+            "schema": {
+              "type": "string",
+              "example": "travail"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Projets"
+        ],
+        "operationId": "deleteProject",
+        "summary": "Supprimer un projet (corbeille)",
+        "description": "Comme `todo project delete -y` : le dossier du projet (tâches, pièces jointes, sauvegardes, journal) est déplacé dans `.trash/`, pas effacé. `409` : `project_not_empty` s'il contient des tâches (sauf `force`), `current_project` s'il est le projet courant du serveur, `reserved_project` pour `default`.",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom du projet (minuscules, chiffres, `-` et `_`, 32 caractères au plus).",
+            "schema": {
+              "type": "string",
+              "example": "travail"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "description": "Supprime aussi un projet qui contient des tâches.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Projet déplacé dans la corbeille.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetSupprime"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5999,6 +6238,100 @@
             "type": "string",
             "maxLength": 500,
             "description": "Texte de la note (espaces et retours à la ligne réduits à un espace, 500 caractères au plus)."
+          }
+        }
+      },
+      "ProjetDescription": {
+        "type": "object",
+        "properties": {
+          "projet": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjetCree": {
+        "type": "object",
+        "properties": {
+          "projet": {
+            "type": "string"
+          },
+          "cree": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "dossier": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjetRenomme": {
+        "type": "object",
+        "properties": {
+          "ancien": {
+            "type": "string"
+          },
+          "nouveau": {
+            "type": "string"
+          },
+          "renomme": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProjetSupprime": {
+        "type": "object",
+        "properties": {
+          "projet": {
+            "type": "string"
+          },
+          "supprime": {
+            "type": "boolean"
+          },
+          "corbeille": {
+            "type": "string",
+            "description": "Dossier de la corbeille où le projet a été déplacé (`.trash/NOM-horodatage`)."
+          }
+        }
+      },
+      "ProjetCreation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "nom"
+        ],
+        "properties": {
+          "nom": {
+            "type": "string",
+            "example": "travail"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Description d'une ligne."
+          }
+        }
+      },
+      "ProjetModification": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 1,
+        "description": "Une seule chose par appel : renommer ou décrire.",
+        "properties": {
+          "nom": {
+            "type": "string",
+            "description": "Nouveau nom (renomme le projet ; `default` ne peut pas être renommé)."
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "description": "Nouvelle description ; `null` ou `\"\"` l'efface."
           }
         }
       }

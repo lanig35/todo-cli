@@ -14,6 +14,7 @@ quel client écrit : il est transmis au CLI (TODO_VIA) et noté dans l'historiqu
 liste d'arguments, les valeurs prennent la forme `--option=valeur` (une valeur ne peut jamais passer pour une option) et
 les identifiants et noms de projet sont validés.
 """
+import contextlib
 import hashlib
 import hmac
 import json
@@ -55,11 +56,12 @@ _STATUT_ERREUR = {"unknown_id": 404, "unknown_project": 404, "invalid_target_pro
                   "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409, "invalid_step_number": 404,
                   "open_steps": 409, "confirmation_required": 409, "no_history": 409, "no_previous_version": 409, "unknown_version": 404,
                   "task_cancelled": 409, "task_done": 409, "not_started": 409, "not_paused": 409, "invalid_entry_number": 404,
-                  "invalid_note_number": 404}
+                  "invalid_note_number": 404, "project_exists": 409, "reserved_project": 409, "current_project": 409,
+                  "project_not_empty": 409, "project_error": 500}
 _STATUT_422 = ("invalid_date", "invalid_priority", "invalid_repeat", "invalid_duration", "empty_title", "empty_note",
                "note_too_long", "recurrence_needs_due", "wait_after_due", "date_out_of_range", "invalid_combination",
                "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input", "empty_step", "step_too_long",
-               "too_many_steps", "invalid_step_position", "missing_duration")
+               "too_many_steps", "invalid_step_position", "missing_duration", "invalid_description")
 
 
 _SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/"
@@ -551,6 +553,65 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
     @app.get(PREFIXE + "/projects")
     def projets():
         return repondre(moteur.json(["project", "list"]))
+
+    def commande_projet(mots, options=(), positionnels=(), ecriture=True):
+        """Lance `todo project …` (sortie JSON propre à ces commandes : `{"erreur": raison, "detail": …}` en cas de refus)."""
+        with (moteur.ecriture if ecriture else contextlib.nullcontext()):
+            code, sortie, erreur = moteur.lancer(["project", *mots], None, options, positionnels)
+        try:
+            resultat = json.loads(sortie)
+        except ValueError:
+            resultat = None
+        if code == 0 and isinstance(resultat, dict):
+            return resultat
+        if isinstance(resultat, dict) and resultat.get("erreur"):
+            raison = resultat["erreur"]
+            statut = _STATUT_ERREUR.get(raison, 422 if raison in _STATUT_422 else 400)
+            raise ErreurApi(statut, raison, resultat.get("detail") or raison)
+        statut, raison = classer_echec(code, erreur or sortie)
+        raise ErreurApi(statut, raison, nettoyer(erreur or sortie))
+
+    @app.get(PREFIXE + "/projects/<nom>")
+    def lire_projet(nom):
+        """Un projet et sa description (comme `project describe NOM --format json`) ; les compteurs sont dans `GET /projects`."""
+        options_requete(request.args, (), ())
+        return repondre(commande_projet(["describe"], positionnels=[nom], ecriture=False))
+
+    @app.post(PREFIXE + "/projects")
+    def creer_projet():
+        corps = corps_json()
+        if set(corps) - {"nom", "description"}:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(set(corps) - {'nom', 'description'}))}")
+        nom = corps.get("nom")
+        if not isinstance(nom, str) or not nom:
+            raise ErreurApi(422, "invalid_project_name", "« nom » est obligatoire")
+        options = [f"--description={_texte(corps['description'], 'description')}"] if corps.get("description") else []
+        resultat = commande_projet(["create"], options, [nom])
+        return repondre(resultat, 201, Location=f"{PREFIXE}/projects/{nom}")
+
+    @app.patch(PREFIXE + "/projects/<nom>")
+    def modifier_projet(nom):
+        """Renomme (`{"nom": "nouveau"}`) ou décrit (`{"description": "…"}`, `null` ou `""` l'efface) : une seule chose par appel."""
+        corps = corps_json()
+        if set(corps) - {"nom", "description"} or not corps:
+            raise ErreurApi(400, "invalid_body", "« nom » (renommer) ou « description » (décrire)")
+        if len(corps) > 1:
+            raise ErreurApi(422, "invalid_combination", "renommer et décrire se font en deux appels")
+        if "nom" in corps:
+            nouveau = corps["nom"]
+            if not isinstance(nouveau, str) or not nouveau:
+                raise ErreurApi(422, "invalid_project_name", "« nom » doit être le nouveau nom du projet")
+            return repondre(commande_projet(["rename"], positionnels=[nom, nouveau]))
+        texte = corps["description"]
+        if texte is None or texte == "":
+            return repondre(commande_projet(["describe"], ["--clear"], [nom]))
+        return repondre(commande_projet(["describe"], positionnels=[nom, _texte(texte, "description")]))
+
+    @app.delete(PREFIXE + "/projects/<nom>")
+    def supprimer_projet(nom):
+        """Déplace le projet dans la corbeille (`.trash/`) ; refusé s'il contient des tâches, sauf `?force=1` ; jamais `default`."""
+        options = options_requete(request.args, (), ("force",))
+        return repondre(commande_projet(["delete"], ["-y", *options], [nom]))
 
     @app.get(PREFIXE + "/tasks")
     def lister():
