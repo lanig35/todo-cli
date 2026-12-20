@@ -6517,6 +6517,31 @@
                   }
                 }
               },
+              "couchdb": {
+                "type": "object",
+                "description": "CouchDB (4.71.0), sans connexion au serveur.",
+                "properties": {
+                  "actif": {
+                    "type": "boolean"
+                  },
+                  "serveur": {
+                    "type": "string",
+                    "description": "Adresse de [couchdb] url ; vide si le connecteur est inactif."
+                  },
+                  "machine_reference": {
+                    "type": "boolean",
+                    "nullable": true,
+                    "description": "Cette machine est-elle celle de [couchdb] machine ? null si le connecteur est inactif."
+                  },
+                  "projets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Projets retenus ([couchdb] include moins exclude)."
+                  }
+                }
+              },
               "ia": {
                 "type": "object",
                 "properties": {

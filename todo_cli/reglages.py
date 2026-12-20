@@ -401,6 +401,37 @@ REGLAGES = (
     Reglage("redis", "max_deliveries", "int", 5,
             "`todo redis listen` : au-delà de ce nombre de livraisons sans succès (base verrouillée…), un message part dans "
             "<préfixe>rejets.", minimum=1, maximum=100),
+    Reglage("couchdb", "enabled", "bool", False,
+            "Connecteur CouchDB (`todo couchdb …`) : copie à sens unique des tâches des projets retenus vers CouchDB, depuis la "
+            "seule machine de référence ; désactivé par défaut ; demande requests (pip install 'todo-cli[couchdb]')."),
+    Reglage("couchdb", "url", "texte", "",
+            "Adresse du serveur, sans identifiants : https://serveur:6984 (TLS conseillé hors de la machine), ou http://…:5984."),
+    Reglage("couchdb", "username", "texte", "todo",
+            "Compte CouchDB de todo (base _users, rôle todo), créé par `todo couchdb init` ; seul autorisé à écrire dans les bases."),
+    Reglage("couchdb", "password", "texte", "",
+            "Mot de passe du compte de todo (de préférence TODO_COUCHDB_PASSWORD, ou password_file)."),
+    Reglage("couchdb", "password_file", "texte", "",
+            "Fichier contenant le mot de passe du compte de todo (lisible par vous seul), si couchdb.password est vide."),
+    Reglage("couchdb", "admin_username", "texte", "admin",
+            "Administrateur du serveur CouchDB (section [admins] de CouchDB), pour `init` et `drop` seulement ; son mot de passe "
+            "est demandé à chaque fois (ou TODO_COUCHDB_ADMIN_PASSWORD) et n'est jamais enregistré."),
+    Reglage("couchdb", "reader_username", "texte", "todo-lecteur",
+            "Compte en lecture seule (rôle todo_lecteur) créé par `todo couchdb init` ; mot de passe demandé à la création "
+            "(ou TODO_COUCHDB_READER_PASSWORD)."),
+    Reglage("couchdb", "ca_file", "texte", "",
+            "Certificat (PEM) de l'autorité qui a signé celui du serveur, pour un certificat auto-signé ; vide = autorités du système."),
+    Reglage("couchdb", "timeout", "int", 10,
+            "Secondes d'attente au plus pour chaque requête vers CouchDB.", minimum=1),
+    Reglage("couchdb", "db_prefix", "texte", "todo-",
+            "Début du nom des bases : une base <préfixe><projet> par projet retenu (une minuscule d'abord, puis minuscules, "
+            "chiffres, - et _)."),
+    Reglage("couchdb", "machine", "texte", "",
+            "Identifiant de la machine de référence (celle de `todo serve` ; voir `todo admin status`, ligne Machine) : les "
+            "commandes qui écrivent dans CouchDB refusent de s'exécuter ailleurs."),
+    Reglage("couchdb", "include", "texte", "",
+            "Projets copiés vers CouchDB : noms ou motifs (travail-*) séparés par des virgules ; vide = aucun ; * = tous."),
+    Reglage("couchdb", "exclude", "texte", "",
+            "Projets jamais copiés, même s'ils sont dans include (noms ou motifs séparés par des virgules)."),
     Reglage("inbound", "sources", "texte", "",
             "Webhook entrant `POST /api/v1/hooks/<source>` : sources acceptées et projet de chacune, « source=projet » séparés "
             "par des virgules (ex. github=todo-dev) ; vide = désactivé. Voir docs/hooks-entrants.md."),

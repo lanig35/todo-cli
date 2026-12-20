@@ -1320,6 +1320,20 @@ def _args_redis_connexions(p):
     g.add_argument('--unblock-all', dest='tout', action='store_true', help="Effacer tous les compteurs")
 
 
+def _args_couchdb_init(p):
+    _args_format(p)
+    p.add_argument('--dry-run', action='store_true',
+                   help="Afficher les comptes, bases, sécurité et vues qui seraient créés, sans rien envoyer (ni requests ni serveur)")
+    p.add_argument('--reader', dest='lecteur', metavar='NOM',
+                   help="Nom du compte en lecture seule (défaut : [couchdb] reader_username, todo-lecteur)")
+
+
+def _args_couchdb_drop(p):
+    _args_format(p)
+    p.add_argument('projet_cible', metavar='PROJET', help="Projet dont la base est supprimée (il ne doit plus être retenu)")
+    p.add_argument('--yes', '-y', action='store_true', help="Ne pas demander de confirmation")
+
+
 def _args_amqp_consommer(p):
     _args_format(p)
     p.add_argument('--count', dest='nombre', type=int, metavar='N', help="S'arrêter après N messages traités (essai)")
@@ -1574,6 +1588,14 @@ _GROUPES = [
         ('resync', 'redis_resync', _args_format,
          "Recalculer les compteurs de tous les projets dans <préfixe>stats:<projet> ([redis] stats)", {}),
     ]),
+    ('couchdb', "CouchDB : copie des tâches vers CouchDB, optionnelle, [couchdb] enabled (pip install 'todo-cli[couchdb]')", [
+        ('status', 'couchdb_status', _args_format,
+         "Connexion avec le compte de todo, version, machine de référence, projets retenus, bases, sécurité et vues", {}),
+        ('init', 'couchdb_init', _args_couchdb_init,
+         "Créer les comptes (todo, lecteur), les bases des projets retenus, leur sécurité et leurs vues (administrateur CouchDB)", {}),
+        ('drop', 'couchdb_drop', _args_couchdb_drop,
+         "Supprimer la base d'un projet qui n'est plus retenu (administrateur CouchDB)", {}),
+    ]),
     ('server', "API REST (Flask) : gestion des tâches à distance", [
         ('serve', 'serve', _args_serve, "Lancer le serveur HTTP (jeton obligatoire : TODO_SERVER_TOKEN ou [server] token)", {}),
         ('tui', 'tui', _args_tui, "Interface texte (curses), cliente de l'API : todo tui [--url URL] [-p PROJET]", {}),
@@ -1755,7 +1777,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch',
                         'amqp_publish', 'amqp_ai_worker', 'redis_ping', 'redis_status', 'redis_setup',
                         'redis_listen', 'redis_send', 'redis_rejects', 'redis_resync',
-                        'redis_logins')
+                        'redis_logins', 'couchdb_status', 'couchdb_init', 'couchdb_drop')
 
 
 def _mode_verrou(args):
@@ -1777,7 +1799,9 @@ def _mode_verrou(args):
     if c in ('redis_ping', 'redis_status', 'redis_setup', 'redis_send', 'redis_rejects', 'redis_logins'):
         return None
     if c == 'redis_listen':
-        return None                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
+        return None
+    if c in ('couchdb_status', 'couchdb_init', 'couchdb_drop'):
+        return None                    # seulement la liste des projets (des dossiers), jamais la base                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
     if c == 'redis_resync':
         return verrou.PARTAGE          # lecture de tous les projets ; relâché avant l'accès au réseau
     if c in ('mqtt_publish', 'mqtt_remind'):
@@ -2384,6 +2408,14 @@ def main():
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --count et --seconds attendent une valeur positive.", file=sys.stderr)
             sys.exit(1)
         succes = mqtt_etat.commande_ecouter(args.nombre, args.secondes, args.format)
+    elif args.commande.startswith('couchdb_'):
+        from . import couchdb_todo
+        if args.commande == 'couchdb_status':
+            succes = couchdb_todo.commande_etat(args.format)
+        elif args.commande == 'couchdb_init':
+            succes = couchdb_todo.commande_initialiser(args.lecteur, args.dry_run, args.format)
+        else:
+            succes = couchdb_todo.commande_supprimer(args.projet_cible, args.yes, args.format)
     elif args.commande.startswith('redis_'):
         from . import redis_todo
         if args.commande == 'redis_ping':

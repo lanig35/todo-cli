@@ -103,6 +103,8 @@ plus courantes ont un **raccourci** de premier niveau.
 | `hooks` | `queue`, `flush`, `clear` (file d'attente du webhook) |
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
 | `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch`, `publish`, `ai-worker` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
+| `redis` | `ping`, `status`, `setup`, `listen`, `send`, `rejects`, `logins`, `resync` (connecteur Redis, optionnel) |
+| `couchdb` | `status`, `init`, `drop` (copie des tâches vers CouchDB, optionnelle ; l'envoi arrive avec la version suivante) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -1113,6 +1115,48 @@ Installation de Redis 8 sur un Raspberry Pi, fichier `users.acl` (mots de passe,
 entrée de tâches et comparaison avec MQTT et RabbitMQ : [`docs/redis.md`](docs/redis.md).
 - `config show` masque le mot de passe ; `admin doctor` signale redis-py absent, une URL ou un préfixe invalides ; `admin status`
   et la page Système montrent le connecteur, sans se connecter.
+
+### CouchDB : copie des tâches (optionnelle)
+
+Depuis la 4.71.0, todo peut **copier** les tâches des projets choisis vers un serveur **CouchDB** (3.2 ou plus récent), à sens
+unique : CouchDB est un miroir, rien n'y est relu. Les envois ne partent que de la **machine de référence** (celle qui exécute
+`todo serve`, où les autres machines envoient leurs tâches par `todo sync --push`). La 4.71.0 pose les réglages, les comptes, les
+bases et leur sécurité ; l'envoi des tâches (`todo couchdb push`, à la demande ou par cron) arrive avec la version suivante.
+
+```ini
+[couchdb]
+enabled = true                       # désactivé par défaut
+url = https://192.168.1.16:6984      # sans identifiants ; https conseillé hors de la machine
+# username = todo                    # compte de todo (mot de passe : TODO_COUCHDB_PASSWORD ou password_file)
+password_file = ~/.config/todo/couchdb.mdp
+machine = pi4                        # identifiant de la machine de référence (todo admin status, ligne « Machine »)
+include = perso, travail-*           # projets copiés : vide = aucun (par défaut), * = tous
+exclude = travail-brouillon          # jamais copiés, même s'ils sont dans include
+# db_prefix = todo-                  # une base <préfixe><projet> par projet retenu
+# ca_file = ~/.config/todo/couchdb-ca.pem   # certificat auto-signé
+```
+
+```sh
+pip install 'todo-cli[couchdb]'      # requests
+todo couchdb init --dry-run          # comptes, bases, sécurité et vues qui seraient créés (sans serveur)
+todo couchdb init                    # les créer : mot de passe de l'administrateur CouchDB demandé, jamais enregistré
+todo couchdb status                  # avec le compte de todo : version, projets retenus, bases, sécurité, vues
+todo couchdb drop ancien-projet      # supprimer la base d'un projet qui n'est plus retenu (administrateur)
+```
+
+- **Comptes.** Un utilisateur de `_users` ne peut pas créer de base : seul un administrateur du serveur (section `[admins]` de
+  CouchDB) le peut. `todo couchdb init` s'en sert une fois (`[couchdb] admin_username`, `admin` ; mot de passe saisi ou
+  `TODO_COUCHDB_ADMIN_PASSWORD`) pour créer dans `_users` le compte **`todo`** (rôle `todo`) et un compte en **lecture seule**
+  (`todo-lecteur`, rôle `todo_lecteur` ; `--reader NOM` ; mot de passe saisi à la création ou `TODO_COUCHDB_READER_PASSWORD`),
+  puis la base de chaque projet retenu. Ensuite, todo n'utilise plus que le compte `todo`.
+- **Sécurité de chaque base** : `todo` en est administrateur et membre, le rôle `todo_lecteur` membre ; un document
+  `_design/todo` porte des vues (par statut, état, échéance, tag, emplacement) et une fonction `validate_doc_update` qui
+  réserve l'écriture au compte de todo (et aux administrateurs du serveur). Les noms ou rôles ajoutés à la main sont gardés.
+- **Projet ajouté à `include`** : sa base n'existe pas encore ; `todo couchdb status` le signale, `todo couchdb init` la crée.
+  Un projet retiré garde sa base ; `drop` la supprime (le projet ne doit plus être retenu). `init` signale les bases du préfixe
+  qui ne correspondent plus à un projet retenu (projet renommé ou retiré).
+- `init` et `drop` refusent de s'exécuter ailleurs que sur la machine de `[couchdb] machine`. `admin status` et la page Système
+  montrent le connecteur sans se connecter ; `admin doctor` signale un réglage incomplet ; `config show` masque le mot de passe.
 
 ### API REST
 
