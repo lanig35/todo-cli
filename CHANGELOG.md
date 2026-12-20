@@ -3,6 +3,23 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.73.1] - 2026-12-20
+
+**CouchDB en HTTPS.** Correctif et guide pour chiffrer les échanges entre le Pi et CouchDB.
+
+### Corrigé
+
+- `[couchdb] ca_file` était ignoré quand la variable d'environnement `REQUESTS_CA_BUNDLE` ou `CURL_CA_BUNDLE` était définie :
+  `requests` la faisait passer avant le certificat donné à la session. Le certificat est maintenant redonné à chaque requête.
+
+### Ajouté
+
+- Messages d'erreur TLS plus précis : adresse ou nom absent du certificat du serveur (`subjectAltName`), certificat expiré.
+- `docs/couchdb.md`, section 10 « Activer HTTPS pas à pas » : créer sa petite autorité de certification et le certificat du
+  serveur avec OpenSSL (commandes essayées), `[ssl]` de CouchDB sous Windows, pare-feu, vérification par `curl` et
+  `openssl s_client`, passage de todo en `https://` avec `ca_file`, fermeture du port 5984, Fauxton en HTTPS, renouvellement.
+- Tests : faux CouchDB en HTTPS (`tests/certs/`, certificats de test seulement).
+
 ## [4.73.0] - 2026-12-20
 
 **CouchDB : envoi automatique, surveillance et guide.** Dernier des trois groupes du chantier CouchDB.
@@ -2655,6 +2672,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.73.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.73.1
 [4.73.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.73.0
 [4.72.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.72.0
 [4.71.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.71.0

@@ -31,7 +31,7 @@ PREFIXE_USERS = "org.couchdb.user:"
 
 
 class FauxCouchDB:
-    def __init__(self, version="3.2.2", admins=None):
+    def __init__(self, version="3.2.2", admins=None, tls=False):
         self.version = version
         self.admins = dict(admins or {"admin": "admin-secret"})
         self.bases = {"_users": {"docs": {}, "securite": None}}
@@ -76,7 +76,14 @@ class FauxCouchDB:
                 self._traiter("POST")
 
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Gestionnaire)
-        self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
+        if tls:                             # HTTPS avec le certificat de test de tests/certs/ (autorité : ca.pem)
+            import ssl
+            from pathlib import Path
+            certs = Path(__file__).parent / "certs"
+            contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            contexte.load_cert_chain(certs / "serveur.pem", certs / "serveur.key")
+            self.http.socket = contexte.wrap_socket(self.http.socket, server_side=True)
+        self.url = f"{'https' if tls else 'http'}://127.0.0.1:{self.http.server_address[1]}"
         self.fil = threading.Thread(target=self.http.serve_forever, daemon=True)
         self.fil.start()
 
