@@ -95,3 +95,21 @@ def test_drop(pret, admin):
     r = pret("couchdb", "drop", "perso", "--yes", env=env(TODO_COUCHDB_INCLUDE=""))
     assert r.code == 0, r.texte
     assert admin.get(f"{URL}/{PREFIXE}perso", timeout=10).status_code == 404
+
+
+def test_push_ecrit_et_supprime(pret, admin):
+    """`validate_doc_update` réelle : le compte de todo crée, modifie et supprime des documents (4.72.0)."""
+    r = pret("-p", "perso", "add", "Envoyée au vrai CouchDB", "--format", "json", env=env())
+    ident = r.json()["tasks"][0]["id"]
+    d = pret("couchdb", "push", "--format", "json", env=env())
+    assert d.code == 0, d.texte
+    doc = admin.get(f"{URL}/{PREFIXE}perso/{ident}", timeout=10).json()
+    assert doc["type"] == "task" and doc["task"]["titre"] == "Envoyée au vrai CouchDB" and doc["location"] == "list"
+    assert pret("-p", "perso", "task", "edit", ident[:8], "--title", "Modifiée", env=env()).code == 0
+    assert pret("couchdb", "push", env=env()).code == 0
+    assert admin.get(f"{URL}/{PREFIXE}perso/{ident}", timeout=10).json()["task"]["titre"] == "Modifiée"
+    assert pret("-p", "perso", "task", "remove", ident[:8], env=env()).code == 0
+    assert pret("couchdb", "push", env=env()).code == 0
+    assert admin.get(f"{URL}/{PREFIXE}perso/{ident}", timeout=10).status_code == 404
+    d = pret("couchdb", "push", "--full", "--format", "json", env=env()).json()
+    assert d["ok"] is True and d["projects"][0]["sent"] == 0 and d["projects"][0]["deleted"] == 0

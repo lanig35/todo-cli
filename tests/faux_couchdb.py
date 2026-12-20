@@ -10,7 +10,12 @@ Il imite ce dont `todo couchdb …` se sert, avec les règles de CouchDB 3.x (do
   documents de conception ; refus : 403 `forbidden` ;
 - `validate_doc_update` : le faux serveur ne fait pas tourner de JavaScript ; il applique la règle des documents de todo (le nom
   du compte écrit dans la fonction, ou un administrateur du serveur), ce qui suffit à vérifier qu'elle est en place ;
-- révisions : `PUT` d'un document existant sans le bon `_rev` → 409 `conflict`.
+- révisions : `PUT` d'un document existant sans le bon `_rev` → 409 `conflict` ; un document supprimé (`_deleted`) garde sa
+  révision : il n'apparaît plus dans `_all_docs` sauf demandé par `keys` (`value.deleted`), et se recrée sans `_rev` ;
+- `POST /{db}/_all_docs` (`keys`), `GET /{db}/_all_docs?include_docs=true`, `POST /{db}/_bulk_docs` (réponse par document :
+  `ok`/`rev`, ou `error` `conflict` / `forbidden`).
+
+`refuser_ecriture` (ensemble d'identifiants) fait échouer ces documents dans `_bulk_docs` (`forbidden`), pour les tests d'erreur.
 
 Chaque requête est notée dans `requetes` (méthode, chemin, compte) pour les assertions.
 """
@@ -31,6 +36,7 @@ class FauxCouchDB:
         self.admins = dict(admins or {"admin": "admin-secret"})
         self.bases = {"_users": {"docs": {}, "securite": None}}
         self.requetes = []
+        self.refuser_ecriture = set()
         self.verrou = threading.Lock()
         serveur = self
 
@@ -150,7 +156,8 @@ class FauxCouchDB:
 
     def traiter(self, methode, chemin_brut, entete, corps):
         compte = self._compte(entete)
-        chemin = urlsplit(chemin_brut).path
+        morceaux_url = urlsplit(chemin_brut)
+        chemin, requete = morceaux_url.path, morceaux_url.query
         self.requetes.append((methode, unquote(chemin), compte[0] if compte else None))
         if compte is False:
             return 401, {"error": "unauthorized", "reason": "Name or password is incorrect."}
@@ -173,7 +180,77 @@ class FauxCouchDB:
         reste = "/".join(morceaux[1:])
         if reste == "_security":
             return self._securite(methode, base, compte, corps)
+        if reste in ("_all_docs", "_bulk_docs"):
+            if self._droits(base, compte) is None:
+                return 403, {"error": "forbidden", "reason": "You are not allowed to access this db."}
+            if reste == "_all_docs":
+                return self._tous_docs(base, corps, "include_docs=true" in requete)
+            if methode != "POST":
+                return 405, {"error": "method_not_allowed", "reason": "Only POST allowed"}
+            return self._lot(base, compte, (corps or {}).get("docs") or [])
         return self._document(methode, base, reste, compte, corps)
+
+    def _vivants(self, base):
+        return {i: d for i, d in self.bases[base]["docs"].items() if not d.get("_deleted")}
+
+    def _tous_docs(self, base, corps, avec_docs):
+        docs = self.bases[base]["docs"]
+        if corps and "keys" in corps:
+            lignes = []
+            for k in corps["keys"]:
+                d = docs.get(k)
+                if d is None:
+                    lignes.append({"key": k, "error": "not_found"})
+                elif d.get("_deleted"):
+                    lignes.append({"id": k, "key": k, "value": {"rev": d["_rev"], "deleted": True}, "doc": None})
+                else:
+                    ligne = {"id": k, "key": k, "value": {"rev": d["_rev"]}}
+                    if avec_docs:
+                        ligne["doc"] = dict(d)
+                    lignes.append(ligne)
+            return 200, {"total_rows": len(self._vivants(base)), "offset": 0, "rows": lignes}
+        lignes = []
+        for i, d in sorted(self._vivants(base).items()):
+            ligne = {"id": i, "key": i, "value": {"rev": d["_rev"]}}
+            if avec_docs:
+                ligne["doc"] = dict(d)
+            lignes.append(ligne)
+        return 200, {"total_rows": len(lignes), "offset": 0, "rows": lignes}
+
+    def _ecrire(self, base, ident, corps):
+        """Écrit un document (règles de révision) : (statut, réponse)."""
+        docs = self.bases[base]["docs"]
+        actuel = docs.get(ident)
+        vivant = actuel is not None and not actuel.get("_deleted")
+        if vivant and (corps or {}).get("_rev") != actuel["_rev"]:
+            return 409, {"error": "conflict", "reason": "Document update conflict."}
+        if not vivant and (corps or {}).get("_rev") and (actuel is None or corps["_rev"] != actuel["_rev"]):
+            return 409, {"error": "conflict", "reason": "Document update conflict."}
+        numero = int(actuel["_rev"].split("-")[0]) + 1 if actuel else 1
+        nouveau = dict(corps or {})
+        nouveau.update(_id=ident, _rev=f"{numero}-{uuid.uuid4().hex[:8]}")
+        if nouveau.get("_deleted"):
+            nouveau = {"_id": ident, "_rev": nouveau["_rev"], "_deleted": True}
+        docs[ident] = nouveau
+        return 201, {"ok": True, "id": ident, "rev": nouveau["_rev"]}
+
+    def _lot(self, base, compte, docs):
+        reponses = []
+        for doc in docs:
+            ident = doc.get("_id") or uuid.uuid4().hex
+            if ident in self.refuser_ecriture:
+                reponses.append({"id": ident, "error": "forbidden", "reason": "refusé pour le test"})
+                continue
+            if ident.startswith("_design/") and self._droits(base, compte) != "admin":
+                reponses.append({"id": ident, "error": "forbidden", "reason": "You are not a db or server admin."})
+                continue
+            refus = None if ident.startswith("_design/") else self._valider(base, compte, doc)
+            if refus:
+                reponses.append({"id": ident, **refus})
+                continue
+            statut, rep = self._ecrire(base, ident, doc)
+            reponses.append(rep if statut == 201 else {"id": ident, **rep})
+        return 201, reponses
 
     def _base(self, methode, base, compte):
         if methode == "PUT":
@@ -194,7 +271,8 @@ class FauxCouchDB:
             return 404, {"error": "not_found", "reason": "Database does not exist."}
         if self._droits(base, compte) is None:
             return 403, {"error": "forbidden", "reason": "You are not allowed to access this db."}
-        return 200, {"db_name": base, "doc_count": sum(1 for i in self.bases[base]["docs"] if not i.startswith("_design/"))}
+        return 200, {"db_name": base, "doc_count": len(self._vivants(base)),
+                     "doc_del_count": sum(1 for d in self.bases[base]["docs"].values() if d.get("_deleted"))}
 
     def _securite(self, methode, base, compte, corps):
         droits = self._droits(base, compte)
@@ -222,8 +300,8 @@ class FauxCouchDB:
                 return 403, {"error": "forbidden", "reason": "You are not allowed to access this db."}
         if methode == "GET":
             doc = docs.get(ident)
-            if doc is None:
-                return 404, {"error": "not_found", "reason": "missing"}
+            if doc is None or doc.get("_deleted"):
+                return 404, {"error": "not_found", "reason": "deleted" if doc else "missing"}
             return 200, self._sans_mdp(dict(doc)) if base == "_users" else dict(doc)
         if methode == "PUT":
             if ident.startswith("_design/") and droits != "admin":

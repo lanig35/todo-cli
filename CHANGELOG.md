@@ -3,6 +3,34 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.72.0] - 2026-12-20
+
+**CouchDB : l'envoi des tâches.** Deuxième des trois groupes du chantier CouchDB : `todo couchdb push` copie vers CouchDB ce qui a
+changé dans les projets retenus, depuis la machine de référence.
+
+### Ajouté
+
+- `todo couchdb push [PROJET…] [--full] [--dry-run]` (compte `todo`) : un document par tâche (`type: "task"`, `project`,
+  `location` `list`/`archive`, `task` avec tous ses champs, `todo` avec `rev`/`origine`/`maj`, `exported_at`, `exported_by`).
+  - **Incrémental** : suit `changes.jsonl` de chaque projet depuis le dernier envoi ; n'envoie que les tâches dont la version ou
+    l'emplacement a changé (`POST /{db}/_all_docs` pour les révisions, puis `_bulk_docs` par lots de `[couchdb] batch`, 200).
+  - **Suppressions** : tâche supprimée, ou déplacée vers un projet non retenu → document supprimé (`_deleted`) ; archivée →
+    `location: "archive"` ; rendue à la liste → `list`.
+  - **Relecture de tout le projet** : premier envoi, commande qui touche la base en bloc (entrée `resync`), journal purgé ou
+    désactivé, journal recréé, envoi précédent interrompu. `--full` compare en plus à ce que CouchDB contient vraiment (base
+    vidée ou modifiée à la main) et supprime les documents de tâche qui n'existent plus ici.
+  - **Point de reprise** `couchdb_<empreinte>.json` par projet (serveur + base ; versions envoyées, sans aucun contenu) : il
+    n'avance qu'une fois tout le projet envoyé ; après une erreur, le prochain envoi reprend au même point. Un conflit de
+    révision est retenté une fois.
+  - **Base absente** : erreur de ce projet (« lancez `todo couchdb init` »), les autres partent ; code de sortie 1.
+  - Chaque projet est lu sous un verrou partagé rendu avant le réseau : un serveur lent ne retient jamais les écritures.
+  - `--dry-run` : ce qui serait envoyé ou supprimé, sans requête au serveur (sauf avec `--full`) ni point de reprise écrit.
+- `todo couchdb status` : colonnes « Dernier envoi » et « En attente » (entrées du journal pas encore envoyées) ; la base
+  compte les tâches, sans le document de conception.
+- Réglage `[couchdb] batch`.
+- Tests : `tests/test_couchdb_push.py` (faux CouchDB : `_all_docs`, `_bulk_docs`, documents supprimés) ; `-m couchdb` : envoi,
+  modification et suppression contre un vrai CouchDB (la vraie `validate_doc_update` doit laisser passer le compte de todo).
+
 ## [4.71.0] - 2026-12-20
 
 **CouchDB : le connecteur.** Premier des trois groupes du chantier CouchDB : copier les tâches des projets choisis vers CouchDB,
@@ -2606,6 +2634,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.72.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.72.0
 [4.71.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.71.0
 [4.70.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.70.0
 [4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
