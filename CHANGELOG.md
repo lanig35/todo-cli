@@ -3,6 +3,28 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.67.0] - 2026-12-19
+
+**API REST : les notes.** La CLI savait modifier et supprimer une note (`todo note edit`, `note delete`) ; l'API ne pouvait
+qu'en ajouter une, par le champ `note` de `PATCH /tasks/{id}`. Quatre routes ferment l'écart.
+
+### Ajouté
+
+- **`GET /tasks/{id}/notes`** : les notes de la tâche, de la plus ancienne (n° 1) à la plus récente (`note list`).
+- **`POST /tasks/{id}/notes`** `{"texte": "…"}` : ajoute une note (`201`) ; la réponse donne `note`, `numero` et `total`.
+- **`PATCH /tasks/{id}/notes/{numero}`** `{"texte": "…"}` : corrige le texte ; la date d'origine est gardée et `modifiee` s'ajoute.
+- **`DELETE /tasks/{id}/notes/{numero}`** : supprime la note (les suivantes sont renumérotées) ; la réponse donne `supprimee`.
+- Les écritures acceptent `If-Match` et `?project=` comme les autres routes ; un numéro inconnu répond `404`
+  (`invalid_note_number`), un texte vide ou de plus de 500 caractères `422` (`empty_note`, `note_too_long`). Routes décrites dans
+  `openapi.json` (étiquette « Notes »).
+- **`todo note add | edit | delete --format json`** rend désormais l'objet d'écriture habituel (`ok`, `action`, `tasks`,
+  `errors`), avec en plus `operation` (`add`, `edit`, `delete`), `numero` et `total`.
+
+### Compatibilité
+
+- La sortie JSON de `note add | edit | delete` reste un sur-ensemble de l'ancienne : `id`, `titre`, `note` (ou `supprimee`) et
+  `total` y sont toujours. `note list --format json` ne change pas.
+
 ## [4.66.0] - 2026-12-19
 
 **Connecteurs : états et temps de travail.** Dernière étape du cycle de vie des tâches : le webhook entrant sait annuler,
@@ -2498,6 +2520,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.11.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.11.0
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
 [4.66.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.66.0
+[4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
 [4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0
 [4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0

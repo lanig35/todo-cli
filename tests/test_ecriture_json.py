@@ -188,3 +188,24 @@ def test_journal_inchange(v):
     env = {"TODO_LOG_TARGET": "file", "TODO_LOG_LEVEL": "info"}
     v("done", "a1", "--format", "json", env=env)
     assert any(l.startswith("INFO done") for l in v.journal())
+
+
+def test_note_ecriture_en_json(v):
+    """`note add / edit / delete --format json` : l'objet d'écriture, plus les clés historiques (id, titre, note, total)."""
+    r = v("note", "add", "a1", "première", "--format", "json")
+    o = objet(r)
+    assert r.code == 0 and o["ok"] is True and o["action"] == "note" and o["operation"] == "add" and o["count"] == 1
+    assert (o["id"], o["titre"], o["numero"], o["total"]) == (o["tasks"][0]["id"], "Rapport", 1, 1)
+    assert o["note"]["texte"] == "première" and o["tasks"][0]["notes"][0]["texte"] == "première"
+    o = objet(v("note", "edit", "a1", "1", "corrigée", "--format", "json"))
+    assert o["operation"] == "edit" and o["note"]["texte"] == "corrigée" and o["note"]["modifiee"]
+    o = objet(v("note", "delete", "a1", "1", "--format", "json"))
+    assert o["operation"] == "delete" and o["supprimee"]["texte"] == "corrigée" and o["total"] == 0 and o["tasks"][0]["notes"] == []
+    r = v("note", "delete", "a1", "3", "--format", "json")
+    assert r.code == 1 and objet(r)["ok"] is False and objet(r)["errors"] == ["invalid_note_number"]
+
+
+def test_note_list_reste_une_lecture(v):
+    v("note", "add", "a1", "une")
+    o = objet(v("note", "list", "a1", "--format", "json"))
+    assert set(o) == {"id", "titre", "notes"} and o["notes"][0]["texte"] == "une"
