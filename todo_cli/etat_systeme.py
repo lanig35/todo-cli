@@ -184,6 +184,14 @@ def _redis():
     return {"actif": True, "serveur": description()}
 
 
+def _couchdb():
+    """CouchDB (4.71.0) : sans se connecter ; `todo couchdb status` le fait."""
+    if not reglages.obtenir("couchdb", "enabled"):
+        return {"actif": False, "serveur": "", "machine_reference": None, "projets": []}
+    from .couchdb_todo import resume_etat
+    return resume_etat()
+
+
 def _connecteurs():
     r = reglages.obtenir
     webhook = r("hooks", "webhook_url")
@@ -198,6 +206,7 @@ def _connecteurs():
         "amqp": {"actif": r("amqp", "enabled"),
                  "serveur": masquer_url(amqp_url) if amqp_url else _hote_port(amqp_hote, r("amqp", "port"))},
         "redis": _redis(),
+        "couchdb": _couchdb(),
         "ia": {"actif": r("ai", "enabled"), "modele": r("ai", "model"), "voie": r("ai", "via")},
         "imap": {"configure": bool(r("inbox", "imap_host")), "serveur": r("inbox", "imap_host")},
     }
@@ -278,6 +287,10 @@ def commande_etat(fmt="text"):
     ligne("MQTT", (f"{m['serveur']}{'' if m['actif'] else ' (coupé)'}, {m['file']['en_attente']} en attente" if m["configure"] else "non configuré"))
     ligne("RabbitMQ", f"actif, {k['amqp']['serveur']}" if k["amqp"]["actif"] else "inactif")
     ligne("Redis", f"actif, {k['redis']['serveur']}" if k["redis"]["actif"] else "inactif")
+    cd = k["couchdb"]
+    ligne("CouchDB", (f"actif, {cd['serveur']}, {len(cd['projets'])} projet(s) retenu(s)"
+                      + ("" if cd["machine_reference"] else " — pas la machine de référence ([couchdb] machine)"))
+          if cd["actif"] else "inactif")
     ligne("IA", f"active ({k['ia']['modele']}, {k['ia']['voie']})" if k["ia"]["actif"] else "inactive")
     ligne("Relève IMAP", k["imap"]["serveur"] or "non configurée")
     if etat["synchro"]:

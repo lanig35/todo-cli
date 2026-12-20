@@ -3,6 +3,38 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.71.0] - 2026-12-20
+
+**CouchDB : le connecteur.** Premier des trois groupes du chantier CouchDB : copier les tâches des projets choisis vers CouchDB,
+à sens unique, depuis la seule machine de référence (celle de `todo serve`). Cette version pose les réglages, les comptes, les
+bases et leur sécurité ; l'envoi des tâches (`todo couchdb push`) vient avec la suivante.
+
+### Ajouté
+
+- **Réglages `[couchdb]`** (désactivé par défaut) : `url`, `username` (`todo`), `password` (ou `TODO_COUCHDB_PASSWORD`, ou
+  `password_file`), `admin_username`, `reader_username` (`todo-lecteur`), `ca_file` (certificat auto-signé), `timeout`,
+  `db_prefix` (`todo-`), `machine`, `include`, `exclude`. Extra `couchdb` (`requests`), importé seulement par les commandes
+  `todo couchdb …`.
+- **Projets retenus** : `include` (noms ou motifs `travail-*` séparés par des virgules ; **vide = aucun**, `*` = tous), moins
+  `exclude`, qui l'emporte.
+- **Machine de référence** : `[couchdb] machine` doit valoir l'identifiant de cette machine (`todo admin status`, ligne
+  « Machine ») ; `init` et `drop` refusent ailleurs (`not_reference_machine`).
+- `todo couchdb status` : connexion avec le compte de todo, version du serveur, rôles, machine de référence, et pour chaque
+  projet : retenu ou non, base présente (nombre de documents) ou absente, sécurité conforme, vues à jour.
+- `todo couchdb init [--reader NOM] [--dry-run]` (mot de passe de l'administrateur du serveur demandé, ou
+  `TODO_COUCHDB_ADMIN_PASSWORD`, **jamais enregistré**) : comptes `todo` (rôle `todo`) et lecteur (rôle `todo_lecteur`, mot de
+  passe demandé à la création ou `TODO_COUCHDB_READER_PASSWORD`) dans `_users` ; une base `<préfixe><projet>` par projet
+  retenu ; sa sécurité (`todo` administrateur et membre, rôle `todo_lecteur` membre ; ce qui a été ajouté à la main est gardé) ;
+  son document `_design/todo` (vues par statut, état, échéance, tag, emplacement, et `validate_doc_update` qui réserve
+  l'écriture au compte de todo). Idempotent ; signale les bases du préfixe qui ne correspondent plus à un projet retenu.
+  `--dry-run` montre tout, sans `requests` ni serveur.
+- `todo couchdb drop PROJET [--yes]` : supprime la base d'un projet qui n'est plus retenu (administrateur du serveur).
+- `admin status`, la page Système et `GET /api/v1/system` montrent le connecteur (adresse, projets retenus, machine de
+  référence), **sans se connecter** ; `admin doctor` signale `requests` absent, une adresse ou un préfixe invalides, un mot de
+  passe manquant, une machine qui n'est pas la référence, aucun projet retenu. `config show` masque le mot de passe.
+- Tests : faux serveur CouchDB (HTTP local, `tests/faux_couchdb.py`) ; `-m couchdb` contre un vrai CouchDB
+  (`TODO_TEST_COUCHDB_URL`, `TODO_TEST_COUCHDB_ADMIN`).
+
 ## [4.70.0] - 2026-12-19
 
 **API REST : pièces jointes, archive et vues.** Dernier des quatre groupes qui comblaient les écarts entre la CLI et l'API.
@@ -2574,6 +2606,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.71.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.71.0
 [4.70.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.70.0
 [4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
 [4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0

@@ -399,7 +399,7 @@ def analyser_environnement():
     url = reglages.obtenir("hooks", "webhook_url")
     if url and not _url_http(url):
         c.append(constat("avertissement", "invalid_webhook_url", f"[hooks] webhook_url : adresse invalide : {url}", "environnement"))
-    return c + _ia() + _amqp() + _redis()
+    return c + _ia() + _amqp() + _redis() + _couchdb()
 
 
 def _amqp():
@@ -408,6 +408,14 @@ def _amqp():
     from . import amqp
     return [constat("avertissement", code, message if message.startswith("[amqp]") else f"[amqp] {message}", "environnement")
             for code, message in amqp.constats_diagnostic()]
+
+
+def _couchdb():
+    """Section [couchdb], si le connecteur est activé : requests installé, adresse, préfixe, mot de passe, machine de référence,
+    projets retenus (sans se connecter : `todo couchdb status` le fait)."""
+    from . import couchdb_todo
+    return [constat("avertissement", code, message if message.startswith("[couchdb]") else f"[couchdb] {message}", "environnement")
+            for code, message in couchdb_todo.constats_diagnostic()]
 
 
 def _redis():
