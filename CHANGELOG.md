@@ -3,6 +3,26 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.70.0] - 2026-12-19
+
+**API REST : pièces jointes, archive et vues.** Dernier des quatre groupes qui comblaient les écarts entre la CLI et l'API.
+
+### Ajouté
+
+- **Pièces jointes** : `GET` · `POST /tasks/{id}/attachments` (téléversement `multipart/form-data` : `fichier`, `commentaire`),
+  `GET` · `DELETE /tasks/{id}/attachments/{numero}`. Taille limitée par `[attachments] max_size` (`413`
+  `attachment_too_large`) ; le téléchargement part toujours en pièce jointe (`application/octet-stream`, `nosniff`). Les écritures
+  acceptent `If-Match` et rendent l'`ETag` de la tâche. Pas de lien vers un chemin du serveur (`--link` n'est pas exposé).
+- **Archive** : `POST /archive` (`archive add` : `ids`, ou toutes les terminées, filtrables par `older_than` et `tags`),
+  `POST /archive/restore` (`ids`), `POST /archive/purge` (`ids` ou `older_than`, jamais toute l'archive : `422`
+  `selection_required`). Réponse : l'objet d'écriture habituel (`operation` = `add` ou `purge`).
+- **Vues** : `POST /views` (`{"nom", "args": ["list", "--prio", "high"], "replace"}` : `201`, `200` si remplacée, `409`
+  `view_exists`, `422` `invalid_view` si ce n'est pas une commande de lecture), `PATCH /views/{nom}` (`{"nom": "nouveau"}`),
+  `DELETE /views/{nom}`.
+- **CLI** : `archive add`, `archive restore` et `archive purge` acceptent `--format json` (l'objet d'écriture habituel sur
+  stdout, les messages sur stderr) ; `archive list --format json` ne change pas.
+- Routes décrites dans `openapi.json` (étiquettes « Pièces jointes » et « Archive »).
+
 ## [4.69.0] - 2026-12-19
 
 **API REST : annuler.** `todo undo` existait en CLI et dans l'interface web (bouton « Annuler ») ; pas dans l'API.
@@ -2554,6 +2574,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.70.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.70.0
 [4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
 [4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0
 [4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0

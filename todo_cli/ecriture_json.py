@@ -23,7 +23,7 @@ from . import config, dependances, etapes, journal
 from .stockage import _normaliser_tache
 
 COMMANDES = ("add", "edit", "revert", "done", "undone", "start", "unstart", "pause", "resume", "cancel", "log", "remaining", "remove", "move", "postpone", "inbox_add", "inbox_file", "inbox_mail", "inbox_clear",
-             "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove", "note")
+             "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove", "note", "archive", "unarchive")
 
 _etat = {"actif": False, "stdout": None, "extras": {}}
 
@@ -34,6 +34,8 @@ def demande(args):
         return False                     # `task log ID` sans durée : une lecture (le journal), pas une écriture
     if getattr(args, "commande", None) == "note" and not (args.texte or args.edit is not None or args.delete is not None):
         return False                     # `note list` : une lecture
+    if getattr(args, "commande", None) == "archive" and (args.lister or args.search is not None):
+        return False                     # `archive list` : une lecture
     return (getattr(args, "commande", None) in COMMANDES and getattr(args, "format", None) == "json"
             and not getattr(args, "dry_run", False))
 
