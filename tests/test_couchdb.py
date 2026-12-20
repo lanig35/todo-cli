@@ -362,7 +362,8 @@ def test_admin_status_sans_connexion(projets, couch):
     r = projets("admin", "status", "--format", "json", env=env(couch))
     assert r.code == 0, r.texte
     c = r.json()["connecteurs"]["couchdb"]
-    assert c == {"actif": True, "serveur": couch.url, "machine_reference": True, "projets": ["perso", "travail-a"]}
+    assert c == {"actif": True, "serveur": couch.url, "machine_reference": True, "projets": ["perso", "travail-a"],
+                 "dernier_envoi": None, "heures": None, "ancien": True}                 # jamais envoyé : ancien
     texte = projets("admin", "status", "--format", "text", env=env(couch, TODO_COUCHDB_MACHINE="autre")).sortie
     assert "CouchDB" in texte and "2 projet(s) retenu(s)" in texte and "pas la machine de référence" in texte
     inactif = projets("admin", "status", "--format", "json", env=env(couch, TODO_COUCHDB_ENABLED=None)).json()

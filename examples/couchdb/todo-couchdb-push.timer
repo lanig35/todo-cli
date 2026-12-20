@@ -1,0 +1,20 @@
+# Envoi périodique vers CouchDB sans processus permanent : toutes les 15 minutes, et peu après le démarrage.
+# Sur la machine de référence (celle de `todo serve`), avec le même utilisateur :
+#
+#   mkdir -p ~/.config/systemd/user
+#   cp todo-couchdb-push.service todo-couchdb-push.timer ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now todo-couchdb-push.timer
+#   systemctl --user list-timers todo-couchdb-push.timer
+#   journalctl --user -u todo-couchdb-push.service      # résultat des envois
+#
+# Pour que le timer tourne sans session ouverte (Pi sans écran) : sudo loginctl enable-linger $USER
+[Unit]
+Description=todo-cli : envoi périodique vers CouchDB
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=15min
+Unit=todo-couchdb-push.service
+
+[Install]
+WantedBy=timers.target
