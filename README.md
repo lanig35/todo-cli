@@ -1168,7 +1168,13 @@ todo couchdb drop ancien-projet      # supprimer la base d'un projet qui n'est p
   envoyé : après une erreur, le prochain envoi reprend au même point. Une base absente est signalée (« lancez
   `todo couchdb init` ») sans empêcher les autres projets de partir. Chaque projet est lu sous un verrou partagé rendu avant
   d'aller sur le réseau : un serveur lent ne retient jamais les écritures.
-- `init`, `push` et `drop` refusent de s'exécuter ailleurs que sur la machine de `[couchdb] machine`. `admin status` et la page Système
+- `init`, `push` et `drop` refusent de s'exécuter ailleurs que sur la machine de `[couchdb] machine`.
+- **Envoi automatique** (4.73.0) : timer systemd ou crontab dans [`examples/couchdb/`](examples/couchdb/) ; `todo reminder check`
+  signale un dernier envoi complet plus vieux que `[couchdb] stale_after` heures (24), `admin status` et la page Système en
+  donnent la date.
+
+Guide complet (préparation du serveur, sécurité, vues, Fauxton, dépannage, migration de CouchDB 3.2 vers 3.5) :
+[`docs/couchdb.md`](docs/couchdb.md). `admin status` et la page Système
   montrent le connecteur sans se connecter ; `admin doctor` signale un réglage incomplet ; `config show` masque le mot de passe.
 
 ### API REST

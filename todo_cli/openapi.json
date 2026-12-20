@@ -6539,6 +6539,20 @@
                       "type": "string"
                     },
                     "description": "Projets retenus ([couchdb] include moins exclude)."
+                  },
+                  "dernier_envoi": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Plus ancien des derniers envois complets des projets retenus (ISO) ; null si l'un n'a jamais été envoyé."
+                  },
+                  "heures": {
+                    "type": "number",
+                    "nullable": true,
+                    "description": "Âge de ce dernier envoi, en heures."
+                  },
+                  "ancien": {
+                    "type": "boolean",
+                    "description": "Au-delà de [couchdb] stale_after heures (4.73.0)."
                   }
                 }
               },

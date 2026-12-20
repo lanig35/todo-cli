@@ -277,6 +277,30 @@ def _ligne_synchro(sync):
     return f" {couleurs.CLR_DIM}🔄 Dernière synchronisation {quand} ({lieu}){couleurs.CLR_RESET}"
 
 
+# --------------------------------------------------------------------------- CouchDB (4.73.0)
+def envoi_couchdb(maintenant=None):
+    """Dernier envoi complet du projet courant vers CouchDB, ou None si ce n'est pas à surveiller ici (connecteur inactif,
+    autre machine que la référence, projet non retenu). Sans réseau. `{"last_push", "hours", "stale"}`."""
+    if not reglages.obtenir("couchdb", "enabled"):
+        return None
+    from . import couchdb_todo
+    attendue = couchdb_todo.machine_attendue()
+    projet = config.projet()
+    if not attendue or attendue != couchdb_todo.machine_ici() or couchdb_todo.decision(projet) != "retenu":
+        return None
+    f = couchdb_todo.fraicheur([projet], maintenant)
+    return {"project": projet, "last_push": f["oldest"], "hours": f["hours"], "stale": f["stale"]}
+
+
+def _ligne_couchdb(envoi):
+    """La ligne d'alerte « envoi vers CouchDB ancien » ; '' s'il n'y a rien à signaler (on ne la montre qu'en alerte)."""
+    if not envoi or not envoi["stale"]:
+        return ""
+    quand = f"il y a {duree_ecoulee(envoi['hours'])}" if envoi["hours"] is not None else "jamais"
+    return (f" {couleurs.CLR_DEL}⚠️  Dernier envoi vers CouchDB : {quand}{couleurs.CLR_RESET} "
+            f"{couleurs.CLR_DIM}(cron ou timer en panne ? → todo couchdb push){couleurs.CLR_RESET}")
+
+
 # --------------------------------------------------------------------------- commande
 def _taches_json(taches, aujourdhui):
     """Les tâches telles que `list --format json` les décrit, plus `jours_restants` (négatif = en retard)."""
@@ -309,6 +333,7 @@ def rappel_json(bientot=0):
         "aujourdhui": _taches_json(du_jour, aujourdhui),
         "a_venir": _taches_json(a_venir, aujourdhui),
         "synchronisation": synchronisation(),
+        "couchdb": envoi_couchdb(),
     }
 
 
@@ -355,6 +380,7 @@ def rappeler(limite=5, bientot=0, une_fois_par_jour=False, ecrire_statut=False, 
     sync = synchronisation()
     if sync and (texte or sync["ancienne"]):          # discrète avec le rappel ; seule, uniquement pour signaler une synchronisation ancienne
         texte = "\n".join(x for x in (texte, _ligne_synchro(sync)) if x)
+    texte = "\n".join(x for x in (texte, _ligne_couchdb(envoi_couchdb())) if x)     # seulement en alerte
     if not texte:
         return
     if une_fois_par_jour:

@@ -424,6 +424,9 @@ REGLAGES = (
             "Secondes d'attente au plus pour chaque requête vers CouchDB.", minimum=1),
     Reglage("couchdb", "batch", "int", 200,
             "Documents envoyés par requête par `todo couchdb push` (_bulk_docs).", minimum=1, maximum=5000),
+    Reglage("couchdb", "stale_after", "int", 24,
+            "Heures après lesquelles `todo reminder` et `admin status` signalent que le dernier envoi complet vers CouchDB est ancien "
+            "(sur la machine de référence, projets retenus) ; 0 = pas d'alerte.", minimum=0),
     Reglage("couchdb", "db_prefix", "texte", "todo-",
             "Début du nom des bases : une base <préfixe><projet> par projet retenu (une minuscule d'abord, puis minuscules, "
             "chiffres, - et _)."),

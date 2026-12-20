@@ -3,6 +3,27 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.73.0] - 2026-12-20
+
+**CouchDB : envoi automatique, surveillance et guide.** Dernier des trois groupes du chantier CouchDB.
+
+### Ajouté
+
+- `examples/couchdb/` : `todo-couchdb-push.timer` + `todo-couchdb-push.service` (un envoi toutes les 15 minutes, service
+  utilisateur systemd) et `crontab.txt` (`flock`, plus un `--full` hebdomadaire), avec leur README.
+- Réglage `[couchdb] stale_after` (heures, 24 ; 0 = pas d'alerte) : `todo reminder check` affiche une alerte quand le dernier
+  envoi complet du projet courant est plus ancien (sur la machine de référence, projet retenu) ; clé `couchdb` dans le JSON du
+  rappel.
+- `todo admin status`, la page Système et `GET /api/v1/system` : date du plus ancien des derniers envois complets des projets
+  retenus (`dernier_envoi`, `heures`, `ancien`), toujours sans se connecter.
+- `docs/couchdb.md` : principe, préparation du serveur, réglages, comptes et sécurité, envoi, automatisation et surveillance,
+  documents et vues (exemples `curl`), Fauxton, dépannage, **migration de CouchDB 3.2 vers 3.5 sous Windows**.
+
+### Modifié
+
+- Le point de reprise de `couchdb push` retient à part la date du dernier envoi **complet** (`derniere_reussie`) : un envoi en
+  erreur ne la fait plus avancer (`status` et les alertes s'en servent). Les points de la 4.72.0 sont relus tels quels.
+
 ## [4.72.0] - 2026-12-20
 
 **CouchDB : l'envoi des tâches.** Deuxième des trois groupes du chantier CouchDB : `todo couchdb push` copie vers CouchDB ce qui a
@@ -2634,6 +2655,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.73.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.73.0
 [4.72.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.72.0
 [4.71.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.71.0
 [4.70.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.70.0

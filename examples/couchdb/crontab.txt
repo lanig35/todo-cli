@@ -1,0 +1,11 @@
+# Envoi vers CouchDB par cron, sur la machine de référence (celle de `todo serve`). À adapter, puis `crontab -e`.
+# cron n'a pas votre PATH ni vos variables : chemin complet de `todo`. Le mot de passe du compte `todo` est lu dans le fichier de
+# [couchdb] password_file (lisible par vous seul), jamais en argument. `flock -n` évite deux envois en même temps ; la sortie
+# n'est écrite (et donc envoyée par cron à MAILTO) qu'en cas d'erreur.
+MAILTO=vous@example.org
+
+# Toutes les 15 minutes : les projets retenus ([couchdb] include, moins exclude)
+*/15 * * * *  flock -n /tmp/todo-couchdb.lock /home/vous/.local/bin/todo couchdb push >/dev/null
+
+# Une fois par semaine, la nuit : comparer à ce que CouchDB contient vraiment (rattrape une base modifiée à la main)
+17 3 * * 0    flock /tmp/todo-couchdb.lock /home/vous/.local/bin/todo couchdb push --full >/dev/null

@@ -1,0 +1,13 @@
+# Un envoi vers CouchDB (todo couchdb push), lancé par todo-couchdb-push.timer, sur la machine de référence.
+# Installation : voir todo-couchdb-push.timer. Le mot de passe du compte `todo` est dans le fichier de [couchdb] password_file ;
+# si vous préférez la variable TODO_COUCHDB_PASSWORD, mettez-la dans ~/.config/todo/couchdb.env (droits 600) et décommentez
+# EnvironmentFile.
+[Unit]
+Description=todo-cli : un envoi des tâches vers CouchDB
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# EnvironmentFile=%h/.config/todo/couchdb.env
+ExecStart=%h/.local/bin/todo couchdb push

@@ -710,15 +710,19 @@ def lire_point(fichier):
         if not (isinstance(v, list) and len(v) == 4 and v[3] in ("list", "archive")):
             return None
         envoyes[i] = tuple(v)
-    return {"last_seq": seq, "envoyes": envoyes, "derniere": brut.get("derniere"), "relire": bool(brut.get("relire"))}
+    reussie = brut["derniere_reussie"] if "derniere_reussie" in brut else brut.get("derniere")     # point de la 4.72.0
+    return {"last_seq": seq, "envoyes": envoyes, "derniere": brut.get("derniere"), "relire": bool(brut.get("relire")),
+            "derniere_reussie": reussie if isinstance(reussie, str) else None}
 
 
-def _ecrire_point(fichier, url, projet, last_seq, envoyes, relire=False):
+def _ecrire_point(fichier, url, projet, last_seq, envoyes, relire=False, reussie=None):
+    """`reussie` : date du dernier envoi complet (celle de maintenant si l'envoi a réussi, sinon la précédente)."""
     import time
     temporaire = f"{fichier}.tmp"
+    maintenant = time.strftime("%Y-%m-%dT%H:%M:%S")
     with open(temporaire, "w", encoding="utf-8") as f:
         json.dump({"url": url.rstrip("/"), "database": nom_base(projet), "last_seq": last_seq, "relire": relire,
-                   "derniere": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                   "derniere": maintenant, "derniere_reussie": maintenant if reussie is True else reussie,
                    "envoyes": {i: list(v) for i, v in sorted(envoyes.items()) if v and len(v) == 4}}, f, ensure_ascii=False, indent=1)
     os.replace(temporaire, fichier)
 
@@ -938,7 +942,8 @@ def _pousser(client, projet, base, fichier, point, inst, raison, simulation, res
         resultat["errors"] = echecs
     resultat["ok"] = not resultat["errors"]
     nouveau_seq = inst["derniere"] if resultat["ok"] else (point or {}).get("last_seq", 0)
-    _ecrire_point(fichier, client.url, projet, nouveau_seq, envoyes, relire=raison is not None and not resultat["ok"])
+    _ecrire_point(fichier, client.url, projet, nouveau_seq, envoyes, relire=raison is not None and not resultat["ok"],
+                  reussie=True if resultat["ok"] else (point or {}).get("derniere_reussie"))
     resultat["pending"] = max(0, inst["derniere"] - nouveau_seq)
     return resultat
 
@@ -951,7 +956,7 @@ def _base_absente(resultat):
 
 
 def retard(projet):
-    """`(entrées du journal non envoyées ou None si jamais envoyé, date du dernier envoi réussi ou None)`, sans réseau."""
+    """`(entrées du journal non envoyées ou None si jamais envoyé, date du dernier envoi complet ou None)`, sans réseau."""
     from . import changements
     try:
         point = lire_point(fichier_point(projet))
@@ -960,7 +965,32 @@ def retard(projet):
     if point is None:
         return None, None
     derniere = changements.derniere_sequence(config.dossier_du_projet(projet))
-    return max(0, derniere - point["last_seq"]), point.get("derniere")
+    return max(0, derniere - point["last_seq"]), point.get("derniere_reussie")
+
+
+def fraicheur(projets=None, maintenant=None):
+    """Âge du dernier envoi complet, sans réseau : `{"oldest": ISO|None, "hours": float|None, "stale": bool, "projects": {...}}`
+    pour les projets retenus (ou `projets`). `oldest` est le plus ancien des derniers envois (un projet jamais envoyé compte
+    comme infiniment ancien : `hours` None) ; `stale` vrai au-delà de `[couchdb] stale_after` heures (0 : jamais)."""
+    from datetime import datetime
+    maintenant = maintenant or datetime.now()
+    projets = projets_retenus() if projets is None else projets
+    par_projet, ages = {}, []
+    for p in projets:
+        _, quand = retard(p)
+        try:
+            age = (maintenant - datetime.fromisoformat(quand)).total_seconds() / 3600 if quand else None
+        except ValueError:
+            age = None
+        par_projet[p] = {"last_push": quand, "hours": round(age, 2) if age is not None else None}
+        ages.append((age, quand))
+    if not ages:
+        return {"oldest": None, "hours": None, "stale": False, "projects": {}}
+    jamais = [a for a in ages if a[0] is None]
+    age, quand = jamais[0] if jamais else max(ages, key=lambda a: a[0])
+    limite = reglages.obtenir("couchdb", "stale_after")
+    return {"oldest": quand, "hours": round(age, 2) if age is not None else None,
+            "stale": bool(limite) and (age is None or age > limite), "projects": par_projet}
 
 
 def commande_pousser(projets=None, complet=False, simulation=False, fmt="text"):
@@ -1038,10 +1068,12 @@ def commande_pousser(projets=None, complet=False, simulation=False, fmt="text"):
 def resume_etat():
     """Pour `admin status` et la page Système : sans se connecter (la page ne doit pas attendre le serveur)."""
     if not actif():
-        return {"actif": False, "serveur": "", "machine_reference": None, "projets": []}
+        return {"actif": False, "serveur": "", "machine_reference": None, "projets": [], "dernier_envoi": None,
+                "heures": None, "ancien": False}
     attendue = machine_attendue()
+    f = fraicheur()
     return {"actif": True, "serveur": description(), "machine_reference": bool(attendue) and attendue == machine_ici(),
-            "projets": projets_retenus()}
+            "projets": projets_retenus(), "dernier_envoi": f["oldest"], "heures": f["hours"], "ancien": f["stale"]}
 
 
 def constats_diagnostic():

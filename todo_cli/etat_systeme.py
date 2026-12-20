@@ -187,7 +187,8 @@ def _redis():
 def _couchdb():
     """CouchDB (4.71.0) : sans se connecter ; `todo couchdb status` le fait."""
     if not reglages.obtenir("couchdb", "enabled"):
-        return {"actif": False, "serveur": "", "machine_reference": None, "projets": []}
+        return {"actif": False, "serveur": "", "machine_reference": None, "projets": [], "dernier_envoi": None,
+                "heures": None, "ancien": False}
     from .couchdb_todo import resume_etat
     return resume_etat()
 
@@ -288,7 +289,12 @@ def commande_etat(fmt="text"):
     ligne("RabbitMQ", f"actif, {k['amqp']['serveur']}" if k["amqp"]["actif"] else "inactif")
     ligne("Redis", f"actif, {k['redis']['serveur']}" if k["redis"]["actif"] else "inactif")
     cd = k["couchdb"]
-    ligne("CouchDB", (f"actif, {cd['serveur']}, {len(cd['projets'])} projet(s) retenu(s)"
+    if cd["actif"] and cd["projets"]:
+        envoi = (f", dernier envoi complet le {cd['dernier_envoi'].replace('T', ' ')}" if cd["dernier_envoi"]
+                 else ", jamais envoyé") + (" (ancien : todo couchdb push)" if cd["ancien"] else "")
+    else:
+        envoi = ""
+    ligne("CouchDB", (f"actif, {cd['serveur']}, {len(cd['projets'])} projet(s) retenu(s){envoi}"
                       + ("" if cd["machine_reference"] else " — pas la machine de référence ([couchdb] machine)"))
           if cd["actif"] else "inactif")
     ligne("IA", f"active ({k['ia']['modele']}, {k['ia']['voie']})" if k["ia"]["actif"] else "inactive")
