@@ -3,6 +3,19 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.69.0] - 2026-12-19
+
+**API REST : annuler.** `todo undo` existait en CLI et dans l'interface web (bouton « Annuler ») ; pas dans l'API.
+
+### Ajouté
+
+- **`POST /undo`** `{"last_seq": 42}` : annule la dernière modification du projet (`?project=NOM`, sinon le projet du serveur) ;
+  un second appel la rétablit. Le `last_seq` est celui de `GET /changes` (ou celui que l'appel précédent renvoie) : si le journal
+  a avancé depuis (autre client, CLI, TUI, synchronisation), `412` `precondition_failed` avec le `last_seq` actuel dans
+  `result`, et rien n'est annulé. `409` `changes_disabled` si `[changes] enabled` est faux, `409` `nothing_to_undo` sans état
+  antérieur. Réponse : `{ok, action, project, last_seq, message}`.
+- Route décrite dans `openapi.json` (étiquette « Annuler »).
+
 ## [4.68.0] - 2026-12-19
 
 **API REST : les projets.** Seule la liste des projets existait dans l'API ; sans création, un `POST /tasks/{id}/move` vers un
@@ -2540,6 +2553,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.66.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.66.0
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
+[4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
 [4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
 [4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0
 [4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0

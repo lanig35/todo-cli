@@ -1159,6 +1159,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `DELETE /tasks/ID/time/N` | supprime l'entrée n°N du journal du temps |
 | `PUT /tasks/ID/remaining` | saisit le reste à faire : `{"reste": 60}` ou `{"reste": "1h"}` (0 accepté) ; gardé dans `reste_historique` |
 | `POST /tasks/ID/steps` | ajoute à la checklist : `{"texte": "…"}` ou `{"etapes": ["…", "…"]}` (20 au plus, lot tout ou rien) → `201` |
+| `POST /undo` | annule la dernière modification du projet (`undo`) ; un second appel la rétablit. Corps `{"last_seq": N}` (celui de `GET /changes`) : `412` si le journal a avancé depuis |
 | `POST /projects` · `GET` · `PATCH` · `DELETE /projects/NOM` | gérer les projets (`project create`, `describe`, `rename`, `delete`) : `{"nom": "travail", "description": "…"}` ; `PATCH` renomme (`{"nom": "pro"}`) **ou** décrit (`{"description": "…"}`, `null` l'efface) ; `DELETE` met le projet à la corbeille (`?force=1` s'il contient des tâches ; jamais `default` ni le projet courant) |
 | `GET` · `POST /tasks/ID/notes` · `PATCH` · `DELETE /tasks/ID/notes/N` | notes d'une tâche (`note list`, `add`, `edit`, `delete`) : `{"texte": "…"}`, `N` = numéro (1 = la plus ancienne) ; la date d'une note corrigée est gardée (`modifiee`) ; écritures avec `ETag` / `If-Match` |
 | `POST /tasks/ID/steps/N/done` `undone` `move` · `PATCH` · `DELETE /tasks/ID/steps/N` | cocher, décocher, déplacer (`{"to": 1}`), modifier (`{"texte": "…"}`), supprimer ; `N` = numéro ou identifiant stable (`s3`) ; rendent la tâche, `progression` et `ETag` (`If-Match` accepté) |

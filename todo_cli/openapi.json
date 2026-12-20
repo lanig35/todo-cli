@@ -52,6 +52,10 @@
     {
       "name": "Projets",
       "description": "Gérer les listes de tâches (projets) : créer, décrire, renommer, supprimer. La lecture (`GET /projects`) est avec les compteurs. Choisir le projet d'une requête se fait par `?project=NOM`, jamais dans le corps ; le projet courant du serveur (`todo project use`) n'est pas modifiable par l'API."
+    },
+    {
+      "name": "Annuler",
+      "description": "Annuler la dernière modification d'un projet (ou la rétablir)."
     }
   ],
   "paths": {
@@ -4201,6 +4205,75 @@
           }
         }
       }
+    },
+    "/undo": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Annuler"
+        ],
+        "operationId": "undo",
+        "summary": "Annuler la dernière modification",
+        "description": "Comme `todo undo` : restaure l'état d'avant la dernière modification du projet ; un second appel la rétablit. Le corps doit porter le `last_seq` lu dans `GET /changes` (ou renvoyé par l'appel précédent) : si quelqu'un d'autre a modifié le projet entre-temps, `412` et rien n'est annulé. `409` `changes_disabled` (journal des changements désactivé) ou `nothing_to_undo`.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Projet (sinon celui du serveur)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnulationDemande"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Annulée (ou rétablie).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Annulation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6332,6 +6405,45 @@
             "nullable": true,
             "maxLength": 200,
             "description": "Nouvelle description ; `null` ou `\"\"` l'efface."
+          }
+        }
+      },
+      "AnnulationDemande": {
+        "type": "object",
+        "required": [
+          "last_seq"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "last_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Le `last_seq` lu dans `GET /changes` : si le journal a avancé depuis, rien n'est annulé (`412`)."
+          }
+        }
+      },
+      "Annulation": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "undo"
+            ]
+          },
+          "project": {
+            "type": "string"
+          },
+          "last_seq": {
+            "type": "integer",
+            "description": "Nouveau dernier numéro du journal : à renvoyer pour rétablir (un second appel défait l'annulation)."
+          },
+          "message": {
+            "type": "string",
+            "description": "Ce que `todo undo` a annoncé (« Annulation de la dernière modification : retirer 'b'. »)."
           }
         }
       }
