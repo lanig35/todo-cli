@@ -1328,6 +1328,15 @@ def _args_couchdb_init(p):
                    help="Nom du compte en lecture seule (défaut : [couchdb] reader_username, todo-lecteur)")
 
 
+def _args_couchdb_push(p):
+    _args_format(p)
+    p.add_argument('projets_cibles', nargs='*', metavar='PROJET',
+                   help="Projets à envoyer (défaut : tous ceux de [couchdb] include, moins exclude ; chacun doit être retenu)")
+    p.add_argument('--full', action='store_true',
+                   help="Comparer à ce que CouchDB contient vraiment, au lieu de suivre le journal des changements")
+    p.add_argument('--dry-run', action='store_true', help="Montrer ce qui serait envoyé ou supprimé, sans rien écrire")
+
+
 def _args_couchdb_drop(p):
     _args_format(p)
     p.add_argument('projet_cible', metavar='PROJET', help="Projet dont la base est supprimée (il ne doit plus être retenu)")
@@ -1593,6 +1602,8 @@ _GROUPES = [
          "Connexion avec le compte de todo, version, machine de référence, projets retenus, bases, sécurité et vues", {}),
         ('init', 'couchdb_init', _args_couchdb_init,
          "Créer les comptes (todo, lecteur), les bases des projets retenus, leur sécurité et leurs vues (administrateur CouchDB)", {}),
+        ('push', 'couchdb_push', _args_couchdb_push,
+         "Envoyer à CouchDB les tâches changées des projets retenus (seulement depuis la machine de référence)", {}),
         ('drop', 'couchdb_drop', _args_couchdb_drop,
          "Supprimer la base d'un projet qui n'est plus retenu (administrateur CouchDB)", {}),
     ]),
@@ -1777,7 +1788,7 @@ _SANS_ARCHIVAGE_AUTO = ('archive', 'unarchive', 'undo', 'restore', 'reset', 'imp
                         'amqp_rejects', 'amqp_push_steps', 'amqp_flush', 'amqp_watch',
                         'amqp_publish', 'amqp_ai_worker', 'redis_ping', 'redis_status', 'redis_setup',
                         'redis_listen', 'redis_send', 'redis_rejects', 'redis_resync',
-                        'redis_logins', 'couchdb_status', 'couchdb_init', 'couchdb_drop')
+                        'redis_logins', 'couchdb_status', 'couchdb_init', 'couchdb_drop', 'couchdb_push')
 
 
 def _mode_verrou(args):
@@ -1800,8 +1811,8 @@ def _mode_verrou(args):
         return None
     if c == 'redis_listen':
         return None
-    if c in ('couchdb_status', 'couchdb_init', 'couchdb_drop'):
-        return None                    # seulement la liste des projets (des dossiers), jamais la base                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
+    if c in ('couchdb_status', 'couchdb_init', 'couchdb_drop', 'couchdb_push'):
+        return None                    # push lit chaque projet sous un verrou partagé rendu avant d'aller sur le réseau                    # chaque tâche est créée par un sous-processus `todo`, qui prend lui-même le verrou
     if c == 'redis_resync':
         return verrou.PARTAGE          # lecture de tous les projets ; relâché avant l'accès au réseau
     if c in ('mqtt_publish', 'mqtt_remind'):
@@ -2412,6 +2423,8 @@ def main():
         from . import couchdb_todo
         if args.commande == 'couchdb_status':
             succes = couchdb_todo.commande_etat(args.format)
+        elif args.commande == 'couchdb_push':
+            succes = couchdb_todo.commande_pousser(args.projets_cibles, args.full, args.dry_run, args.format)
         elif args.commande == 'couchdb_init':
             succes = couchdb_todo.commande_initialiser(args.lecteur, args.dry_run, args.format)
         else:

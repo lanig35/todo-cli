@@ -422,6 +422,8 @@ REGLAGES = (
             "Certificat (PEM) de l'autorité qui a signé celui du serveur, pour un certificat auto-signé ; vide = autorités du système."),
     Reglage("couchdb", "timeout", "int", 10,
             "Secondes d'attente au plus pour chaque requête vers CouchDB.", minimum=1),
+    Reglage("couchdb", "batch", "int", 200,
+            "Documents envoyés par requête par `todo couchdb push` (_bulk_docs).", minimum=1, maximum=5000),
     Reglage("couchdb", "db_prefix", "texte", "todo-",
             "Début du nom des bases : une base <préfixe><projet> par projet retenu (une minuscule d'abord, puis minuscules, "
             "chiffres, - et _)."),

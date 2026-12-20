@@ -388,8 +388,9 @@ def collecter_etat(client):
     for projet, choix in _projets_et_decisions():
         entree = {"project": projet, "decision": {"retenu": "included", "exclu": "excluded", "non retenu": "not_included"}[choix],
                   "database": nom_base(projet), "exists": None, "doc_count": None, "security": None, "design": None,
-                  "error": None}
+                  "error": None, "pending": None, "last_push": None}
         if choix == "retenu":
+            entree["pending"], entree["last_push"] = retard(projet)
             try:
                 statut, infos = client.get(_chemin(nom_base(projet)), attendus=(200, 404))
                 entree["exists"] = statut == 200
@@ -417,7 +418,8 @@ def _texte_base(p):
         return "refusée"
     if not p["exists"]:
         return "absente"
-    return f"présente ({p['doc_count']} doc.)"
+    taches = (p["doc_count"] or 0) - (1 if p["design"] in ("ok", "outdated") else 0)   # sans le document de conception
+    return f"présente ({taches} tâche(s))"
 
 
 def commande_etat(fmt="text"):
@@ -451,9 +453,12 @@ def commande_etat(fmt="text"):
     print()
     conformite = {"ok": "conforme", "differs": "à revoir", None: "-"}
     vues = {"ok": "à jour", "outdated": "anciennes", "missing": "absentes", None: "-"}
-    print(tableau(["Projet", "Réplication", "Base", "État", "Sécurité", "Vues"],
+    print(tableau(["Projet", "Réplication", "Base", "État", "Sécurité", "Vues", "Dernier envoi", "En attente"],
                   [[p["project"], libelles[p["decision"]], p["database"] if p["decision"] == "included" else "-",
-                    _texte_base(p), conformite[p["security"]], vues[p["design"]]] for p in etat["projects"]]))
+                    _texte_base(p), conformite[p["security"]], vues[p["design"]],
+                    (p["last_push"] or "jamais").replace("T", " ") if p["decision"] == "included" else "-",
+                    "-" if p["decision"] != "included" or p["pending"] is None else (p["pending"] or "à jour")]
+                   for p in etat["projects"]]))
     retenus = [p for p in etat["projects"] if p["decision"] == "included"]
     if not retenus:
         print(f"\n {couleurs.CLR_DIM}Aucun projet retenu : [couchdb] include est vide (ou tout est exclu). "
@@ -669,6 +674,364 @@ def commande_supprimer(projet, oui=False, fmt="text"):
     else:
         print(f" ✅ Base {base} supprimée.")
     return True
+
+
+# ---------------------------------------------------------------------------------------------- push (4.72.0)
+# Point de reprise d'un projet : `couchdb_<empreinte>.json` dans le dossier du projet (comme `sync_<empreinte>.json`), propre au
+# couple (serveur, base) : changer d'adresse ou de préfixe repart de zéro.
+#
+#     {"url": "...", "database": "todo-perso", "last_seq": 42, "derniere": "2026-12-20T17:02:11",
+#      "envoyes": {"<id>": [rev, origine, maj, "list"|"archive"]}}
+#
+# `envoyes` est ce que todo a écrit dans CouchDB (une suppression envoyée en retire la tâche) : une tâche dont la version et
+# l'emplacement n'ont pas changé n'est jamais renvoyée. `last_seq` n'avance qu'une fois tout le projet envoyé sans erreur : après une coupure, on reprend au même point.
+
+def fichier_point(projet, url=None):
+    import hashlib
+    url = (url or adresse()).rstrip("/")
+    empreinte = hashlib.sha1(f"{url}\n{nom_base(projet)}".encode()).hexdigest()[:10]
+    return os.path.join(config.dossier_du_projet(projet), f"couchdb_{empreinte}.json")
+
+
+def lire_point(fichier):
+    """Point de reprise, ou None s'il manque ou est abîmé (on relit alors tout)."""
+    try:
+        with open(fichier, encoding="utf-8") as f:
+            brut = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(brut, dict) or not isinstance(brut.get("envoyes"), dict):
+        return None
+    seq = brut.get("last_seq")
+    if not (isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0):
+        return None
+    envoyes = {}
+    for i, v in brut["envoyes"].items():
+        if not (isinstance(v, list) and len(v) == 4 and v[3] in ("list", "archive")):
+            return None
+        envoyes[i] = tuple(v)
+    return {"last_seq": seq, "envoyes": envoyes, "derniere": brut.get("derniere"), "relire": bool(brut.get("relire"))}
+
+
+def _ecrire_point(fichier, url, projet, last_seq, envoyes, relire=False):
+    import time
+    temporaire = f"{fichier}.tmp"
+    with open(temporaire, "w", encoding="utf-8") as f:
+        json.dump({"url": url.rstrip("/"), "database": nom_base(projet), "last_seq": last_seq, "relire": relire,
+                   "derniere": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                   "envoyes": {i: list(v) for i, v in sorted(envoyes.items()) if v and len(v) == 4}}, f, ensure_ascii=False, indent=1)
+    os.replace(temporaire, fichier)
+
+
+def _instantane(projet):
+    """Ce qu'il faut du projet, lu sous un verrou partagé rendu aussitôt (le réseau ne retient jamais les écritures) :
+    tâches de la liste et de l'archive, journal des changements (premier et dernier numéros, entrées)."""
+    from . import changements, stockage, verrou
+    precedent = config.projet()
+    config.definir_projet(projet, "option")
+    try:
+        verrou.prendre_projets([projet], verrou.PARTAGE, reglages.obtenir("general", "lock_timeout"))
+        try:
+            dossier = config.dossier_du_projet(projet)
+            return {"liste": {t["id"]: t for t in stockage._lire_taches()},
+                    "archive": {t["id"]: t for t in stockage._lire_archive()},
+                    "premiere": changements.premiere_sequence(dossier), "derniere": changements.derniere_sequence(dossier),
+                    "entrees": changements.lire(0, dossier=dossier), "journal": bool(reglages.obtenir("changes", "enabled"))}
+        finally:
+            verrou.liberer()
+    finally:
+        config.definir_projet(precedent, "option")
+
+
+def _signature(t, emplacement):
+    return (*revision.lire(t), emplacement)
+
+
+def _voulu(inst, identifiant):
+    """`(signature, tâche, emplacement)` de ce que CouchDB doit avoir pour cette tâche ; `(None, None, None)` : à supprimer
+    (supprimée, déplacée vers un autre projet, ou disparue)."""
+    for emplacement, cle in (("list", "liste"), ("archive", "archive")):
+        t = inst[cle].get(identifiant)
+        if t is not None:
+            return _signature(t, emplacement), t, emplacement
+    return None, None, None
+
+
+def document_tache(projet, t, emplacement, maintenant):
+    tache = {k: v for k, v in t.items() if k != "projet"}
+    rev, origine, maj = revision.lire(t)
+    return {"_id": t["id"], "type": "task", "project": projet, "location": emplacement, "task": tache,
+            "todo": {"rev": rev, "origine": origine, "maj": maj}, "exported_at": maintenant, "exported_by": machine_ici()}
+
+
+def _a_relire(point, inst, complet):
+    """Raison de tout comparer au lieu de suivre le journal (None : le journal suffit)."""
+    if complet:
+        return "full"
+    if point is None:
+        return "first"
+    if not inst["journal"]:
+        return "no_journal"
+    if point["last_seq"] > inst["derniere"]:
+        return "journal_reset"                         # journal recréé (projet restauré, déplacé…)
+    if inst["premiere"] and point["last_seq"] < inst["premiere"] - 1:
+        return "journal_purged"
+    if point.get("relire"):
+        return "incomplete"                            # la relecture précédente s'est arrêtée sur des erreurs
+    if any(e.get("type") == "resync" for e in inst["entrees"] if e["seq"] > point["last_seq"]):
+        return "resync"
+    return None
+
+
+def _candidats(point, inst, relecture):
+    """Identifiants à examiner : ceux du journal depuis le point de reprise, ou tous (relecture)."""
+    if relecture:
+        return set(inst["liste"]) | set(inst["archive"]) | set((point or {}).get("envoyes") or {})
+    return {e["id"] for e in inst["entrees"] if e["seq"] > point["last_seq"] and e.get("id")}
+
+
+def _revs_couchdb(client, base, ids):
+    """{id: (rev, supprimé)} de CouchDB pour `ids` (absents : pas de clé), par `POST /{db}/_all_docs` (`keys`)."""
+    trouves = {}
+    ids = sorted(ids)
+    for i in range(0, len(ids), 500):
+        _, r = client.requete("POST", _chemin(base, "_all_docs"), {"keys": ids[i:i + 500]}, attendus=(200,))
+        for ligne in r.get("rows") or []:
+            valeur = ligne.get("value") or {}
+            if "error" not in ligne and valeur.get("rev"):
+                trouves[ligne["key"]] = (valeur["rev"], bool(valeur.get("deleted")))
+    return trouves
+
+
+def _documents_couchdb(client, base):
+    """{id: document} des tâches présentes dans CouchDB (lecture complète, pour `--full`)."""
+    docs = {}
+    _, r = client.requete("GET", _chemin(base, "_all_docs") + "?include_docs=true", attendus=(200,))
+    for ligne in r.get("rows") or []:
+        d = ligne.get("doc") or {}
+        if not ligne.get("id", "").startswith("_design/") and d.get("type") == "task":
+            docs[ligne["id"]] = d
+    return docs
+
+
+def _signature_doc(d):
+    td = d.get("todo") or {}
+    sig = (td.get("rev"), td.get("origine"), td.get("maj"), d.get("location"))
+    return sig if all(x is not None for x in sig) else ("?",)
+
+
+def _envoyer(client, base, docs, taille):
+    """`_bulk_docs` par lots : (ids réussis, {id: raison} des échecs). Un conflit (le document a changé dans CouchDB entre la
+    lecture des révisions et l'envoi) est retenté une fois avec la révision du moment."""
+    reussis, echecs = {}, {}
+    for i in range(0, len(docs), taille):
+        lot = docs[i:i + taille]
+        _, reponses = client.requete("POST", _chemin(base, "_bulk_docs"), {"docs": lot}, attendus=(201, 202))
+        conflits = []
+        for doc, rep in zip(lot, reponses or [], strict=False):
+            if rep.get("ok") or (rep.get("rev") and not rep.get("error")):
+                reussis[doc["_id"]] = True
+            elif rep.get("error") == "conflict":
+                conflits.append(doc)
+            else:
+                echecs[doc["_id"]] = f"{rep.get('error')} : {rep.get('reason') or ''}".rstrip(" :")
+        if conflits:
+            revs = _revs_couchdb(client, base, {d["_id"] for d in conflits})
+            for d in conflits:
+                rev = revs.get(d["_id"])
+                if rev and not rev[1]:
+                    d["_rev"] = rev[0]
+                else:
+                    d.pop("_rev", None)
+            _, reponses = client.requete("POST", _chemin(base, "_bulk_docs"), {"docs": conflits}, attendus=(201, 202))
+            for doc, rep in zip(conflits, reponses or [], strict=False):
+                if rep.get("ok") or (rep.get("rev") and not rep.get("error")):
+                    reussis[doc["_id"]] = True
+                else:
+                    echecs[doc["_id"]] = f"{rep.get('error')} : {rep.get('reason') or ''}".rstrip(" :")
+    return reussis, echecs
+
+
+_MOTIFS = {"full": "complète (--full)", "first": "premier envoi", "no_journal": "journal désactivé", "journal_reset": "journal recréé",
+           "journal_purged": "journal purgé depuis", "resync": "base modifiée en bloc (import, restore, undo…)",
+           "incomplete": "reprise d'une relecture interrompue"}
+
+
+def pousser_projet(client, projet, complet=False, simulation=False):
+    """Envoie un projet : dictionnaire de résultat. Une base absente ou refusée est une erreur de ce projet ; une panne du
+    réseau ou du serveur lève ErreurCouchDB (les projets suivants échoueraient de même)."""
+    base = nom_base(projet)
+    resultat = {"project": projet, "database": base, "mode": "incremental", "reason": None, "sent": 0, "deleted": 0,
+                "unchanged": 0, "errors": {}, "last_seq": None, "pending": 0, "ok": True}
+    fichier = fichier_point(projet, client.url if client else None)
+    point = lire_point(fichier)
+    inst = _instantane(projet)
+    resultat["last_seq"] = inst["derniere"]
+    raison = _a_relire(point, inst, complet)
+    if raison is not None:
+        resultat["mode"], resultat["reason"] = "full_read", raison
+    try:
+        return _pousser(client, projet, base, fichier, point, inst, raison, simulation, resultat)
+    except ErreurCouchDB as e:
+        if e.statut == 404:
+            return _base_absente(resultat)
+        if e.statut in (401, 403):
+            resultat.update(ok=False, errors={"*": str(e)})
+            return resultat
+        raise
+
+
+def _pousser(client, projet, base, fichier, point, inst, raison, simulation, resultat):
+    import time
+    if client is not None:
+        client.get(_chemin(base))                   # la base existe-t-elle encore ? (404 → « lancez todo couchdb init »)
+    envoyes = dict((point or {}).get("envoyes") or {})
+    candidats = _candidats(point, inst, raison is not None)
+    if raison == "full":
+        # --full : on ne se fie qu'à ce que CouchDB contient vraiment (base vidée, modifiée à la main, point de reprise perdu…).
+        couchdb = _documents_couchdb(client, base)
+        candidats |= set(couchdb)
+        envoyes = {i: _signature_doc(d) for i, d in couchdb.items()}
+    a_ecrire, a_supprimer = {}, set()
+    for i in sorted(candidats):
+        signature, t, emplacement = _voulu(inst, i)
+        deja = envoyes.get(i)
+        if signature is None:
+            if deja is None:
+                resultat["unchanged"] += 1          # jamais envoyée, ou suppression déjà faite
+            else:
+                a_supprimer.add(i)
+        elif deja == signature:
+            resultat["unchanged"] += 1
+        else:
+            a_ecrire[i] = (t, emplacement, signature)
+    if simulation:
+        resultat.update(sent=len(a_ecrire), deleted=len(a_supprimer), would_send=sorted(a_ecrire), would_delete=sorted(a_supprimer),
+                        pending=max(0, inst["derniere"] - (point or {}).get("last_seq", 0)))
+        return resultat
+    if a_ecrire or a_supprimer:
+        revs = _revs_couchdb(client, base, set(a_ecrire) | a_supprimer)
+        maintenant = time.strftime("%Y-%m-%dT%H:%M:%S")
+        docs = []
+        for i, (t, emplacement, _) in a_ecrire.items():
+            doc = document_tache(projet, t, emplacement, maintenant)
+            if i in revs and not revs[i][1]:
+                doc["_rev"] = revs[i][0]
+            docs.append(doc)
+        supprimes = []
+        for i in sorted(a_supprimer):
+            if i in revs and not revs[i][1]:
+                docs.append({"_id": i, "_rev": revs[i][0], "_deleted": True})
+                supprimes.append(i)
+            else:
+                envoyes.pop(i, None)                 # déjà absente de CouchDB : rien à envoyer
+                resultat["unchanged"] += 1
+        reussis, echecs = _envoyer(client, base, docs, reglages.obtenir("couchdb", "batch"))
+        for i, (_, _, signature) in a_ecrire.items():
+            if i in reussis:
+                envoyes[i] = signature
+                resultat["sent"] += 1
+        for i in supprimes:
+            if i in reussis:
+                envoyes.pop(i, None)
+                resultat["deleted"] += 1
+        resultat["errors"] = echecs
+    resultat["ok"] = not resultat["errors"]
+    nouveau_seq = inst["derniere"] if resultat["ok"] else (point or {}).get("last_seq", 0)
+    _ecrire_point(fichier, client.url, projet, nouveau_seq, envoyes, relire=raison is not None and not resultat["ok"])
+    resultat["pending"] = max(0, inst["derniere"] - nouveau_seq)
+    return resultat
+
+
+def _base_absente(resultat):
+    resultat.update(ok=False, missing=True,
+                    errors={"*": f"la base {resultat['database']} n'existe pas dans CouchDB : lancez todo couchdb init "
+                                 "(mot de passe de l'administrateur)"})
+    return resultat
+
+
+def retard(projet):
+    """`(entrées du journal non envoyées ou None si jamais envoyé, date du dernier envoi réussi ou None)`, sans réseau."""
+    from . import changements
+    try:
+        point = lire_point(fichier_point(projet))
+    except ErreurCouchDB:
+        return None, None
+    if point is None:
+        return None, None
+    derniere = changements.derniere_sequence(config.dossier_du_projet(projet))
+    return max(0, derniere - point["last_seq"]), point.get("derniere")
+
+
+def commande_pousser(projets=None, complet=False, simulation=False, fmt="text"):
+    """`couchdb push [PROJET…] [--full] [--dry-run]` : envoie les tâches changées des projets retenus (ou de ceux nommés)."""
+    if not _prerequis(fmt):
+        return False
+    retenus = projets_retenus()
+    if projets:
+        for p in projets:
+            try:
+                config.valider_nom(p)
+            except ValueError as e:
+                return _erreur(str(e), "invalid_project_name", fmt)
+            if not config.existe(p):
+                return _erreur(f"projet inconnu : « {p} »", "unknown_project", fmt)
+            if decision(p) != "retenu":
+                return _erreur(f"le projet « {p} » n'est pas retenu pour CouchDB ([couchdb] include / exclude)",
+                               "couchdb_project_not_included", fmt)
+        cibles = [p for p in retenus if p in projets]
+    else:
+        cibles = retenus
+    try:
+        verifier_machine()
+    except ErreurCouchDB as e:
+        return _erreur(str(e), e.code, fmt)
+    if not cibles:
+        if fmt == "json":
+            print(json.dumps({"ok": True, "projects": []}, indent=2, ensure_ascii=False))
+        elif fmt != "plain":
+            print(f" {couleurs.CLR_DIM}Aucun projet retenu : [couchdb] include est vide (ou tout est exclu).{couleurs.CLR_RESET}")
+        return True
+    resultats = []
+    try:
+        if simulation and not complet:
+            client = None
+            adresse()
+            resultats = [pousser_projet(None, p, complet, True) for p in cibles]
+        else:
+            with _client_todo() as client:
+                resultats = [pousser_projet(client, p, complet, simulation) for p in cibles]
+    except ErreurCouchDB as e:
+        return _erreur(str(e), e.code, fmt)
+    ok = all(r["ok"] for r in resultats)
+    journal.informer("couchdb_push", projets=len(resultats), envoyees=sum(r["sent"] for r in resultats),
+                     supprimees=sum(r["deleted"] for r in resultats), erreurs=sum(len(r["errors"]) for r in resultats),
+                     simulation=simulation)
+    if not ok:
+        journal.echec("couchdb_push_errors", detail="; ".join(f"{r['project']}: {len(r['errors'])}" for r in resultats if not r["ok"]))
+    if fmt == "json":
+        print(json.dumps({"ok": ok, "dry_run": simulation, "projects": resultats}, indent=2, ensure_ascii=False))
+        return ok
+    if fmt == "plain":
+        imprimer_plain([[r["project"], r["database"], r["mode"], r["sent"], r["deleted"], r["unchanged"], len(r["errors"])]
+                        for r in resultats])
+        return ok
+    if simulation:
+        print(" Simulation : rien n'est envoyé.\n")
+    modes = {"incremental": "journal"}
+    print(tableau(["Projet", "Base", "Lecture", "Envoyées", "Supprimées", "Inchangées", "Erreurs"],
+                  [[r["project"], r["database"], modes.get(r["mode"], _MOTIFS.get(r["reason"], r["reason"] or "")),
+                    r["sent"], r["deleted"], r["unchanged"], len(r["errors"]) or "-"] for r in resultats]))
+    for r in resultats:
+        for i, raison in list(r["errors"].items())[:5]:
+            cible = r["database"] if i == "*" else f"{r['project']} {i[:8]}"
+            print(f" {couleurs.CLR_DEL}❌ {cible} : {raison}{couleurs.CLR_RESET}", file=sys.stderr)
+        if len(r["errors"]) > 5:
+            print(f" {couleurs.CLR_DEL}… et {len(r['errors']) - 5} autre(s) erreur(s) pour {r['project']}.{couleurs.CLR_RESET}",
+                  file=sys.stderr)
+    if not ok:
+        print(f"\n {couleurs.CLR_DIM}Les projets en erreur reprendront au même point au prochain envoi.{couleurs.CLR_RESET}")
+    return ok
 
 
 # ---------------------------------------------------------------------------------------------- sans connexion

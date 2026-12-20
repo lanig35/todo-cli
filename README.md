@@ -104,7 +104,7 @@ plus courantes ont un **raccourci** de premier niveau.
 | `mqtt` | `publish`, `clear`, `check`, `watch`, `remind`, `queue`, `flush`, `listen` (état, événements, alertes et capture par MQTT) |
 | `amqp` | `check`, `setup`, `status`, `consume`, `send`, `rejects`, `push-steps`, `flush`, `watch`, `publish`, `ai-worker` (connecteur RabbitMQ, optionnel : entrée de tâches par file, étapes pour des workers) |
 | `redis` | `ping`, `status`, `setup`, `listen`, `send`, `rejects`, `logins`, `resync` (connecteur Redis, optionnel) |
-| `couchdb` | `status`, `init`, `drop` (copie des tâches vers CouchDB, optionnelle ; l'envoi arrive avec la version suivante) |
+| `couchdb` | `status`, `init`, `push`, `drop` (copie des tâches vers CouchDB, optionnelle) |
 | `server` | `serve` (API REST + interface web), `tui` (interface texte) |
 | `view` | `save`, `run`, `list`, `show`, `rename`, `remove` |
 | `config` | `show` (ou `list`), `path`, `init`, `get`, `set`, `unset` |
@@ -1120,8 +1120,8 @@ entrée de tâches et comparaison avec MQTT et RabbitMQ : [`docs/redis.md`](docs
 
 Depuis la 4.71.0, todo peut **copier** les tâches des projets choisis vers un serveur **CouchDB** (3.2 ou plus récent), à sens
 unique : CouchDB est un miroir, rien n'y est relu. Les envois ne partent que de la **machine de référence** (celle qui exécute
-`todo serve`, où les autres machines envoient leurs tâches par `todo sync --push`). La 4.71.0 pose les réglages, les comptes, les
-bases et leur sécurité ; l'envoi des tâches (`todo couchdb push`, à la demande ou par cron) arrive avec la version suivante.
+`todo serve`, où les autres machines envoient leurs tâches par `todo sync --push`). La 4.71.0 a posé les réglages, les comptes,
+les bases et leur sécurité ; la 4.72.0 envoie les tâches (`todo couchdb push`, à la demande ou par cron).
 
 ```ini
 [couchdb]
@@ -1140,7 +1140,10 @@ exclude = travail-brouillon          # jamais copiés, même s'ils sont dans inc
 pip install 'todo-cli[couchdb]'      # requests
 todo couchdb init --dry-run          # comptes, bases, sécurité et vues qui seraient créés (sans serveur)
 todo couchdb init                    # les créer : mot de passe de l'administrateur CouchDB demandé, jamais enregistré
-todo couchdb status                  # avec le compte de todo : version, projets retenus, bases, sécurité, vues
+todo couchdb status                  # avec le compte de todo : version, projets retenus, bases, sécurité, vues, retard
+todo couchdb push                    # envoyer ce qui a changé dans les projets retenus (ou : todo couchdb push perso)
+todo couchdb push --dry-run          # ce qui serait envoyé ou supprimé, sans rien écrire
+todo couchdb push --full             # comparer à ce que CouchDB contient vraiment (base vidée ou modifiée à la main)
 todo couchdb drop ancien-projet      # supprimer la base d'un projet qui n'est plus retenu (administrateur)
 ```
 
@@ -1155,7 +1158,17 @@ todo couchdb drop ancien-projet      # supprimer la base d'un projet qui n'est p
 - **Projet ajouté à `include`** : sa base n'existe pas encore ; `todo couchdb status` le signale, `todo couchdb init` la crée.
   Un projet retiré garde sa base ; `drop` la supprime (le projet ne doit plus être retenu). `init` signale les bases du préfixe
   qui ne correspondent plus à un projet retenu (projet renommé ou retiré).
-- `init` et `drop` refusent de s'exécuter ailleurs que sur la machine de `[couchdb] machine`. `admin status` et la page Système
+- **Envoi.** Un document par tâche (`_id` = identifiant de la tâche) : `type: "task"`, `project`, `location` (`list` ou
+  `archive`), `task` (tous ses champs), `todo` (`rev`, `origine`, `maj`), `exported_at`, `exported_by`. `push` suit le journal
+  des changements de chaque projet (`changes.jsonl`) depuis le dernier envoi et n'envoie que les tâches dont la version ou
+  l'emplacement a changé, par lots (`[couchdb] batch`, 200) ; une tâche supprimée, ou déplacée vers un projet non retenu, est
+  supprimée de CouchDB. Il relit tout le projet au premier envoi, après une commande qui modifie la base en bloc (import,
+  restore…), si le journal a été purgé ou désactivé, ou après un envoi interrompu. Le point de reprise
+  (`couchdb_<empreinte>.json` dans le dossier du projet, sans aucun contenu de tâche) n'avance qu'une fois tout le projet
+  envoyé : après une erreur, le prochain envoi reprend au même point. Une base absente est signalée (« lancez
+  `todo couchdb init` ») sans empêcher les autres projets de partir. Chaque projet est lu sous un verrou partagé rendu avant
+  d'aller sur le réseau : un serveur lent ne retient jamais les écritures.
+- `init`, `push` et `drop` refusent de s'exécuter ailleurs que sur la machine de `[couchdb] machine`. `admin status` et la page Système
   montrent le connecteur sans se connecter ; `admin doctor` signale un réglage incomplet ; `config show` masque le mot de passe.
 
 ### API REST
