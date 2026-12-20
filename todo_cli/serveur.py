@@ -14,6 +14,7 @@ quel client écrit : il est transmis au CLI (TODO_VIA) et noté dans l'historiqu
 liste d'arguments, les valeurs prennent la forme `--option=valeur` (une valeur ne peut jamais passer pour une option) et
 les identifiants et noms de projet sont validés.
 """
+import contextlib
 import hashlib
 import hmac
 import json
@@ -21,8 +22,10 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from urllib.parse import quote
 
 from . import __version__, changements, config, synchro, tombes
 
@@ -55,11 +58,12 @@ _STATUT_ERREUR = {"unknown_id": 404, "unknown_project": 404, "invalid_target_pro
                   "next_occurrence_done": 409, "postpone_done_task": 409, "start_done_task": 409, "invalid_step_number": 404,
                   "open_steps": 409, "confirmation_required": 409, "no_history": 409, "no_previous_version": 409, "unknown_version": 404,
                   "task_cancelled": 409, "task_done": 409, "not_started": 409, "not_paused": 409, "invalid_entry_number": 404,
-                  "invalid_note_number": 404}
+                  "invalid_note_number": 404, "project_exists": 409, "reserved_project": 409, "current_project": 409,
+                  "project_not_empty": 409, "project_error": 500}
 _STATUT_422 = ("invalid_date", "invalid_priority", "invalid_repeat", "invalid_duration", "empty_title", "empty_note",
                "note_too_long", "recurrence_needs_due", "wait_after_due", "date_out_of_range", "invalid_combination",
                "nothing_to_edit", "empty_id", "invalid_project_name", "too_many_lines", "no_input", "empty_step", "step_too_long",
-               "too_many_steps", "invalid_step_position", "missing_duration")
+               "too_many_steps", "invalid_step_position", "missing_duration", "invalid_description", "selection_required")
 
 
 _SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/"
@@ -551,6 +555,281 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
     @app.get(PREFIXE + "/projects")
     def projets():
         return repondre(moteur.json(["project", "list"]))
+
+    def commande_projet(mots, options=(), positionnels=(), ecriture=True):
+        """Lance `todo project …` (sortie JSON propre à ces commandes : `{"erreur": raison, "detail": …}` en cas de refus)."""
+        with (moteur.ecriture if ecriture else contextlib.nullcontext()):
+            code, sortie, erreur = moteur.lancer(["project", *mots], None, options, positionnels)
+        try:
+            resultat = json.loads(sortie)
+        except ValueError:
+            resultat = None
+        if code == 0 and isinstance(resultat, dict):
+            return resultat
+        if isinstance(resultat, dict) and resultat.get("erreur"):
+            raison = resultat["erreur"]
+            statut = _STATUT_ERREUR.get(raison, 422 if raison in _STATUT_422 else 400)
+            raise ErreurApi(statut, raison, resultat.get("detail") or raison)
+        statut, raison = classer_echec(code, erreur or sortie)
+        raise ErreurApi(statut, raison, nettoyer(erreur or sortie))
+
+    @app.get(PREFIXE + "/projects/<nom>")
+    def lire_projet(nom):
+        """Un projet et sa description (comme `project describe NOM --format json`) ; les compteurs sont dans `GET /projects`."""
+        options_requete(request.args, (), ())
+        return repondre(commande_projet(["describe"], positionnels=[nom], ecriture=False))
+
+    @app.post(PREFIXE + "/projects")
+    def creer_projet():
+        corps = corps_json()
+        if set(corps) - {"nom", "description"}:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(set(corps) - {'nom', 'description'}))}")
+        nom = corps.get("nom")
+        if not isinstance(nom, str) or not nom:
+            raise ErreurApi(422, "invalid_project_name", "« nom » est obligatoire")
+        options = [f"--description={_texte(corps['description'], 'description')}"] if corps.get("description") else []
+        resultat = commande_projet(["create"], options, [nom])
+        return repondre(resultat, 201, Location=f"{PREFIXE}/projects/{nom}")
+
+    @app.patch(PREFIXE + "/projects/<nom>")
+    def modifier_projet(nom):
+        """Renomme (`{"nom": "nouveau"}`) ou décrit (`{"description": "…"}`, `null` ou `""` l'efface) : une seule chose par appel."""
+        corps = corps_json()
+        if set(corps) - {"nom", "description"} or not corps:
+            raise ErreurApi(400, "invalid_body", "« nom » (renommer) ou « description » (décrire)")
+        if len(corps) > 1:
+            raise ErreurApi(422, "invalid_combination", "renommer et décrire se font en deux appels")
+        if "nom" in corps:
+            nouveau = corps["nom"]
+            if not isinstance(nouveau, str) or not nouveau:
+                raise ErreurApi(422, "invalid_project_name", "« nom » doit être le nouveau nom du projet")
+            return repondre(commande_projet(["rename"], positionnels=[nom, nouveau]))
+        texte = corps["description"]
+        if texte is None or texte == "":
+            return repondre(commande_projet(["describe"], ["--clear"], [nom]))
+        return repondre(commande_projet(["describe"], positionnels=[nom, _texte(texte, "description")]))
+
+    @app.delete(PREFIXE + "/projects/<nom>")
+    def supprimer_projet(nom):
+        """Déplace le projet dans la corbeille (`.trash/`) ; refusé s'il contient des tâches, sauf `?force=1` ; jamais `default`."""
+        options = options_requete(request.args, (), ("force",))
+        return repondre(commande_projet(["delete"], ["-y", *options], [nom]))
+
+    @app.post(PREFIXE + "/undo")
+    def annuler():
+        """`todo undo` : annule la dernière modification du projet, ou la rétablit si c'était déjà une annulation.
+
+        Le corps porte `last_seq` (celui de `GET /changes`) : si le journal a avancé depuis (autre client, CLI, TUI…),
+        rien n'est annulé (412) — sinon on pourrait défaire le travail d'un autre. Suppose `[changes] enabled`."""
+        corps = corps_json()
+        if set(corps) - {"last_seq"}:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(set(corps) - {'last_seq'}))}")
+        vu = corps.get("last_seq")
+        if isinstance(vu, bool) or not isinstance(vu, int) or vu < 0:
+            raise ErreurApi(422, "invalid_parameter", "« last_seq » (entier ≥ 0, lu dans GET /changes) est obligatoire")
+        if not reglages.obtenir("changes", "enabled"):
+            raise ErreurApi(409, "changes_disabled", "annuler suppose le journal des changements ([changes] enabled)")
+        projet = projet_demande()
+        with moteur.ecriture:
+            courant = moteur.json(["project", "current"], projet)
+            dossier = courant["dossier"]
+            actuel = changements.derniere_sequence(dossier)
+            if actuel != vu:
+                raise ErreurApi(412, "precondition_failed", f"le journal a avancé (last_seq {actuel}) depuis votre lecture ({vu})",
+                                result={"last_seq": actuel})
+            # `undo` n'a pas de sortie JSON : un `fin` non vide évite le --format=json ajouté d'office
+            code, sortie, erreur = moteur.lancer(["undo"], projet, [], [], fin=["--color=never"])
+            apres = changements.derniere_sequence(dossier)
+        if code != 0:
+            texte = nettoyer(erreur or sortie)
+            if "Rien à annuler" in texte:
+                raise ErreurApi(409, "nothing_to_undo", texte)
+            statut, raison = classer_echec(code, erreur or sortie)
+            raise ErreurApi(statut, raison, texte)
+        lignes = [nettoyer(ligne) for ligne in sortie.splitlines() if ligne.strip()]
+        return repondre({"ok": True, "action": "undo", "project": courant["projet"],
+                         "last_seq": apres, "message": lignes[0] if lignes else ""})
+
+    # ---- archive (4.70.0) ----
+    def corps_ids(corps, obligatoire):
+        ids = corps.get("ids")
+        if ids is None:
+            ids = []
+        if not isinstance(ids, list) or not all(isinstance(i, str) and _RE_ID.match(i) for i in ids):
+            raise ErreurApi(400, "invalid_body", "« ids » doit être une liste d'identifiants (ou de préfixes)")
+        if obligatoire and not ids:
+            raise ErreurApi(422, "empty_id", "« ids » : au moins un identifiant")
+        return ids
+
+    def ecrire_archive(mots, options, ids):
+        with moteur.ecriture:
+            return moteur.ecrire(mots, projet_demande(), options, ids)
+
+    @app.post(PREFIXE + "/archive")
+    def archiver():
+        """`archive add` : les tâches terminées de `ids`, ou — sans `ids` — toutes les terminées, éventuellement filtrées
+        par `older_than` (`30d`, `2w`, `6m`, `1y`) et `tags`."""
+        corps = corps_json(obligatoire=False)
+        inconnus = set(corps) - {"ids", "older_than", "tags"}
+        if inconnus:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
+        ids = corps_ids(corps, False)
+        options = []
+        if corps.get("older_than") is not None:
+            options.append(f"--older-than={_texte(corps['older_than'], 'older_than')}")
+        if corps.get("tags"):
+            options.append(f"--tag={_liste(corps['tags'], 'tags')}")
+        return resultat_ecriture(ecrire_archive(["archive", "add"], options, ids))
+
+    @app.post(PREFIXE + "/archive/restore")
+    def desarchiver():
+        """`archive restore` : remet des tâches archivées dans la liste."""
+        corps = corps_json()
+        if set(corps) - {"ids"}:
+            raise ErreurApi(400, "invalid_body", "seul « ids » est attendu")
+        return resultat_ecriture(ecrire_archive(["archive", "restore"], [], corps_ids(corps, True)))
+
+    @app.post(PREFIXE + "/archive/purge")
+    def purger():
+        """`archive purge -y` : supprime DÉFINITIVEMENT de l'archive les tâches de `ids` ou celles terminées depuis `older_than`.
+        Jamais toute l'archive d'un coup : sans `ids` ni `older_than`, 422 `selection_required`."""
+        corps = corps_json()
+        if set(corps) - {"ids", "older_than"}:
+            raise ErreurApi(400, "invalid_body", "« ids » ou « older_than » sont attendus")
+        ids = corps_ids(corps, False)
+        if not ids and corps.get("older_than") is None:
+            raise ErreurApi(422, "selection_required", "« ids » ou « older_than » est obligatoire (la purge totale n'est pas exposée)")
+        options = ["-y"] + ([f"--older-than={_texte(corps['older_than'], 'older_than')}"] if corps.get("older_than") is not None else [])
+        return resultat_ecriture(ecrire_archive(["archive", "purge"], options, ids))
+
+    # ---- pièces jointes et vues : leurs commandes impriment leur propre JSON ----
+    def commande_json(mots, projet, options=(), positionnels=(), ecriture=True, fin=()):
+        with (moteur.ecriture if ecriture else contextlib.nullcontext()):
+            code, sortie, erreur = moteur.lancer(mots, projet, options, positionnels, fin=list(fin))
+        if code == 0:
+            try:
+                return json.loads(sortie)
+            except ValueError:
+                raise ErreurApi(500, "internal", "sortie du CLI illisible") from None
+        texte = nettoyer(erreur or sortie)
+        if "max_size" in texte:
+            raise ErreurApi(413, "attachment_too_large", texte)
+        if "introuvable" in texte and "vue" in texte:
+            raise ErreurApi(404, "unknown_view", texte)
+        if "ne peut mémoriser" in texte:
+            raise ErreurApi(422, "invalid_view", texte)
+        if "existe déjà" in texte and "vue" in texte:
+            raise ErreurApi(409, "view_exists", texte)
+        statut, raison = classer_echec(code, erreur or sortie)
+        raise ErreurApi(statut, raison, texte)
+
+    def numero_piece(numero):
+        if not numero.isdigit() or int(numero) < 1:
+            raise ErreurApi(404, "not_found", "numéro de pièce jointe invalide (1 = la première)")
+        return numero
+
+    def avec_etag(resultat, id_, projet, statut=200, **entetes):
+        tache = moteur.json(["show"], projet, positionnels=[id_])
+        return repondre(resultat, statut, etag_de(tache), **entetes)
+
+    @app.get(PREFIXE + "/tasks/<id_>/attachments")
+    def pieces(id_):
+        options_requete(request.args, (), ())
+        return repondre(commande_json(["attachment", "list"], projet_demande(), positionnels=[identifiant(id_)], ecriture=False))
+
+    @app.post(PREFIXE + "/tasks/<id_>/attachments")
+    def joindre(id_):
+        """Téléverse un fichier (multipart : `fichier`, `commentaire` facultatif) et le copie dans le stockage de la tâche
+        (`attachment add`). Taille : `[attachments] max_size`. Pas de lien vers un chemin du serveur."""
+        id_, projet = identifiant(id_), projet_demande()
+        try:
+            request.max_content_length = reglages.obtenir("attachments", "max_size") * 1024 * 1024 + 65536
+        except AttributeError:
+            pass                                             # Flask < 3.1 : la limite globale [server] max_body s'applique
+        fichier = request.files.get("fichier")
+        nom = os.path.basename((fichier.filename or "").replace("\\", "/")).strip() if fichier else ""
+        if not nom or nom in (".", ".."):
+            raise ErreurApi(400, "invalid_body", "corps multipart attendu avec un champ « fichier »")
+        commentaire = request.form.get("commentaire", "").strip()
+        if len(commentaire) > 200:
+            raise ErreurApi(422, "invalid_description", "« commentaire » : 200 caractères au plus")
+        with tempfile.TemporaryDirectory(prefix="todo-televersement-") as dossier:
+            chemin = os.path.join(dossier, nom)
+            fichier.save(chemin)
+            options = [f"--comment={commentaire}"] if commentaire else []
+            with moteur.ecriture:
+                verifier_etag(id_, projet)
+                resultat = commande_json(["attachment", "add"], projet, options, [id_, chemin], ecriture=False)
+                reponse = avec_etag(resultat, id_, projet, 201, Location=f"{PREFIXE}/tasks/{id_}/attachments/{resultat.get('total', 1)}")
+        return reponse
+
+    @app.get(PREFIXE + "/tasks/<id_>/attachments/<numero>")
+    def telecharger(id_, numero):
+        """Le fichier, toujours en pièce jointe (`application/octet-stream`, `nosniff`) : jamais interprété par un navigateur."""
+        id_, projet, numero = identifiant(id_), projet_demande(), numero_piece(numero)
+        options_requete(request.args, (), ())
+        liste = commande_json(["attachment", "list"], projet, positionnels=[id_], ecriture=False).get("pieces_jointes") or []
+        if int(numero) > len(liste):
+            raise ErreurApi(404, "not_found", "pièce jointe introuvable")
+        with tempfile.TemporaryDirectory(prefix="todo-telechargement-") as dossier:
+            commande_json(["attachment", "save"], projet, [f"--to={dossier}", "--force"], [id_, numero], ecriture=False)
+            noms = os.listdir(dossier)
+            if len(noms) != 1:
+                raise ErreurApi(500, "internal", "pièce jointe illisible")
+            with open(os.path.join(dossier, noms[0]), "rb") as entree:
+                contenu = entree.read()
+        nom = liste[int(numero) - 1].get("nom") or noms[0]
+        repli = "".join(c for c in nom if 32 <= ord(c) < 127 and c not in '"\\;') or "piece"
+        rep = make_response(contenu)
+        rep.headers["Content-Type"] = "application/octet-stream"
+        rep.headers["Content-Disposition"] = f"attachment; filename=\"{repli}\"; filename*=UTF-8''{quote(nom, safe='')}"
+        rep.headers["X-Content-Type-Options"] = "nosniff"
+        return rep
+
+    @app.delete(PREFIXE + "/tasks/<id_>/attachments/<numero>")
+    def detacher(id_, numero):
+        """`attachment remove` : détache la pièce n° `numero` (le fichier va à la corbeille des pièces)."""
+        id_, projet, numero = identifiant(id_), projet_demande(), numero_piece(numero)
+        options_requete(request.args, (), ())
+        with moteur.ecriture:
+            verifier_etag(id_, projet)
+            resultat = commande_json(["attachment", "remove"], projet, positionnels=[id_, numero], ecriture=False)
+            return avec_etag(resultat, id_, projet)
+
+    # ---- vues enregistrées ----
+    def nom_vue(nom):
+        if not re.match(r"^[\w.-]{1,64}$", nom):
+            raise ErreurApi(404, "unknown_view", "vue inconnue")
+        return nom
+
+    @app.post(PREFIXE + "/views")
+    def enregistrer_vue():
+        """`view save` : `{"nom": "urgentes", "args": ["list", "--prio", "high"], "replace": false}`. `args` est une commande
+        de lecture (list, next, agenda, report…) et ses options, comme tapées ; `409` `view_exists` sans `replace`."""
+        corps = corps_json()
+        if set(corps) - {"nom", "args", "replace"}:
+            raise ErreurApi(400, "invalid_body", "champs attendus : nom, args, replace")
+        nom, mots = corps.get("nom"), corps.get("args")
+        if not isinstance(nom, str) or not re.match(r"^[\w.-]{1,64}$", nom) or nom.startswith("-"):
+            raise ErreurApi(422, "invalid_view_name", "« nom » : lettres, chiffres, - _ . (64 au plus)")
+        if not isinstance(mots, list) or not mots or not all(isinstance(m, str) for m in mots):
+            raise ErreurApi(422, "invalid_view", "« args » : liste non vide de chaînes (ex. [\"list\", \"--prio\", \"high\"])")
+        options = ["--format=json"] + (["--replace"] if corps.get("replace") is True else [])
+        resultat = commande_json(["view", "save"], projet_demande(), options, [nom, *mots])
+        return repondre(resultat, 200 if resultat.get("remplacee") else 201, Location=f"{PREFIXE}/views/{nom}")
+
+    @app.patch(PREFIXE + "/views/<nom>")
+    def renommer_vue(nom):
+        corps = corps_json()
+        nouveau = corps.get("nom")
+        if set(corps) != {"nom"} or not isinstance(nouveau, str) or not re.match(r"^[\w.-]{1,64}$", nouveau) or nouveau.startswith("-"):
+            raise ErreurApi(422, "invalid_view_name", "{\"nom\": \"nouveau\"} est attendu")
+        return repondre(commande_json(["view", "rename"], projet_demande(), ["--format=json"], [nom_vue(nom), nouveau]))
+
+    @app.delete(PREFIXE + "/views/<nom>")
+    def supprimer_vue(nom):
+        options_requete(request.args, (), ())
+        return repondre(commande_json(["view", "remove"], projet_demande(), ["--format=json"], [nom_vue(nom)]))
 
     @app.get(PREFIXE + "/tasks")
     def lister():

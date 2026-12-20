@@ -848,6 +848,7 @@ def _args_remind(p):
 
 def _args_unarchive(p):
     p.add_argument('ids', nargs='+', help="Identifiants (ou préfixes) des tâches archivées à récupérer")
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : l'objet d'écriture habituel, sur stdout seul)")
 
 
 def _args_sortie_rapport(p):
@@ -1205,6 +1206,7 @@ def _args_archive_ajouter(p):
     p.add_argument('--tag', dest='tags_archive', action='append', default=None, metavar='TAGS',
                    help="Archive les tâches terminées portant ce tag (répétable ou séparé par des virgules : tous les tags) ; "
                         "les tâches à faire portant ce tag restent en place")
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : l'objet d'écriture habituel, sur stdout seul)")
 
 def _args_archive_lister(p):
     p.add_argument('--search', type=str, default=None, help="Recherche dans l'archive (titre, description, tags, notes), sans accents ni casse")
@@ -1221,6 +1223,7 @@ def _args_archive_purger(p):
     p.add_argument('--older-than', dest='anciennete', type=str, default=None, metavar='DUREE',
                    help='Ne retient que les tâches terminées depuis au moins cette durée (30d, 2w, 6m, 1y)')
     p.add_argument('-y', '--yes', action='store_true', help="Ne pas demander de confirmation")
+    p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : l'objet d'écriture habituel, sur stdout seul)")
 
 def _args_serve(p):
     p.add_argument('--host', default=None, help="Adresse d'écoute (défaut : [server] host, 127.0.0.1)")
@@ -2248,6 +2251,8 @@ def main():
                     print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} Durée non reconnue pour --older-than : '{args.anciennete}'. "
                           f"Format : {MSG_FORMAT_ANCIENNETE}.")
                     sys.exit(1)
+            if ecriture_json.actif():
+                ecriture_json.ajouter_extras(operation="purge" if args.purge else "add")
             if args.purge:
                 succes = purger_archive(args.ids or None, anciennete, not args.yes)
             else:

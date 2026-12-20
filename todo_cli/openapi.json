@@ -48,6 +48,22 @@
     {
       "name": "Notes",
       "description": "Notes datées d'une tâche (`todo note`). Numérotées de 1 (la plus ancienne) à N, dans l'ordre de `notes` de la tâche. Les notes ajoutées par une action (`done`, `postpone`…) se modifient et se suppriment de la même façon ; la date d'une note corrigée est conservée (`modifiee` s'ajoute)."
+    },
+    {
+      "name": "Projets",
+      "description": "Gérer les listes de tâches (projets) : créer, décrire, renommer, supprimer. La lecture (`GET /projects`) est avec les compteurs. Choisir le projet d'une requête se fait par `?project=NOM`, jamais dans le corps ; le projet courant du serveur (`todo project use`) n'est pas modifiable par l'API."
+    },
+    {
+      "name": "Annuler",
+      "description": "Annuler la dernière modification d'un projet (ou la rétablir)."
+    },
+    {
+      "name": "Pièces jointes",
+      "description": "Fichiers joints aux tâches (copiés dans le stockage)."
+    },
+    {
+      "name": "Archive",
+      "description": "Archiver, restaurer, purger les tâches terminées."
     }
   ],
   "paths": {
@@ -260,6 +276,59 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Projets"
+        ],
+        "operationId": "createProject",
+        "summary": "Créer un projet",
+        "description": "Comme `todo project create`. `409` `project_exists` ; `422` `invalid_project_name` ou `invalid_description`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjetCreation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Projet créé.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetCree"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
           }
         }
       }
@@ -870,6 +939,64 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Archive"
+        ],
+        "operationId": "archiveTasks",
+        "summary": "Archiver des tâches terminées",
+        "description": "Comme `todo archive add`. Sans `ids`, toutes les tâches terminées (filtrables par `older_than` et `tags`). `409` `not_done` si une tâche demandée n'est pas terminée.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveDemande"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture (`operation` = `add`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
           }
         }
       }
@@ -1784,6 +1911,82 @@
             "$ref": "#/components/responses/NonAutorise"
           }
         }
+      },
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Vues"
+        ],
+        "operationId": "saveView",
+        "summary": "Enregistrer une vue",
+        "description": "Comme `todo view save` : une commande de lecture mémorisée sous un nom. `409` `view_exists` sans `replace` ; `422` `invalid_view` si la commande n'est pas une lecture.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VueCreation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Vue remplacée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VueEnregistree"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "201": {
+            "description": "Vue créée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VueEnregistree"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URL de la vue.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/views/{nom}": {
@@ -1835,6 +2038,124 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAutorise"
+          }
+        }
+      },
+      "patch": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Vues"
+        ],
+        "operationId": "renameView",
+        "summary": "Renommer une vue",
+        "description": "Comme `todo view rename`.",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\w.-]{1,64}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VueRenommage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Vue renommée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VueRenommee"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        }
+      },
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Vues"
+        ],
+        "operationId": "removeView",
+        "summary": "Supprimer une vue",
+        "description": "Comme `todo view remove`.",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\w.-]{1,64}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vue supprimée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VueSupprimee"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
           }
         }
       }
@@ -3962,6 +4283,626 @@
           }
         }
       }
+    },
+    "/projects/{nom}": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Projets"
+        ],
+        "operationId": "getProject",
+        "summary": "Lire la description d'un projet",
+        "description": "Comme `todo project describe NOM`. Les compteurs sont dans `GET /projects`.",
+        "responses": {
+          "200": {
+            "description": "Le projet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetDescription"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom du projet (minuscules, chiffres, `-` et `_`, 32 caractères au plus).",
+            "schema": {
+              "type": "string",
+              "example": "travail"
+            }
+          }
+        ]
+      },
+      "patch": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Projets"
+        ],
+        "operationId": "updateProject",
+        "summary": "Renommer ou décrire un projet",
+        "description": "`{\"nom\": \"nouveau\"}` renomme (`todo project rename` ; `409` `reserved_project` pour `default`, `project_exists`) ; `{\"description\": \"…\"}` change la description, `null` ou `\"\"` l'efface (`todo project describe`). Les deux ensemble : `422`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjetModification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Projet renommé (`ancien`, `nouveau`, `renomme`) ou décrit (`projet`, `description`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjetRenomme"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjetDescription"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        },
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom du projet (minuscules, chiffres, `-` et `_`, 32 caractères au plus).",
+            "schema": {
+              "type": "string",
+              "example": "travail"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Projets"
+        ],
+        "operationId": "deleteProject",
+        "summary": "Supprimer un projet (corbeille)",
+        "description": "Comme `todo project delete -y` : le dossier du projet (tâches, pièces jointes, sauvegardes, journal) est déplacé dans `.trash/`, pas effacé. `409` : `project_not_empty` s'il contient des tâches (sauf `force`), `current_project` s'il est le projet courant du serveur, `reserved_project` pour `default`.",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom du projet (minuscules, chiffres, `-` et `_`, 32 caractères au plus).",
+            "schema": {
+              "type": "string",
+              "example": "travail"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "description": "Supprime aussi un projet qui contient des tâches.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Projet déplacé dans la corbeille.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetSupprime"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        }
+      }
+    },
+    "/undo": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Annuler"
+        ],
+        "operationId": "undo",
+        "summary": "Annuler la dernière modification",
+        "description": "Comme `todo undo` : restaure l'état d'avant la dernière modification du projet ; un second appel la rétablit. Le corps doit porter le `last_seq` lu dans `GET /changes` (ou renvoyé par l'appel précédent) : si quelqu'un d'autre a modifié le projet entre-temps, `412` et rien n'est annulé. `409` `changes_disabled` (journal des changements désactivé) ou `nothing_to_undo`.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Projet (sinon celui du serveur)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnulationDemande"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Annulée (ou rétablie).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Annulation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        }
+      }
+    },
+    "/tasks/{id}/attachments": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Pièces jointes"
+        ],
+        "operationId": "listAttachments",
+        "summary": "Pièces jointes d'une tâche",
+        "description": "Comme `todo attachment list ID`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Les pièces.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiecesJointes"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Pièces jointes"
+        ],
+        "operationId": "addAttachment",
+        "summary": "Joindre un fichier",
+        "description": "Téléversement `multipart/form-data` (`fichier`, `commentaire` facultatif de 200 caractères), copié dans le stockage de la tâche. Taille limitée par `[attachments] max_size` (`413` `attachment_too_large`). Pas de lien vers un chemin du serveur.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TeleversementPiece"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Fichier joint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PieceAjoutee"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "URL de la pièce.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          },
+          "413": {
+            "description": "Fichier plus gros que `[attachments] max_size`."
+          }
+        }
+      }
+    },
+    "/tasks/{id}/attachments/{numero}": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Pièces jointes"
+        ],
+        "operationId": "downloadAttachment",
+        "summary": "Télécharger une pièce",
+        "description": "Le fichier, toujours en pièce jointe (`application/octet-stream`, `nosniff`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "numero",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Numéro de la pièce (1 = la première)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le fichier.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        }
+      },
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Pièces jointes"
+        ],
+        "operationId": "removeAttachment",
+        "summary": "Détacher une pièce",
+        "description": "Comme `todo attachment remove` : le fichier va à la corbeille des pièces.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "numero",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Numéro de la pièce (1 = la première)."
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pièce détachée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PieceDetachee"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Empreinte de la tâche (à renvoyer dans If-Match).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionEchouee"
+          }
+        }
+      }
+    },
+    "/archive/restore": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Archive"
+        ],
+        "operationId": "restoreArchived",
+        "summary": "Restaurer des tâches archivées",
+        "description": "Comme `todo archive restore`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRestauration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture (`action` = `unarchive`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        }
+      }
+    },
+    "/archive/purge": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Archive"
+        ],
+        "operationId": "purgeArchive",
+        "summary": "Purger l'archive (définitif)",
+        "description": "Comme `todo archive purge -y` : supprime DÉFINITIVEMENT. `ids` ou `older_than` est obligatoire (`422` `selection_required`) : la purge totale n'est pas exposée.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchivePurge"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture (`operation` = `purge`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5999,6 +6940,373 @@
             "type": "string",
             "maxLength": 500,
             "description": "Texte de la note (espaces et retours à la ligne réduits à un espace, 500 caractères au plus)."
+          }
+        }
+      },
+      "ProjetDescription": {
+        "type": "object",
+        "properties": {
+          "projet": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjetCree": {
+        "type": "object",
+        "properties": {
+          "projet": {
+            "type": "string"
+          },
+          "cree": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "dossier": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjetRenomme": {
+        "type": "object",
+        "properties": {
+          "ancien": {
+            "type": "string"
+          },
+          "nouveau": {
+            "type": "string"
+          },
+          "renomme": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProjetSupprime": {
+        "type": "object",
+        "properties": {
+          "projet": {
+            "type": "string"
+          },
+          "supprime": {
+            "type": "boolean"
+          },
+          "corbeille": {
+            "type": "string",
+            "description": "Dossier de la corbeille où le projet a été déplacé (`.trash/NOM-horodatage`)."
+          }
+        }
+      },
+      "ProjetCreation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "nom"
+        ],
+        "properties": {
+          "nom": {
+            "type": "string",
+            "example": "travail"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Description d'une ligne."
+          }
+        }
+      },
+      "ProjetModification": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 1,
+        "description": "Une seule chose par appel : renommer ou décrire.",
+        "properties": {
+          "nom": {
+            "type": "string",
+            "description": "Nouveau nom (renomme le projet ; `default` ne peut pas être renommé)."
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "description": "Nouvelle description ; `null` ou `\"\"` l'efface."
+          }
+        }
+      },
+      "AnnulationDemande": {
+        "type": "object",
+        "required": [
+          "last_seq"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "last_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Le `last_seq` lu dans `GET /changes` : si le journal a avancé depuis, rien n'est annulé (`412`)."
+          }
+        }
+      },
+      "Annulation": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "undo"
+            ]
+          },
+          "project": {
+            "type": "string"
+          },
+          "last_seq": {
+            "type": "integer",
+            "description": "Nouveau dernier numéro du journal : à renvoyer pour rétablir (un second appel défait l'annulation)."
+          },
+          "message": {
+            "type": "string",
+            "description": "Ce que `todo undo` a annoncé (« Annulation de la dernière modification : retirer 'b'. »)."
+          }
+        }
+      },
+      "PieceJointe": {
+        "type": "object",
+        "properties": {
+          "nom": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "taille": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "commentaire": {
+            "type": "string"
+          }
+        }
+      },
+      "PiecesJointes": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "titre": {
+            "type": "string"
+          },
+          "pieces_jointes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PieceJointe"
+            }
+          }
+        }
+      },
+      "PieceAjoutee": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "titre": {
+            "type": "string"
+          },
+          "ajoutees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PieceJointe"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "PieceDetachee": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "titre": {
+            "type": "string"
+          },
+          "detachee": {
+            "$ref": "#/components/schemas/PieceJointe"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "TeleversementPiece": {
+        "type": "object",
+        "required": [
+          "fichier"
+        ],
+        "properties": {
+          "fichier": {
+            "type": "string",
+            "format": "binary"
+          },
+          "commentaire": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "ArchiveDemande": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Identifiants (ou préfixes). Sans `ids` : toutes les tâches terminées."
+          },
+          "older_than": {
+            "type": "string",
+            "example": "30d",
+            "description": "Terminées depuis au moins cette durée (`30d`, `2w`, `6m`, `1y`)."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Terminées portant tous ces tags."
+          }
+        }
+      },
+      "ArchiveRestauration": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ArchivePurge": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "`ids` ou `older_than` est obligatoire : la purge totale n'est pas exposée.",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "older_than": {
+            "type": "string",
+            "example": "1y"
+          }
+        }
+      },
+      "VueCreation": {
+        "type": "object",
+        "required": [
+          "nom",
+          "args"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "nom": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,64}$"
+          },
+          "args": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "list",
+              "--prio",
+              "high"
+            ],
+            "description": "Une commande de lecture (list, next, agenda, report…) et ses options, comme tapées."
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Remplace une vue de même nom (sinon `409` `view_exists`)."
+          }
+        }
+      },
+      "VueEnregistree": {
+        "type": "object",
+        "properties": {
+          "vue": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "commande": {
+            "type": "string"
+          },
+          "remplacee": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VueRenommage": {
+        "type": "object",
+        "required": [
+          "nom"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "nom": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,64}$"
+          }
+        }
+      },
+      "VueRenommee": {
+        "type": "object",
+        "properties": {
+          "vue": {
+            "type": "string"
+          },
+          "ancien": {
+            "type": "string"
+          }
+        }
+      },
+      "VueSupprimee": {
+        "type": "object",
+        "properties": {
+          "vue": {
+            "type": "string"
+          },
+          "supprimee": {
+            "type": "boolean"
           }
         }
       }

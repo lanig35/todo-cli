@@ -3,6 +3,57 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.70.0] - 2026-12-19
+
+**API REST : pièces jointes, archive et vues.** Dernier des quatre groupes qui comblaient les écarts entre la CLI et l'API.
+
+### Ajouté
+
+- **Pièces jointes** : `GET` · `POST /tasks/{id}/attachments` (téléversement `multipart/form-data` : `fichier`, `commentaire`),
+  `GET` · `DELETE /tasks/{id}/attachments/{numero}`. Taille limitée par `[attachments] max_size` (`413`
+  `attachment_too_large`) ; le téléchargement part toujours en pièce jointe (`application/octet-stream`, `nosniff`). Les écritures
+  acceptent `If-Match` et rendent l'`ETag` de la tâche. Pas de lien vers un chemin du serveur (`--link` n'est pas exposé).
+- **Archive** : `POST /archive` (`archive add` : `ids`, ou toutes les terminées, filtrables par `older_than` et `tags`),
+  `POST /archive/restore` (`ids`), `POST /archive/purge` (`ids` ou `older_than`, jamais toute l'archive : `422`
+  `selection_required`). Réponse : l'objet d'écriture habituel (`operation` = `add` ou `purge`).
+- **Vues** : `POST /views` (`{"nom", "args": ["list", "--prio", "high"], "replace"}` : `201`, `200` si remplacée, `409`
+  `view_exists`, `422` `invalid_view` si ce n'est pas une commande de lecture), `PATCH /views/{nom}` (`{"nom": "nouveau"}`),
+  `DELETE /views/{nom}`.
+- **CLI** : `archive add`, `archive restore` et `archive purge` acceptent `--format json` (l'objet d'écriture habituel sur
+  stdout, les messages sur stderr) ; `archive list --format json` ne change pas.
+- Routes décrites dans `openapi.json` (étiquettes « Pièces jointes » et « Archive »).
+
+## [4.69.0] - 2026-12-19
+
+**API REST : annuler.** `todo undo` existait en CLI et dans l'interface web (bouton « Annuler ») ; pas dans l'API.
+
+### Ajouté
+
+- **`POST /undo`** `{"last_seq": 42}` : annule la dernière modification du projet (`?project=NOM`, sinon le projet du serveur) ;
+  un second appel la rétablit. Le `last_seq` est celui de `GET /changes` (ou celui que l'appel précédent renvoie) : si le journal
+  a avancé depuis (autre client, CLI, TUI, synchronisation), `412` `precondition_failed` avec le `last_seq` actuel dans
+  `result`, et rien n'est annulé. `409` `changes_disabled` si `[changes] enabled` est faux, `409` `nothing_to_undo` sans état
+  antérieur. Réponse : `{ok, action, project, last_seq, message}`.
+- Route décrite dans `openapi.json` (étiquette « Annuler »).
+
+## [4.68.0] - 2026-12-19
+
+**API REST : les projets.** Seule la liste des projets existait dans l'API ; sans création, un `POST /tasks/{id}/move` vers un
+projet neuf était impossible. Quatre routes reprennent `todo project create | describe | rename | delete`.
+
+### Ajouté
+
+- **`POST /projects`** `{"nom": "travail", "description": "…"}` : crée un projet (`201`, `Location`). `409` `project_exists`,
+  `422` `invalid_project_name` ou `invalid_description`.
+- **`GET /projects/{nom}`** : le projet et sa description (les compteurs restent dans `GET /projects`).
+- **`PATCH /projects/{nom}`** : `{"nom": "nouveau"}` renomme, `{"description": "…"}` change la description (`null` ou `""`
+  l'efface) ; une seule chose par appel. Les tâches suivent le projet renommé.
+- **`DELETE /projects/{nom}`** : déplace le projet dans la corbeille (`.trash/`), comme `todo project delete -y`. Refusé (`409`)
+  s'il contient des tâches (`project_not_empty`, sauf `?force=1`), s'il est le projet courant du serveur (`current_project`)
+  ou s'il s'appelle `default` (`reserved_project`).
+- Routes décrites dans `openapi.json` (étiquette « Projets »). Le projet courant du serveur (`todo project use`) n'est pas
+  modifiable par l'API : un client choisit son projet par `?project=NOM` à chaque appel.
+
 ## [4.67.0] - 2026-12-19
 
 **API REST : les notes.** La CLI savait modifier et supprimer une note (`todo note edit`, `note delete`) ; l'API ne pouvait
@@ -2521,6 +2572,9 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [3.12.0]: https://github.com/lanig35/todo-cli/releases/tag/v3.12.0
 [4.66.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.66.0
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
+[4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
+[4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.70.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.70.0
 [4.65.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.65.0
 [4.64.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.64.0
 [4.63.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.63.0
