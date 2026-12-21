@@ -3,6 +3,31 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.74.0] - 2026-12-21
+
+**Usage de l'IA : les jetons consommés sont comptés.** Première branche du chantier Grafana (supervision) ; utile sans lui.
+Chaque réponse de l'API d'Anthropic décompte ses jetons (objet `usage`) : todo ne les gardait pas, il les compte désormais.
+
+### Ajouté
+
+- Fichier `<stockage>/compteurs/ia.json`, un seul pour tous les projets : appels réussis et en échec, jetons d'entrée, de
+  sortie, écrits et lus dans le cache, durée, nouvelles tentatives, par modèle, voie (`direct`, `amqp`) et commande
+  (`inbox_enrich`, `fetch_enrich`, `ai_worker`) ; détail par jour gardé 90 jours ; raisons des échecs (`http_429`,
+  `http_4xx`, `timeout`, `network`, `invalid_json`, `rejected`…). **Aucun texte** de tâche ni de courriel n'y figure. Les
+  totaux ne font que croître : la future route `/api/v1/metrics` les exposera à Prometheus.
+- `todo report ai [--days N] [--format …]` : jetons par jour et par modèle, échecs, consommation du mois et budget.
+- Réglage `[ai] monthly_token_budget` (0 = aucun) : au-delà de 80 % puis de 100 % des jetons du mois, un avertissement
+  (stderr et journal `ai_budget`) ; **rien n'est bloqué**.
+- `inbox enrich` et `inbox fetch --enrich` : une ligne « N appel(s), X jetons » après le passage ; clé `usage` du JSON ;
+  champs `ai_in_tokens` et `ai_out_tokens` dans la ligne du journal (Loki pourra totaliser chaque passage).
+- Workers RabbitMQ : `todo amqp ai-worker` et `examples/amqp/ia_worker.py` renvoient les jetons de leur appel (`appel` de la
+  réponse) ; c'est `todo amqp consume`, sur la machine de référence, qui les compte (un worker d'une autre machine est
+  compté, jamais deux fois). Un worker qui n'envoie pas `appel` reste accepté (appel non compté).
+
+### Modifié
+
+- Une simulation (`inbox enrich --dry-run`) est comptée : l'appel à l'API a bien lieu.
+
 ## [4.73.1] - 2026-12-20
 
 **CouchDB en HTTPS.** Correctif et guide pour chiffrer les échanges entre le Pi et CouchDB.
@@ -2672,6 +2697,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.74.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.74.0
 [4.73.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.73.1
 [4.73.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.73.0
 [4.72.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.72.0
