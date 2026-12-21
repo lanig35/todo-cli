@@ -29,7 +29,7 @@ import time
 import urllib.parse
 from typing import NamedTuple
 
-from . import __version__, config, couleurs, journal, reglages
+from . import __version__, compteurs, config, couleurs, journal, reglages
 from .formats import imprimer_plain, tableau
 
 PORT = 6379
@@ -709,7 +709,7 @@ def commande_ecouter(nombre=None, secondes=None, fmt="text"):
         c = cible("listener")
     except ErreurRedis as e:
         return _erreur(str(e), e.code)
-    noter = _Journal(fmt)
+    noter = compteurs.Suivi("redis_listen", _Journal(fmt))
     stats = {"messages": 0, "taches": 0, "refus": 0, "max": nombre}
 
     def arreter(*_):
@@ -749,7 +749,7 @@ def commande_ecouter(nombre=None, secondes=None, fmt="text"):
                 journal.avertir("redis_listen_disconnected", detail=raison)
                 if fin is not None:
                     attente = min(attente, max(0, fin - time.monotonic()))
-                time.sleep(attente)
+                compteurs.dormir(noter, attente)
     except (KeyboardInterrupt, _Arret):
         if fmt != "json":
             print()
@@ -845,6 +845,7 @@ def _boucle(conn, noter, stats, nombre, fin):
             prochaine = time.monotonic() + PERIODE
         bloc = BLOC_MS if fin is None else max(1, min(BLOC_MS, int((fin - time.monotonic()) * 1000)))
         bloc = max(1, min(bloc, int((prochaine - time.monotonic()) * 1000) or 1))
+        compteurs.battre(noter)
         if not projets:
             time.sleep(bloc / 1000)
             continue

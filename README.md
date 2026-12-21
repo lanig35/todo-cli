@@ -1235,7 +1235,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /views`, `/views/NOM` | vues enregistrées et leur exécution |
 | `GET /system` | état du système (`admin status`) et de ce serveur (`serveur` : version, lancement, processus, jeton de lecture configuré, proxy, limites) |
 | `GET /system/doctor` | diagnostic (`admin doctor`, jamais `--fix`) ; `attachments=true` vérifie aussi les pièces jointes, `all_projects=true` ; répond 200 même quand il trouve des erreurs (`ok` à false) |
-| `GET /metrics` | métriques au format Prometheus (4.75.0) : requêtes et durées par modèle de route, appels au CLI, échecs, verrou d'écriture, authentifications refusées, connexions bloquées, flux, webhook entrant ; jeton de lecture suffisant ; `[metrics] enabled = false` → 404 (voir `docs/deploiement.md`, section 6) |
+| `GET /metrics` | métriques au format Prometheus (4.75.0) : requêtes et durées par modèle de route, appels au CLI, échecs, verrou d'écriture, authentifications refusées, connexions bloquées, flux, webhook entrant, et (4.76.0) compteurs et signes de vie des écouteurs `amqp consume`, `amqp ai-worker`, `redis listen`, `mqtt listen` ; jeton de lecture suffisant ; `[metrics] enabled = false` → 404 (voir `docs/deploiement.md`, section 6) |
 | `GET /system/config` | réglages effectifs et leur origine (`config show`, secrets masqués, webhook réduit à son hôte) ; **jeton complet seulement** (403 `full_token_required` avec le jeton de lecture) |
 
 `?project=NOM` (sur toutes les routes sauf `health`) choisit le projet, sinon c'est le projet courant. Les corps JSON reprennent

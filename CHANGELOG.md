@@ -3,6 +3,28 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.76.0] - 2026-12-21
+
+**Compteurs et signes de vie des écouteurs.** Troisième branche du chantier Grafana (supervision).
+
+### Ajouté
+
+- `amqp consume`, `amqp ai-worker`, `redis listen` et `mqtt listen` écrivent `<stockage>/compteurs/<connecteur>.json`
+  (nouveau module `compteurs.py`) : le nombre de chacun de leurs événements de journal, l'heure du démarrage, un signe de vie
+  au moins toutes les 30 s (y compris pendant l'attente d'une reconnexion) et, à l'arrêt propre, l'heure de l'arrêt. Écrit
+  sous verrou, au plus toutes les 10 s ; une erreur d'écriture ne gêne jamais l'écouteur ; aucun texte de tâche.
+- `GET /api/v1/metrics` rend ces fichiers : `todo_connector_up`, `todo_connector_connected`,
+  `todo_connector_heartbeat_time_seconds`, `todo_connector_start_time_seconds`, `todo_connector_stop_time_seconds`,
+  `todo_connector_events_total{connector,event}`, et `todo_connector_enabled` tiré des réglages, pour voir aussi un
+  connecteur activé dont l'écouteur n'a jamais été lancé.
+- `docs/deploiement.md`, section 6 : ce que l'on voit quand un écouteur n'est pas lancé, et la règle d'alerte
+  « écouteur silencieux ».
+
+### Modifié
+
+- `mqtt listen` attend les messages par tranches de 30 s (au lieu d'une attente sans limite) pour écrire son signe de vie ;
+  rien ne change pour les messages.
+
 ## [4.75.0] - 2026-12-21
 
 **Métriques Prometheus : `GET /api/v1/metrics`.** Deuxième branche du chantier Grafana (supervision).
@@ -2722,6 +2744,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.76.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.76.0
 [4.75.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.75.0
 [4.74.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.74.0
 [4.73.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.73.1

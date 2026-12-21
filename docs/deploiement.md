@@ -250,6 +250,43 @@ scrape_configs:
   C'est aussi pour cela que gunicorn doit garder **un seul processus** (`-w 1`).
 - `[metrics] enabled = false` (ou `TODO_METRICS_ENABLED=0`) coupe la route (404). Lu au démarrage.
 
+### Écouteurs des connecteurs (4.76.0)
+
+`amqp consume`, `amqp ai-worker`, `redis listen` et `mqtt listen` tiennent chacun un fichier
+`<stockage>/compteurs/<connecteur>.json` (aucun texte de tâche) : le nombre de chacun de leurs événements (ceux de
+`--format json`), l'heure du démarrage, un **signe de vie** au moins toutes les 30 s, et l'heure de l'arrêt propre. La même
+route `/api/v1/metrics` les rend, sans jamais se connecter à un broker :
+
+| Métrique | Sens |
+|---|---|
+| `todo_connector_enabled{connector}` | 1 si les réglages attendent l'écouteur (`[amqp] enabled`, `[redis] enabled`, MQTT configuré et activé) |
+| `todo_connector_up{connector}` | 1 en marche, 0 arrêté proprement (Ctrl+C, SIGTERM, `--count`, `--seconds`) |
+| `todo_connector_connected{connector}` | 1 connecté au broker, 0 en attente de reconnexion |
+| `todo_connector_heartbeat_time_seconds{connector}` | dernier signe de vie (secondes Unix) |
+| `todo_connector_start_time_seconds{connector}`, `todo_connector_stop_time_seconds{connector}` | dernier démarrage, dernier arrêt propre |
+| `todo_connector_events_total{connector,event}` | événements : `created`, `rejected`, `retry`, `disconnected`, `capture`, `ai_done`… |
+
+`connector` vaut `amqp_consume`, `amqp_ai_worker`, `redis_listen` ou `mqtt_listen`. Ce que l'on voit selon le cas :
+
+- **connecteur non activé et jamais lancé** : aucune série, aucune alerte ;
+- **activé mais écouteur jamais lancé** : `todo_connector_enabled` vaut 1 et il n'y a pas de signe de vie ;
+- **écouteur arrêté ou planté** : le signe de vie vieillit. Un arrêt propre met `todo_connector_up` à 0 (« arrêté ») ; un
+  plantage le laisse à 1 (« planté »). Les totaux restent dans le fichier d'un lancement à l'autre.
+
+Une seule règle d'alerte couvre les deux derniers cas (à mettre en sourdine, ou désactiver le connecteur, pour un arrêt voulu) :
+
+```yaml
+- alert: TodoEcouteurSilencieux
+  expr: todo_connector_enabled == 1 unless on(connector) (time() - todo_connector_heartbeat_time_seconds < 120)
+  for: 1m
+```
+
+Les fichiers sont lus par `todo serve` : les écouteurs doivent utiliser **le même stockage** (`TODO_DB_DIR`), ce qui est déjà
+le cas pour qu'ils créent des tâches. Un `amqp ai-worker` lancé sur une **autre machine** écrit son fichier là-bas : pour lui,
+surveillez le nombre de consommateurs de la file `<préfixe>.ia` dans les métriques de RabbitMQ (0 consommateur avec des
+demandes en attente = alerte). De même, des messages qui s'accumulent dans RabbitMQ ou dans les streams Redis se voient dans
+les métriques des brokers eux-mêmes.
+
 ## 7. Sauvegardes
 
 Tout est dans `/var/lib/todo` : la base de chaque projet, ses sauvegardes automatiques (`backups/`), `attachments/`, les vues
