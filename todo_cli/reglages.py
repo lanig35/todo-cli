@@ -171,6 +171,9 @@ REGLAGES = (
     Reglage("ai", "amqp_ttl", "int", 3600,
             "via amqp : secondes au bout desquelles une demande non prise par un worker est abandonnée (propriété expiration) "
             "et peut être confiée de nouveau.", minimum=60),
+    Reglage("ai", "monthly_token_budget", "int", 0,
+            "Budget mensuel de jetons (tous types : entrée, sortie, cache) ; au-delà de 80 % puis de 100 %, un avertissement "
+            "(rien n'est bloqué). 0 = aucun budget. Consommation : `todo report ai`.", minimum=0),
     Reglage("ai", "url", "texte", "https://api.anthropic.com/v1/messages",
             "Point d'accès de l'API Messages (à changer seulement pour un proxy ou un service compatible)."),
     Reglage("attachments", "max_size", "int", 10,

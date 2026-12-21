@@ -501,7 +501,9 @@ tâche enrichie (titre, étapes, tags, échéance, priorité, note) — ou #ia-e
 - **Une seule demande par tâche** à la fois : `amqp_ia.json` note les tâches confiées ; un nouveau `inbox enrich` les saute
   (« déjà confiée à un worker ») jusqu'au résultat ou à l'expiration. Un identifiant donné explicitement, ou `--force`,
   renvoie quand même.
-- **La réponse** : `{"statut": "fait", "proposition": {…}}` ou `{"statut": "echec", "raison": "…"}`. `consume` l'applique par
+- **La réponse** : `{"statut": "fait", "proposition": {…}}` ou `{"statut": "echec", "raison": "…"}`, et depuis la 4.74.0 un
+  champ facultatif `"appel": {"ok", "modele", "usage", "duree", "essais", "code"}` (jetons de l'appel, objet `usage` de
+  l'API) : `consume` les compte dans `todo report ai`, une seule fois, sur la machine de référence. `consume` l'applique par
   la CLI (`todo inbox enrich --apply -`, dans un sous-processus, comme le reste) : **la proposition est validée par todo**
   (longueurs, dates, tags réservés…) exactement comme en direct, en **une** modification annulable (`task revert`, `undo`).
   Une tâche modifiée entre-temps (autre révision) est laissée telle quelle ; un échec donne `#ia-echec` et une note.

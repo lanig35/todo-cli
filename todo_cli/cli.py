@@ -933,6 +933,13 @@ def _args_rapport_burndown(p):
     _args_sortie_rapport(p)
 
 
+def _args_rapport_ai(p):
+    p.add_argument('--days', type=int, default=30, metavar='N', help="Nombre de jours affichés, aujourd'hui compris (30 ; 90 au plus)")
+    p.add_argument('--pager', action=argparse.BooleanOptionalAction, default=None,
+                   help="Utilise (--pager) ou non (--no-pager) un pager (less) quand l'affichage dépasse l'écran. Réglage : [general] pager")
+    p.add_argument('--format', choices=FORMATS, default=None, help='Format de sortie (voir `todo --help`)')
+
+
 def _args_stats(p):
     _ajouter_tous_projets(p)
     p.add_argument('--with-archive', action='store_true', help='Compter aussi les tâches archivées')
@@ -1538,6 +1545,7 @@ _GROUPES = [
         ('burndown', 'report_burndown', _args_rapport_burndown, "Burn-down : le reste à faire total jour après jour", {}),
         ('steps', 'report_steps', _args_sortie_rapport, 'Checklists des tâches à faire : prêtes à terminer, en cours, à commencer', {}),
         ('review', 'report_review', _args_rapport_review, 'Revue hebdomadaire : bilan de la semaine, points à traiter, semaine à venir', {}),
+        ('ai', 'report_ai', _args_rapport_ai, "Usage de l'IA : appels et jetons par jour et par modèle, échecs, budget du mois", {}),
     ]),
     ('view', "Vues enregistrées : une commande de lecture mémorisée sous un nom (par projet)", [
         ('save', 'view_save', _args_vue_enregistrer, 'Enregistrer une vue (list, next, agenda, report … avec ses options)', {}),
@@ -1817,8 +1825,8 @@ def _mode_verrou(args):
         return verrou.PARTAGE          # lecture de tous les projets ; relâché avant l'accès au réseau
     if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
-    if c == 'changes':
-        return None                    # le journal a son propre verrou (ajout seulement) : lecture sans toucher à la base
+    if c in ('changes', 'report_ai'):
+        return None                    # le journal (ou compteurs/ia.json) a son propre verrou : lecture sans toucher à la base
     if c == 'history':
         return verrou.EXCLUSIF if args.purge else verrou.PARTAGE
     if c in ('list', 'show', 'next', 'agenda', 'stats', 'export', 'remind', 'report_tags', 'report_blocked', 'report_overdue',
@@ -2347,6 +2355,13 @@ def main():
             rapports_temps.rapport_estimations(depuis, jusqu_a, args.by, args.with_archive, args.format, pager)
         else:
             rapports_temps.rapport_burndown(depuis, jusqu_a, _liste(args.tag), args.by, args.format, pager)
+    elif args.commande == 'report_ai':
+        from . import ia_usage
+        if not 1 <= args.days <= ia_usage.JOURS_GARDES:
+            journal.echec("days_limit")
+            print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --days doit être compris entre 1 et {ia_usage.JOURS_GARDES}.")
+            sys.exit(1)
+        ia_usage.rapport(args.days, args.format, pager=reglages.obtenir('general', 'pager', args.pager))
     elif args.commande == 'report_load':
         from . import rapports_temps
         rapports_temps.rapport_charge(args.format, pager=reglages.obtenir('general', 'pager', args.pager))

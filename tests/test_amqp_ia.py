@@ -95,7 +95,10 @@ def test_worker_puis_consume_appliquent_la_proposition(todo, rabbit, api):
     assert req["entetes"]["x-api-key"] == "cle-du-worker" and "NON FIABLE" in req["corps"]["system"]
     (resultat,) = contenu(rabbit, "todo.ia.resultats")
     assert resultat["proprietes"]["correlation_id"] == f"default/{t['id']}/1" and resultat["proprietes"]["app_id"] == "gpu-1"
-    assert json.loads(resultat["corps"]) == {"statut": "fait", "proposition": PROPOSITION}
+    corps = json.loads(resultat["corps"])
+    assert corps["statut"] == "fait" and corps["proposition"] == PROPOSITION
+    assert corps["appel"]["ok"] is True and corps["appel"]["modele"] == "claude-haiku-5-5"        # jetons de l'appel (4.74.0)
+    assert corps["appel"]["usage"] == {"entree": 1000, "sortie": 200, "cache_ecriture": 0, "cache_lecture": 0}
     assert contenu(rabbit, "todo.ia") == []                                      # acquittée après la réponse
 
     r = consommer(todo, rabbit, "--count", "1")

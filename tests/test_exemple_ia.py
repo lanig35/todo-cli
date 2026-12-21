@@ -23,6 +23,7 @@ class FausseAPI:
         self.reponses = [(200, {"titre": "Payer la facture d'électricité"})]
         self.requetes = []
         self.pendant = None                       # fonction appelée pendant une requête, avant la réponse (accès concurrent)
+        self.usage = {"input_tokens": 1000, "output_tokens": 200}   # jetons décomptés dans chaque réponse réussie (4.74.0)
         api = self
 
         class Gestion(BaseHTTPRequestHandler):
@@ -34,7 +35,8 @@ class FausseAPI:
                 statut, contenu = api.reponses.pop(0) if len(api.reponses) > 1 else api.reponses[0]
                 if isinstance(contenu, (dict, list)):
                     contenu = json.dumps(contenu, ensure_ascii=False)
-                donnees = json.dumps({"type": "message", "content": [{"type": "text", "text": contenu}]} if statut == 200
+                donnees = json.dumps({"type": "message", "model": corps.get("model"), "usage": api.usage,
+                                      "content": [{"type": "text", "text": contenu}]} if statut == 200
                                      else {"type": "error", "error": {"type": "x", "message": contenu}}).encode()
                 self.send_response(statut)
                 self.send_header("Content-Type", "application/json")

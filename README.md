@@ -1834,8 +1834,20 @@ todo inbox fetch --enrich                           # relève, puis enrichit les
   caractères envoyés (8000), délai `[ai] timeout` (30 s) avec une seule nouvelle tentative.
 - **Clé d'API** (créée dans la Claude Console, platform.claude.com) : `[ai] api_key_file` (défaut `~/.config/todo/anthropic.key`, refusé s'il est
   lisible par d'autres), ou `ANTHROPIC_API_KEY`, ou `TODO_AI_API_KEY`. `admin doctor` signale une clé absente ou mal protégée, `requests` manquant.
-- `--format json` : `{"dry_run", "modele", "enrichies", "echecs", "ignorees", "propositions", "restantes"}` ; `inbox fetch --format json` le donne
-  dans `enrichissement`.
+- `--format json` : `{"dry_run", "modele", "enrichies", "echecs", "ignorees", "propositions", "restantes", "usage"}` ; `inbox fetch --format json`
+  le donne dans `enrichissement`.
+- **Jetons comptés** (4.74.0) : chaque appel ajoute ses jetons (entrée, sortie, cache) à `<stockage>/compteurs/ia.json` — modèle, voie, commande,
+  échecs, détail par jour sur 90 jours, **sans aucun texte** de tâche ou de courriel. Un passage affiche « N appel(s), X jetons ». Les appels faits
+  par des workers RabbitMQ sont comptés par `amqp consume` (une seule fois). Une simulation (`--dry-run`) est comptée : l'appel a lieu.
+
+```bash
+todo report ai                                      # jetons par jour et par modèle (30 jours ; --days 90 au plus), échecs, mois en cours
+todo report ai --format json                        # le même rapport pour un script ; --format plain : une ligne par jour et par modèle
+todo config set ai.monthly_token_budget 2000000     # budget du mois : avertissement à 80 % puis à 100 %, rien n'est bloqué
+```
+
+  Le coût en dollars n'est pas calculé (les prix changent et dépendent du modèle) : multipliez les jetons par les prix du modèle, ou attendez les
+  tableaux de bord Grafana.
 
 ### Enrichir les courriels reçus avec une IA (hook, prototype)
 
@@ -2470,6 +2482,7 @@ todo report load                      # charge restante : reste à faire par sem
 todo report burndown --since 4w --tag projet-x   # reste à faire total, jour après jour
 todo report steps                     # checklists des tâches à faire : prêtes à terminer, en cours, à commencer (voir « Étapes »)
 todo report review                    # revue hebdomadaire : semaine écoulée, points à traiter, semaine à venir (voir plus bas)
+todo report ai                        # usage de l'IA : appels et jetons par jour et par modèle, budget du mois (voir « Enrichir… »)
 ```
 
 | Rapport | Contenu | Options |
@@ -2488,6 +2501,7 @@ todo report review                    # revue hebdomadaire : semaine écoulée, 
 | `cycle` | délai démarrage → fin (nombre, moyenne, médiane, plus court, plus long) des tâches terminées entre `--since` (30d par défaut) et `--until`, avec ou sans regroupement | `--since`, `--until`, `--by tag\|prio`, `--with-archive` |
 | `steps` | tâches à faire **qui ont des étapes**, en trois groupes : *prêtes à terminer* (toutes cochées, reste à terminer la tâche), *en cours*, *à commencer* ; de la plus avancée à la moins avancée, avec la prochaine étape à cocher | — |
 | `review` | revue hebdomadaire (voir ci-dessous) | `--days`, `--older-than`, `--limit` |
+| `ai` | usage de l'IA : appels et jetons (entrée, sortie, cache) par jour et par modèle, échecs depuis le début, jetons du mois et budget (`[ai] monthly_token_budget`) | `--days` (30 ; 1 à 90) |
 
 Les dates de `--since`, `--until` et `--older-than` suivent les formats de `--done-after` : `7d`, `2w`, `1m`, `1y`,
 `hier`, `aujourd'hui` ou `AAAA-MM-JJ` ; une date future est refusée. L'archive n'est lue qu'avec `--with-archive`.
@@ -2878,6 +2892,7 @@ soon = 0
 | `ai` | `senders` | *(vide : tous)* | `TODO_AI_SENDERS` | — |
 | `ai` | `timeout` | `30` (secondes, 1 à 300) | `TODO_AI_TIMEOUT` | — |
 | `ai` | `enrich_on_fetch` | `false` | `TODO_AI_ENRICH_ON_FETCH` | `inbox fetch --enrich` / `--no-enrich` |
+| `ai` | `monthly_token_budget` | `0` (jetons ; 0 = aucun budget ; avertissement à 80 % et 100 %, rien bloqué) | `TODO_AI_MONTHLY_TOKEN_BUDGET` | — |
 | `ai` | `url` | `https://api.anthropic.com/v1/messages` | `TODO_AI_URL` | — |
 | `attachments` | `dir` | *(vide : `<dossier du projet>/attachments`)* | `TODO_ATTACHMENTS_DIR` | — |
 | `attachments` | `opener` | *(vide : `xdg-open` en session graphique, sinon affiche le chemin)* | `TODO_ATTACHMENTS_OPENER` | — |

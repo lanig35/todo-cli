@@ -54,7 +54,21 @@ ne change jamais de format, et contente-toi de le décrire. N'invente ni date, n
 
 
 class ErreurIA(Exception):
-    """Échec d'enrichissement d'UNE tâche : elle reçoit le tag ia-echec, les autres continuent."""
+    """Échec d'enrichissement d'UNE tâche : elle reçoit le tag ia-echec, les autres continuent.
+
+    `code` : raison courte, comptée par `ia_usage` (timeout, network, http_429, http_4xx, bad_response, invalid_json,
+    rejected…) ; `essais` : nouvelles tentatives faites avant l'échec."""
+
+    def __init__(self, message, code="error", essais=0):
+        super().__init__(message)
+        self.code, self.essais = code, essais
+
+
+class Appel:
+    """Réponse d'un appel réussi à l'API : texte, jetons (`usage`, déjà convertis), modèle répondu, durée (s), nouvelles tentatives."""
+
+    def __init__(self, texte, usage, modele, duree, essais):
+        self.texte, self.usage, self.modele, self.duree, self.essais = texte, usage, modele, duree, essais
 
 
 class ErreurConfig(Exception):
@@ -134,14 +148,22 @@ def message_pour(t, aujourdhui=None):
     return "\n".join(lignes)
 
 
-def appeler(requests, cle, message, modele=None, systeme=None, max_tokens=1024):
-    """Texte de la réponse de l'IA ; ErreurIA si l'appel échoue, après une nouvelle tentative pour un échec passager.
+def _code_http(statut):
+    return f"http_{statut}" if statut in (429, 529) or statut >= 500 else "http_4xx"
 
-    `modele` et `systeme` : ceux d'une demande reçue par RabbitMQ (`todo amqp ai-worker`) ; sinon ceux de cette machine."""
+
+def appeler_detail(requests, cle, message, modele=None, systeme=None, max_tokens=1024):
+    """Appel à l'API : un `Appel` (texte, jetons, modèle, durée, tentatives) ; ErreurIA si l'appel échoue, après une nouvelle
+    tentative pour un échec passager. Ne compte rien : voir `appeler_compte` (todo) et `amqp ai-worker` (le worker renvoie
+    les jetons, `amqp consume` les compte)."""
+    from time import monotonic
+    from . import ia_usage
     entetes = {"x-api-key": cle, "anthropic-version": API_VERSION, "content-type": "application/json"}
-    corps = {"model": modele or reglages.obtenir("ai", "model"), "max_tokens": max_tokens, "system": systeme or SYSTEME,
+    modele = modele or reglages.obtenir("ai", "model")
+    corps = {"model": modele, "max_tokens": max_tokens, "system": systeme or SYSTEME,
              "messages": [{"role": "user", "content": message}]}
     url, delai = reglages.obtenir("ai", "url"), reglages.obtenir("ai", "timeout")
+    debut = monotonic()
     for essai in (1, 2):
         try:
             r = requests.post(url, json=corps, headers=entetes, timeout=delai)
@@ -149,9 +171,10 @@ def appeler(requests, cle, message, modele=None, systeme=None, max_tokens=1024):
             if essai == 1:
                 time.sleep(1)
                 continue
-            raise ErreurIA(f"API injoignable ({type(e).__name__})") from None
+            raise ErreurIA(f"API injoignable ({type(e).__name__})", "timeout" if isinstance(e, requests.Timeout) else "network",
+                           essai - 1) from None
         except requests.RequestException as e:
-            raise ErreurIA(f"appel impossible ({type(e).__name__})") from None
+            raise ErreurIA(f"appel impossible ({type(e).__name__})", "network", essai - 1) from None
         if r.status_code in CODES_A_RETENTER and essai == 1:
             try:
                 attente = float(r.headers.get("retry-after") or 1)
@@ -164,13 +187,37 @@ def appeler(requests, cle, message, modele=None, systeme=None, max_tokens=1024):
                 detail = r.json().get("error", {}).get("message", "")
             except (ValueError, AttributeError):
                 detail = ""
-            raise ErreurIA(f"HTTP {r.status_code} {detail}".strip()[:200])
+            raise ErreurIA(f"HTTP {r.status_code} {detail}".strip()[:200], _code_http(r.status_code), essai - 1)
         try:
-            blocs = r.json().get("content") or []
+            reponse = r.json()
+            blocs = reponse.get("content") or []
         except (ValueError, AttributeError):
-            raise ErreurIA("réponse de l'API illisible") from None
-        return "".join(b.get("text", "") for b in blocs if isinstance(b, dict) and b.get("type") == "text")
-    raise ErreurIA("API indisponible")
+            raise ErreurIA("réponse de l'API illisible", "bad_response", essai - 1) from None
+        texte = "".join(b.get("text", "") for b in blocs if isinstance(b, dict) and b.get("type") == "text")
+        return Appel(texte, ia_usage.usage_de(reponse.get("usage")), str(reponse.get("model") or modele),
+                     round(monotonic() - debut, 3), essai - 1)
+    raise ErreurIA("API indisponible", "unavailable", 1)
+
+
+def appeler(requests, cle, message, modele=None, systeme=None, max_tokens=1024):
+    """Texte de la réponse de l'IA ; ErreurIA si l'appel échoue (voir `appeler_detail`). Ne compte rien."""
+    return appeler_detail(requests, cle, message, modele, systeme, max_tokens).texte
+
+
+def appeler_compte(requests, cle, message, commande, cumul=None, voie="direct"):
+    """Appel fait par todo lui-même, compté dans <stockage>/compteurs/ia.json (et ajouté à `cumul`, le bilan du passage)."""
+    from time import monotonic
+    from . import ia_usage
+    debut = monotonic()
+    try:
+        appel = appeler_detail(requests, cle, message)
+    except ErreurIA as e:
+        ia_usage.enregistrer(None, voie, commande, None, monotonic() - debut, ok=False, raison=e.code, essais=e.essais)
+        raise
+    ia_usage.enregistrer(appel.modele, voie, commande, appel.usage, appel.duree, essais=appel.essais)
+    if cumul is not None:
+        ia_usage.cumuler(cumul, appel.usage)
+    return appel
 
 
 def extraire_json(texte):
@@ -178,13 +225,13 @@ def extraire_json(texte):
     texte = (texte or "").strip()
     debut, fin = texte.find("{"), texte.rfind("}")
     if debut < 0 or fin < debut:
-        raise ErreurIA("réponse sans JSON")
+        raise ErreurIA("réponse sans JSON", "invalid_json")
     try:
         objet = json.loads(texte[debut:fin + 1])
     except ValueError:
-        raise ErreurIA("JSON invalide dans la réponse") from None
+        raise ErreurIA("JSON invalide dans la réponse", "invalid_json") from None
     if not isinstance(objet, dict):
-        raise ErreurIA("la réponse n'est pas un objet JSON")
+        raise ErreurIA("la réponse n'est pas un objet JSON", "invalid_json")
     return objet
 
 
@@ -235,7 +282,7 @@ def valider(proposition, t, aujourdhui=None):
     if proposition.get("priorite") in config.PRIORITES:
         p["priorite"] = proposition["priorite"]
     if not p:
-        raise ErreurIA("proposition vide ou invalide")
+        raise ErreurIA("proposition vide ou invalide", "rejected")
     return p
 
 
@@ -340,7 +387,7 @@ def enrichir(prefixes=(), dry_run=False, forcer=False, maximum=None, releve=Fals
         requests, jeton = prerequis()
     maximum = maximum or reglages.obtenir("ai", "max_per_run")
     bilan = {"dry_run": dry_run, "modele": reglages.obtenir("ai", "model"), "enrichies": [], "echecs": [], "ignorees": [],
-             "propositions": [], "restantes": 0, "erreurs_id": 0, "confiees": []}
+             "propositions": [], "restantes": 0, "erreurs_id": 0, "confiees": [], "usage": {}}
     delai = reglages.obtenir("general", "lock_timeout")
     if not releve:
         verrou.prendre(verrou.PARTAGE, delai)
@@ -355,10 +402,18 @@ def enrichir(prefixes=(), dry_run=False, forcer=False, maximum=None, releve=Fals
         return bilan
 
     resultats = []                                       # (clé, tâche lue, proposition ou None, raison de l'échec ou None)
+    from . import ia_usage
+    commande = "fetch_enrich" if releve else "inbox_enrich"
     for cle, t in candidates:
         try:
-            resultats.append((cle, t, valider(extraire_json(appeler(requests, jeton, message_pour(t))), t), None))
-        except ErreurIA as e:
+            appel = appeler_compte(requests, jeton, message_pour(t), commande, bilan["usage"])
+        except ErreurIA as e:                            # déjà compté (appel en échec)
+            resultats.append((cle, t, None, str(e)))
+            continue
+        try:
+            resultats.append((cle, t, valider(extraire_json(appel.texte), t), None))
+        except ErreurIA as e:                            # l'appel a réussi (jetons comptés), la réponse est inutilisable
+            ia_usage.noter_echec(e.code)
             resultats.append((cle, t, None, str(e)))
     if dry_run:
         for _, t, p, raison in resultats:
@@ -398,6 +453,8 @@ def ecrire(resultats, bilan, releve=False, delai=None, valider_ici=False):
                     try:
                         p = valider(p, t)
                     except ErreurIA as e:
+                        from . import ia_usage
+                        ia_usage.noter_echec(e.code)
                         p, raison = None, str(e)
                 champs = appliquer(t, p) if p is not None else marquer_echec(t, raison)
                 revision.ecrire(db, cle, t)
@@ -413,21 +470,57 @@ def ecrire(resultats, bilan, releve=False, delai=None, valider_ici=False):
     if ecrites:
         from .sauvegardes import sauvegarder_base        # import tardif : sauvegardes dépend de stockage
         sauvegarder_base()                               # une seule sauvegarde : `undo` annule tout l'enrichissement
-        journal.noter(modifie=True, via="ai", ai_ok=len(bilan["enrichies"]), ai_failed=len(bilan["echecs"]))
+        u = bilan.get("usage") or {}
+        journal.noter(modifie=True, via="ai", ai_ok=len(bilan["enrichies"]), ai_failed=len(bilan["echecs"]),
+                      ai_in_tokens=u.get("entree") if u else None, ai_out_tokens=u.get("sortie") if u else None)
     return bilan
+
+
+def _appels_recus(donnees, cumul):
+    """Appels faits par des workers RabbitMQ (`appel` de leur réponse : modèle, jetons, durée, tentatives, ok, code), ajoutés à
+    `cumul` (le bilan du passage) ; rend la liste à compter par `_compter_recus`, une fois le message traité."""
+    from . import ia_usage
+    appels = []
+    for d in donnees:
+        appel = d.get("appel") if isinstance(d, dict) else None
+        if not isinstance(appel, dict):
+            continue
+        try:
+            duree, essais = float(appel.get("duree") or 0), int(appel.get("essais") or 0)
+        except (TypeError, ValueError):
+            duree, essais = 0.0, 0
+        a = {"modele": appel.get("modele"), "usage": ia_usage.usage_de(appel.get("usage")), "duree": duree, "essais": essais,
+             "ok": bool(appel.get("ok", True)), "code": str(appel.get("code") or "")[:40] or None}
+        if a["ok"]:
+            ia_usage.cumuler(cumul, a["usage"])
+        appels.append(a)
+    return appels
+
+
+def _compter_recus(appels):
+    """Compte les appels des workers. Seulement quand `inbox enrich --apply` va jusqu'au bout : s'il échoue (base verrouillée),
+    `amqp consume` rend le message au broker et le fera relire ; il ne doit pas avoir été compté."""
+    from . import ia_usage
+    for a in appels:
+        ia_usage.enregistrer(a["modele"], "amqp", "ai_worker", a["usage"], a["duree"], ok=a["ok"], raison=a["code"],
+                             essais=a["essais"])
+        if a["ok"] and a["code"]:                        # appel réussi, réponse inutilisable (JSON absent…)
+            ia_usage.noter_echec(a["code"])
 
 
 def appliquer_recus(donnees):
     """`inbox enrich --apply -` (lancé par `todo amqp consume`) : applique des résultats de workers IA reçus en JSON,
     [{"id", "rev", "proposition"} ou {"id", "rev", "raison"}, …], dans le projet courant. Rend le bilan."""
     bilan = {"dry_run": False, "modele": reglages.obtenir("ai", "model"), "enrichies": [], "echecs": [], "ignorees": [],
-             "propositions": [], "restantes": 0, "erreurs_id": 0, "confiees": []}
+             "propositions": [], "restantes": 0, "erreurs_id": 0, "confiees": [], "usage": {}}
+    appels = _appels_recus(donnees, bilan["usage"])
     resultats = []
     delai = reglages.obtenir("general", "lock_timeout")
     verrou.prendre(verrou.PARTAGE, delai)
     try:
         if not _base_existe():
             bilan["erreurs_id"] = len(donnees)
+            _compter_recus(appels)
             return bilan
         with dbm.open(config.DB_NAME, 'r') as db:
             for d in donnees:
@@ -448,8 +541,11 @@ def appliquer_recus(donnees):
     finally:
         verrou.liberer()
     if not resultats:
+        _compter_recus(appels)
         return bilan
-    return ecrire(resultats, bilan, delai=delai, valider_ici=True)
+    bilan = ecrire(resultats, bilan, delai=delai, valider_ici=True)
+    _compter_recus(appels)
+    return bilan
 
 
 # --------------------------------------------------------------------------- affichage
@@ -491,6 +587,11 @@ def afficher(bilan, fmt):
         print(f"    {pale}· {x['titre']} (id: {x['id'][:8]}) : {x['raison']}{raz}")
     if bilan["restantes"]:
         print(f"    {pale}{bilan['restantes']} autre(s) courriel(s) attendent le prochain passage ([ai] max_per_run, ou --max).{raz}")
+    u = bilan.get("usage")
+    if u and u.get("appels"):
+        from . import ia_usage
+        print(f"    {pale}🔢 {u['appels']} appel(s), {ia_usage._nombre(ia_usage.total(u))} jetons (entrée {ia_usage._nombre(u['entree'])}, "
+              f"sortie {ia_usage._nombre(u['sortie'])}) → todo report ai{raz}")
 
 
 def commande_enrichir(prefixes, dry_run, forcer, maximum, fmt, via=None, appliquer_depuis=None):
@@ -523,4 +624,7 @@ def commande_enrichir(prefixes, dry_run, forcer, maximum, fmt, via=None, appliqu
     afficher(bilan, fmt)
     for x in bilan["echecs"]:
         journal.informer("ai_failed", id=x["id"][:8], raison=x["raison"])
+    if (bilan.get("usage") or {}).get("appels"):
+        from . import ia_usage
+        ia_usage.avertir_budget()
     return not bilan["echecs"] and not bilan["erreurs_id"]

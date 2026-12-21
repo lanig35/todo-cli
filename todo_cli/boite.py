@@ -523,6 +523,9 @@ def _enrichir_releve(ids, demande):
         return {"erreur": str(e)}
     for x in bilan["echecs"]:
         journal.informer("ai_failed", id=x["id"][:8], raison=x["raison"])
+    if (bilan.get("usage") or {}).get("appels"):
+        from . import ia_usage
+        ia_usage.avertir_budget()
     return bilan
 
 

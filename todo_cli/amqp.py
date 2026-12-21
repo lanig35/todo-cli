@@ -1812,6 +1812,8 @@ def _traiter_resultat_ia(conn, canal, methode, proprietes, octets, noter, stats)
     except ValueError:
         rev = None
     recu = {"id": tid, "rev": rev}
+    if isinstance(donnees.get("appel"), dict):
+        recu["appel"] = donnees["appel"]             # jetons de l'appel fait par le worker : comptés par `inbox enrich --apply`
     if donnees["statut"] == "fait":
         recu["proposition"] = donnees.get("proposition")
     else:
@@ -1862,15 +1864,20 @@ def commande_worker_ia(nombre=None, nom=None, fmt="text"):
             canal.basic_qos(prefetch_count=1)            # une demande à la fois : un worker lent ne retient rien
 
             def recevoir(ch, methode, proprietes, octets):
+                appel = None
                 try:
                     demande = json.loads(octets.decode("utf-8"))
                     titre = demande["tache"]["titre"]
-                    texte = ia.appeler(requests, cle, demande["message"], demande.get("modele"), demande.get("systeme"),
-                                       int(demande.get("max_tokens") or 1024))
-                    reponse = {"statut": "fait", "proposition": ia.extraire_json(texte)}
-                    noter("ai_done", f"🤖 « {titre} » : proposition prête", task=demande["tache"]["id"])
+                    a = ia.appeler_detail(requests, cle, demande["message"], demande.get("modele"), demande.get("systeme"),
+                                          int(demande.get("max_tokens") or 1024))
+                    appel = {"ok": True, "modele": a.modele, "usage": a.usage, "duree": a.duree, "essais": a.essais}
+                    reponse = {"statut": "fait", "proposition": ia.extraire_json(a.texte), "appel": appel}
+                    noter("ai_done", f"🤖 « {titre} » : proposition prête ({sum(a.usage.values())} jetons)",
+                          task=demande["tache"]["id"])
                 except ia.ErreurIA as e:
-                    reponse = {"statut": "echec", "raison": str(e)}
+                    # appel réussi mais réponse inutilisable (jetons consommés) ou appel en échec : `consume` comptera
+                    appel = {**appel, "code": e.code} if appel else {"ok": False, "code": e.code, "essais": e.essais}
+                    reponse = {"statut": "echec", "raison": str(e), "appel": appel}
                     noter("ai_failed", f"✖️  « {demande['tache']['titre']} » : {e}", error=str(e))
                 except (ValueError, KeyError, TypeError) as e:
                     reponse = {"statut": "echec", "raison": f"demande illisible ({type(e).__name__})"}
