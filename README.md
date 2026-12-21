@@ -1235,7 +1235,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /views`, `/views/NOM` | vues enregistrées et leur exécution |
 | `GET /system` | état du système (`admin status`) et de ce serveur (`serveur` : version, lancement, processus, jeton de lecture configuré, proxy, limites) |
 | `GET /system/doctor` | diagnostic (`admin doctor`, jamais `--fix`) ; `attachments=true` vérifie aussi les pièces jointes, `all_projects=true` ; répond 200 même quand il trouve des erreurs (`ok` à false) |
-| `GET /metrics` | métriques au format Prometheus (4.75.0) : requêtes et durées par modèle de route, appels au CLI, échecs, verrou d'écriture, authentifications refusées, connexions bloquées, flux, webhook entrant, et (4.76.0) compteurs et signes de vie des écouteurs `amqp consume`, `amqp ai-worker`, `redis listen`, `mqtt listen` ; jeton de lecture suffisant ; `[metrics] enabled = false` → 404 (voir `docs/deploiement.md`, section 6) |
+| `GET /metrics` | métriques au format Prometheus (4.75.0) : requêtes et durées par modèle de route, appels au CLI, échecs, verrou d'écriture, authentifications refusées, connexions bloquées, flux, webhook entrant, (4.77.0) métriques métier de `todo report metrics`, et (4.76.0) compteurs et signes de vie des écouteurs `amqp consume`, `amqp ai-worker`, `redis listen`, `mqtt listen` ; jeton de lecture suffisant ; `[metrics] enabled = false` → 404 (voir `docs/deploiement.md`, section 6) |
 | `GET /system/config` | réglages effectifs et leur origine (`config show`, secrets masqués, webhook réduit à son hôte) ; **jeton complet seulement** (403 `full_token_required` avec le jeton de lecture) |
 
 `?project=NOM` (sur toutes les routes sauf `health`) choisit le projet, sinon c'est le projet courant. Les corps JSON reprennent
@@ -2484,6 +2484,8 @@ todo report burndown --since 4w --tag projet-x   # reste à faire total, jour ap
 todo report steps                     # checklists des tâches à faire : prêtes à terminer, en cours, à commencer (voir « Étapes »)
 todo report review                    # revue hebdomadaire : semaine écoulée, points à traiter, semaine à venir (voir plus bas)
 todo report ai                        # usage de l'IA : appels et jetons par jour et par modèle, budget du mois (voir « Enrichir… »)
+todo report metrics                   # supervision : tâches de chaque projet par état, retards, temps, stockage, CouchDB, IA
+todo report metrics --format prometheus   # les mêmes chiffres au format de Prometheus (ce que GET /api/v1/metrics ajoute)
 ```
 
 | Rapport | Contenu | Options |
@@ -2503,6 +2505,7 @@ todo report ai                        # usage de l'IA : appels et jetons par jou
 | `steps` | tâches à faire **qui ont des étapes**, en trois groupes : *prêtes à terminer* (toutes cochées, reste à terminer la tâche), *en cours*, *à commencer* ; de la plus avancée à la moins avancée, avec la prochaine étape à cocher | — |
 | `review` | revue hebdomadaire (voir ci-dessous) | `--days`, `--older-than`, `--limit` |
 | `ai` | usage de l'IA : appels et jetons (entrée, sortie, cache) par jour et par modèle, échecs depuis le début, jetons du mois et budget (`[ai] monthly_token_budget`) | `--days` (30 ; 1 à 90) |
+| `metrics` | supervision de tous les projets : tâches par état (liste et archive), en retard, dans la boîte, temps estimé, reste à faire, temps passé ; taille, sauvegardes ; place libre ; files ; CouchDB ; IA. `--format prometheus` : format de Prometheus (voir `docs/deploiement.md`, section 6) | `--format` |
 
 Les dates de `--since`, `--until` et `--older-than` suivent les formats de `--done-after` : `7d`, `2w`, `1m`, `1y`,
 `hier`, `aujourd'hui` ou `AAAA-MM-JJ` ; une date future est refusée. L'archive n'est lue qu'avec `--with-archive`.
@@ -2945,6 +2948,7 @@ soon = 0
 | `server` | `max_body` | `65536` (octets, minimum 1024) | `TODO_SERVER_MAX_BODY` | — |
 | `server` | `timing` | `true` : en-tête `Server-Timing` sur les réponses authentifiées | `TODO_SERVER_TIMING` | — |
 | `metrics` | `enabled` | `true` : `GET /api/v1/metrics` (format Prometheus) ; `false` = 404 ; lu au démarrage de `todo serve` | `TODO_METRICS_ENABLED` | — |
+| `metrics` | `business` | `true` : `GET /api/v1/metrics` ajoute les métriques de `todo report metrics`, relues au plus toutes les 30 s ; lu au démarrage de `todo serve` | `TODO_METRICS_BUSINESS` | — |
 | `web` | `page_size` | `50` (0 = tout) | `TODO_WEB_PAGE_SIZE` | — |
 | `web` | `board_done_days` | `7` | `TODO_WEB_BOARD_DONE_DAYS` | — |
 | `web` | `theme` | `auto` (`light`, `dark`) | `TODO_WEB_THEME` | — |

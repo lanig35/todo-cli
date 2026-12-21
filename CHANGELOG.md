@@ -3,6 +3,25 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.77.0] - 2026-12-21
+
+**Métriques métier : `todo report metrics`.** Quatrième branche du chantier Grafana (supervision).
+
+### Ajouté
+
+- `todo report metrics` (nouveau module `metriques_metier.py`) : chiffres de supervision de **tous les projets**, lus sur le
+  disque sans réseau, chaque projet sous un verrou partagé rendu aussitôt (un projet verrouillé trop longtemps est signalé,
+  les autres passent) : tâches par état dans la liste et l'archive, en retard, dans la boîte, temps estimé, reste à faire,
+  tâches estimées sans reste, temps passé ; taille, sauvegardes, dernier numéro du journal ; place libre ; files webhook et
+  MQTT ; CouchDB (dernier envoi complet, entrées en attente) ; IA (`compteurs/ia.json` : appels, jetons, durées, tentatives,
+  échecs, jetons du mois et budget). Formats `text`, `table`, `plain`, `json` et `prometheus` (pour un *textfile collector*).
+  Aucun titre, tag ni identifiant de tâche dans les métriques.
+- `GET /api/v1/metrics` ajoute ces séries (`todo_project_*`, `todo_storage_*`, `todo_queue_pending`, `todo_couchdb_*`,
+  `todo_ai_*`), relues au plus toutes les 30 s par un sous-processus ; `todo_business_metrics_up` et
+  `todo_business_metrics_duration_seconds` disent si la dernière lecture a réussi et combien de temps elle a pris.
+- Réglage `[metrics] business` (vrai ; faux = sans métriques métier), lu au démarrage du serveur.
+- `docs/deploiement.md`, section 6 : les métriques métier, et le *textfile collector* de node_exporter sans `todo serve`.
+
 ## [4.76.0] - 2026-12-21
 
 **Compteurs et signes de vie des écouteurs.** Troisième branche du chantier Grafana (supervision).
@@ -2744,6 +2763,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.77.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.77.0
 [4.76.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.76.0
 [4.75.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.75.0
 [4.74.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.74.0

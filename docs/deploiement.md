@@ -287,6 +287,39 @@ surveillez le nombre de consommateurs de la file `<préfixe>.ia` dans les métri
 demandes en attente = alerte). De même, des messages qui s'accumulent dans RabbitMQ ou dans les streams Redis se voient dans
 les métriques des brokers eux-mêmes.
 
+### Métriques métier (4.77.0)
+
+`todo report metrics` lit **tous les projets** sur le disque, sans réseau, chacun sous un verrou partagé rendu aussitôt, et
+donne de quoi tracer les tableaux de bord « Projets » et « IA » :
+
+| Métrique | Sens |
+|---|---|
+| `todo_project_tasks{project,state,location}` | tâches par état (`todo`, `doing`, `paused`, `done`, `cancelled`), dans la liste ou l'archive |
+| `todo_project_tasks_overdue{project}`, `todo_project_tasks_inbox{project}` | tâches ouvertes en retard, dans la boîte |
+| `todo_project_estimate_seconds`, `todo_project_remaining_seconds`, `todo_project_tasks_without_remaining` | temps estimé et reste à faire des tâches ouvertes (burn-down), tâches estimées sans reste saisi |
+| `todo_project_time_spent_seconds{project}` | temps passé saisi (`task log`), liste et archive |
+| `todo_project_size_bytes`, `todo_project_backups`, `todo_project_last_backup_time_seconds`, `todo_project_last_change_sequence` | place, sauvegardes automatiques, activité |
+| `todo_project_read_ok{project}` | 0 si le projet était verrouillé trop longtemps ou illisible (ses autres séries sont alors absentes) |
+| `todo_storage_free_bytes`, `todo_storage_size_bytes` | disque du stockage |
+| `todo_queue_pending{queue,project}` | événements webhook / MQTT en attente de renvoi |
+| `todo_couchdb_last_push_time_seconds`, `todo_couchdb_pending_changes` | CouchDB (projets retenus), sans réseau |
+| `todo_ai_requests_total`, `todo_ai_tokens_total{model,via,type}`, `todo_ai_request_duration_seconds_total`, `todo_ai_retries_total`, `todo_ai_failures_total{reason}`, `todo_ai_last_call_time_seconds`, `todo_ai_month_tokens`, `todo_ai_monthly_token_budget` | usage de l'IA (`compteurs/ia.json`) |
+
+Aucun titre, tag ni identifiant de tâche : seulement les noms des projets. `todo serve` lance `todo report metrics` au plus
+une fois toutes les 30 s (sous-processus) et ajoute ces séries à `/api/v1/metrics` ; `todo_business_metrics_up` vaut 0 si la
+dernière lecture a échoué (les autres séries métier sont alors absentes plutôt que périmées) et
+`todo_business_metrics_duration_seconds` donne sa durée. `[metrics] business = false` les retire.
+
+Sans `todo serve`, le *textfile collector* de node_exporter fait le même travail :
+
+```bash
+# crontab de l'utilisateur todo, toutes les minutes ; écriture puis renommage pour ne jamais exposer un fichier à moitié écrit
+* * * * * todo report metrics --format prometheus > /var/lib/node_exporter/todo.prom.$$ && mv /var/lib/node_exporter/todo.prom.$$ /var/lib/node_exporter/todo.prom
+```
+
+Coût estimé de l'IA : à calculer dans Grafana à partir de `todo_ai_tokens_total` et du prix par million de jetons de chaque
+modèle (variables du tableau de bord), jamais dans todo.
+
 ## 7. Sauvegardes
 
 Tout est dans `/var/lib/todo` : la base de chaque projet, ses sauvegardes automatiques (`backups/`), `attachments/`, les vues

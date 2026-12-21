@@ -231,6 +231,9 @@ REGLAGES = (
     Reglage("metrics", "enabled", "bool", True,
             "`GET /api/v1/metrics` de `todo serve` : métriques au format Prometheus (requêtes, durées, appels au CLI, verrou, "
             "authentification), avec le jeton de lecture ou le jeton complet ; false = 404. Lu au démarrage du serveur."),
+    Reglage("metrics", "business", "bool", True,
+            "Ajoute à `GET /api/v1/metrics` les métriques métier de `todo report metrics` (tâches par projet et par état, "
+            "retards, temps, stockage, CouchDB, IA), relues au plus toutes les 30 s par un sous-processus. Lu au démarrage."),
     Reglage("steps", "on_done", "choix", "warn",
             "Terminer (`done`) une tâche qui a encore des étapes à cocher : warn (on la termine et on prévient), ask (confirmation ; "
             "refus sans terminal), complete (coche toutes les étapes) ou refuse. `done --force` passe outre.",

@@ -222,10 +222,11 @@ class MetriquesServeur:
     """Les métriques que `todo serve` tient en mémoire (HTTP, appels au CLI, verrou, authentification, flux, webhook entrant).
 
     Les écouteurs (todo_connector_*) sont lus dans leurs fichiers de compteurs à chaque lecture (voir compteurs.py) ; les
-    métriques métier (projets, IA) viendront de `todo report metrics` (branche suivante)."""
+    métriques métier (projets, stockage, CouchDB, IA) viennent de `todo report metrics` (voir metriques_metier.py)."""
 
-    def __init__(self, version, demarrage=None, adresses_bloquees=None, connecteurs=None):
+    def __init__(self, version, demarrage=None, adresses_bloquees=None, connecteurs=None, metier=None):
         self.connecteurs = connecteurs                # fonction → séries todo_connector_* (fichiers des écouteurs)
+        self.metier = metier                          # fonction → lignes des métriques métier (todo report metrics, en cache)
         r = self.registre = Registre()
         info = r.jauge("todo_build_info", "Version de todo-cli et de Python (valeur toujours 1)", ("version", "python"))
         info.set(1, version, platform.python_version())
@@ -260,6 +261,10 @@ class MetriquesServeur:
                 lignes = rendre_familles(FAMILLES_CONNECTEURS, self.connecteurs())
             except Exception:                         # fichiers ou réglages illisibles : le reste de la page passe quand même
                 lignes = []
+            if lignes:
+                texte += "\n".join(lignes) + "\n"
+        if self.metier is not None:
+            lignes = self.metier()
             if lignes:
                 texte += "\n".join(lignes) + "\n"
         return texte
