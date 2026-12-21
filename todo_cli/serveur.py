@@ -27,7 +27,7 @@ import threading
 import time
 from urllib.parse import quote
 
-from . import __version__, changements, config, synchro, tombes
+from . import __version__, changements, config, metriques, synchro, tombes
 
 PREFIXE = "/api/v1"
 _RE_ID = re.compile(r"^[0-9a-fA-F-]{1,36}$")
@@ -139,13 +139,14 @@ class Moteur:
 
     def __init__(self, delai=30):
         self.delai = delai
-        self.ecriture = threading.Lock()
+        self.contexte = threading.local()           # par requête : `via`, le client qui écrit (en-tête X-Todo-Via)
+        self.ecriture = metriques.VerrouEcriture(self.contexte)   # un seul écrivain ; mesure l'attente (4.75.0)
+        self.mesure = None                          # MetriquesServeur de l'application, ou None (Moteur seul, tests)
         racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.env = {k: v for k, v in os.environ.items() if k not in ("TODO_SERVER_TOKEN", "TODO_FORMAT", "TODO_PROJECT")}
         self.programme = f"import sys; sys.path.insert(0, {racine!r}); sys.argv[0] = 'todo'; {_PROGRAMME}"
         self.env["NO_COLOR"] = "1"
         self.env.pop("TODO_VIA", None)
-        self.contexte = threading.local()           # par requête : `via`, le client qui écrit (en-tête X-Todo-Via)
 
     def lancer(self, mots, projet=None, options=(), positionnels=(), fin=(), entree=None, delai=None):
         """Exécute `todo <mots> [--project=P] [options] -- positionnels` ; retourne (code, stdout, stderr).
@@ -169,15 +170,24 @@ class Moteur:
                                env={**self.env, "TODO_VIA": via} if via else self.env, **({"input": entree} if entree is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
             self._mesurer(mots, debut)
+            self._echec("timeout")
             raise ErreurApi(504, "timeout", f"la commande a dépassé {delai or self.delai} s") from None
         self._mesurer(mots, debut)
         return r.returncode, r.stdout, r.stderr
 
     def _mesurer(self, mots, debut):
-        """Note la durée d'un appel pour la requête en cours (Server-Timing, journal) ; rien hors d'une requête."""
+        """Note la durée d'un appel pour la requête en cours (Server-Timing, journal) et dans les métriques (/metrics)."""
+        duree = time.perf_counter() - debut
         mesures = getattr(self.contexte, "mesures", None)
         if mesures is not None:
-            mesures.append((nom_commande(mots), (time.perf_counter() - debut) * 1000))
+            mesures.append((nom_commande(mots), duree * 1000))
+        if self.mesure is not None:
+            mode = "write" if getattr(self.contexte, "en_ecriture", False) else "read"
+            self.mesure.appels.observe(duree, nom_commande(mots), mode)
+
+    def _echec(self, raison):
+        if self.mesure is not None:
+            self.mesure.echecs.inc(raison)
 
     def json(self, mots, projet=None, options=(), positionnels=(), fin=()):
         """Lecture : le JSON de la commande, ou ErreurApi."""
@@ -185,10 +195,12 @@ class Moteur:
         if code != 0:
             erreur = erreur or sortie                  # certains messages (liste vide) partent sur stdout
             statut, raison = classer_echec(code, erreur)
+            self._echec(raison)
             raise ErreurApi(statut, raison, nettoyer(erreur))
         try:
             return json.loads(sortie)
         except ValueError:
+            self._echec("bad_output")
             raise ErreurApi(500, "bad_output", "sortie du CLI illisible") from None
 
     def ecrire(self, mots, projet=None, options=(), positionnels=(), entree=None):
@@ -203,9 +215,11 @@ class Moteur:
         if isinstance(resultat, dict) and resultat.get("errors"):
             raison = resultat["errors"][0]
             statut = _STATUT_ERREUR.get(raison, 422 if raison in _STATUT_422 else 400)
+            self._echec(raison)
             raise ErreurApi(statut, raison, nettoyer(erreur), result=resultat)
         erreur = erreur or sortie
         statut, raison = classer_echec(code, erreur)
+        self._echec(raison)
         raise ErreurApi(statut, raison, nettoyer(erreur))
 
 
@@ -371,6 +385,11 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         limiteur = redis_todo.limiteur_connexions()
     app.extensions["todo_limiteur"] = limiteur
     demarrage = time.time()          # pour GET /system (depuis quand ce serveur tourne)
+    mesures = metriques.MetriquesServeur(__version__, demarrage, limiteur.bloquees if limiteur is not None else None)
+    metriques_actives = reglages.obtenir("metrics", "enabled")
+    moteur.mesure = mesures
+    moteur.ecriture.attente = mesures.attente.observe
+    app.extensions["todo_metriques"] = mesures
 
     def repondre(donnees, statut=200, etag=None, **entetes):
         r = make_response(jsonify(donnees), statut)
@@ -418,6 +437,17 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         return repondre(resultat, statut, etag, **entetes)
 
     @app.before_request
+    def entrer():
+        """Requêtes en cours (/metrics) : comptée ici, décomptée par `sortir`, même après une erreur ou un flux."""
+        mesures.en_cours.inc()
+        request.environ["todo.en_cours"] = True
+
+    @app.teardown_request
+    def sortir(_erreur=None):
+        if request.environ.pop("todo.en_cours", False):
+            mesures.en_cours.dec()
+
+    @app.before_request
     def authentifier():
         moteur.contexte.via = None           # rien ne passe d'une requête à l'autre (fils réutilisés)
         moteur.contexte.mesures = []         # durée de chaque appel au CLI (Server-Timing, journal)
@@ -431,6 +461,7 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         if limiteur is not None:
             echecs, reste = limiteur.etat(ip)
             if reste:                        # bloquée : on ne compare même pas le jeton
+                mesures.refus.inc("too_many_attempts")
                 r = repondre({"error": {"code": "too_many_attempts",
                                         "message": f"trop d'échecs d'authentification depuis cette adresse ; réessayer dans {reste} s"}}, 429)
                 r.headers["Retry-After"] = str(reste)
@@ -442,14 +473,16 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         lecture = (schema.lower() == "bearer" and bool(jeton_lecture) and not complet
                    and hmac.compare_digest(valeur, jeton_lecture.encode()))
         if not complet and not lecture:
-            if limiteur is not None:
-                limiteur.echec(ip)
+            mesures.refus.inc("unauthorized")
+            if limiteur is not None and limiteur.echec(ip) == limiteur.limite:
+                mesures.blocages.inc()
             r = repondre({"error": {"code": "unauthorized", "message": "jeton manquant ou invalide"}}, 401)
             r.headers["WWW-Authenticate"] = 'Bearer realm="todo"'
             return r
         if echecs and limiteur is not None:
             limiteur.succes(ip)              # bon jeton : le compteur de l'adresse repart à zéro
         if lecture and request.method not in _LECTURES:
+            mesures.refus.inc("read_only_token")
             return repondre({"error": {"code": "read_only_token", "message": "ce jeton ne permet que la lecture ([server] read_token)"}}, 403)
         request.environ["todo.lecture_seule"] = lecture
         request.environ["todo.authentifie"] = True
@@ -467,20 +500,25 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         Seulement pour une requête authentifiée (jeton de l'API ou session web) : un inconnu ne doit pas pouvoir mesurer le
         serveur. Jamais sur un flux (SSE) : ses en-têtes partent avant la fin du travail. Les noms ne portent que la commande,
         jamais ses arguments (`nom_commande`)."""
-        mesures = getattr(moteur.contexte, "mesures", None) or []
+        appels = getattr(moteur.contexte, "mesures", None) or []
         debut = getattr(moteur.contexte, "debut", None)
         moteur.contexte.mesures = None
-        if debut is None or request.path.startswith("/static/") or request.path == "/favicon.ico":
+        if debut is None:
+            return reponse
+        route = request.url_rule.rule if request.url_rule else "(aucune)"     # modèle de route : nombre de séries borné
+        mesures.requetes.inc(request.method, route, reponse.status_code)
+        mesures.durees.observe(time.perf_counter() - debut, request.method, route)
+        if request.path.startswith("/static/") or request.path == "/favicon.ico":
             return reponse
         total = (time.perf_counter() - debut) * 1000
         authentifie = request.environ.get("todo.authentifie") or (not request.path.startswith(PREFIXE) and session.get("ok"))
         if timing and authentifie and not reponse.is_streamed:
-            entrees = [f'cli{i};desc="{nom}";dur={duree:.1f}' for i, (nom, duree) in enumerate(mesures, 1)]
+            entrees = [f'cli{i};desc="{nom}";dur={duree:.1f}' for i, (nom, duree) in enumerate(appels, 1)]
             reponse.headers["Server-Timing"] = ", ".join([*entrees, f"total;dur={total:.1f}"])
         if authentifie:
             journal.deboguer("requete", methode=request.method, route=request.url_rule.rule if request.url_rule else "?",
-                             statut=reponse.status_code, duree_ms=round(total), appels=len(mesures),
-                             cli=",".join(f"{nom}:{round(duree)}" for nom, duree in mesures))
+                             statut=reponse.status_code, duree_ms=round(total), appels=len(appels),
+                             cli=",".join(f"{nom}:{round(duree)}" for nom, duree in appels))
         return reponse
 
     def page_html(statut, message):
@@ -531,6 +569,16 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
     @app.get(PREFIXE + "/health")
     def sante():
         return repondre({"ok": True, "version": __version__})
+
+    @app.get(PREFIXE + "/metrics")
+    def exposer_metriques():
+        """Métriques au format Prometheus (jeton de lecture ou complet). `[metrics] enabled = false` : 404."""
+        if not metriques_actives:
+            raise ErreurApi(404, "not_found", "métriques désactivées ([metrics] enabled = false)")
+        r = make_response(mesures.rendre())
+        r.headers["Content-Type"] = metriques.CONTENT_TYPE
+        r.headers["Cache-Control"] = "no-store"
+        return r
 
     @app.get(PREFIXE + "/openapi.json")
     def description_openapi():
@@ -920,12 +968,15 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         maxi = reglages.obtenir("server", "changes_max_feeds" if genre == "longpoll" else "changes_max_streams")
         with verrou_flux:
             if flux_ouverts[genre] >= maxi:
+                mesures.flux_refuses.inc(genre)
                 raise ErreurApi(503, "too_many_feeds", "trop de flux de changements ouverts, réessayer plus tard")
             flux_ouverts[genre] += 1
+            mesures.flux.set(flux_ouverts[genre], genre)
 
     def liberer_flux(genre):
         with verrou_flux:
             flux_ouverts[genre] -= 1
+            mesures.flux.set(flux_ouverts[genre], genre)
 
     @app.get(PREFIXE + "/changes")
     def changements_():
@@ -1378,7 +1429,18 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         reglages.relire_si_change()               # `todo config set inbound.…` pris en compte sans redémarrer le serveur
         projet = hooks_entrants.sources().get(source) if hooks_entrants.RE_SOURCE.match(source) else None
         if projet is None:
+            mesures.webhooks.inc("(inconnue)", "unknown_source")     # jamais le nom envoyé : séries en nombre borné
             raise ErreurApi(404, "unknown_source", "source inconnue (réglage [inbound] sources)")
+        try:
+            r = _recevoir_element(source, projet)
+        except ErreurApi as e:
+            mesures.webhooks.inc(source, e.code)
+            raise
+        mesures.webhooks.inc(source, r.get_json().get("action", "ok"))
+        return r
+
+    def _recevoir_element(source, projet):
+        from . import hooks_entrants
         secret = hooks_entrants.secret(source)
         if not secret:
             raise ErreurApi(503, "no_secret", f"aucun secret pour cette source ({hooks_entrants.variable_secret(source)} "

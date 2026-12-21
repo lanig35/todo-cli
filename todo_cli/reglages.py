@@ -228,6 +228,9 @@ REGLAGES = (
     Reglage("server", "timing", "bool", True,
             "En-tête `Server-Timing` sur les réponses authentifiées : durée de chaque appel au CLI (nom de la commande seulement) "
             "et durée totale, visibles dans l'onglet Réseau du navigateur ; false = pas d'en-tête."),
+    Reglage("metrics", "enabled", "bool", True,
+            "`GET /api/v1/metrics` de `todo serve` : métriques au format Prometheus (requêtes, durées, appels au CLI, verrou, "
+            "authentification), avec le jeton de lecture ou le jeton complet ; false = 404. Lu au démarrage du serveur."),
     Reglage("steps", "on_done", "choix", "warn",
             "Terminer (`done`) une tâche qui a encore des étapes à cocher : warn (on la termine et on prévient), ask (confirmation ; "
             "refus sans terminal), complete (coche toutes les étapes) ou refuse. `done --force` passe outre.",
