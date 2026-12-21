@@ -940,6 +940,13 @@ def _args_rapport_ai(p):
     p.add_argument('--format', choices=FORMATS, default=None, help='Format de sortie (voir `todo --help`)')
 
 
+def _args_rapport_metrics(p):
+    p.add_argument('--pager', action=argparse.BooleanOptionalAction, default=None,
+                   help="Utilise (--pager) ou non (--no-pager) un pager (less) quand l'affichage dépasse l'écran. Réglage : [general] pager")
+    p.add_argument('--format', choices=(*FORMATS, 'prometheus'), default=None,
+                   help="Format de sortie (voir `todo --help`) ; `prometheus` : format texte de Prometheus (textfile collector)")
+
+
 def _args_stats(p):
     _ajouter_tous_projets(p)
     p.add_argument('--with-archive', action='store_true', help='Compter aussi les tâches archivées')
@@ -1546,6 +1553,8 @@ _GROUPES = [
         ('steps', 'report_steps', _args_sortie_rapport, 'Checklists des tâches à faire : prêtes à terminer, en cours, à commencer', {}),
         ('review', 'report_review', _args_rapport_review, 'Revue hebdomadaire : bilan de la semaine, points à traiter, semaine à venir', {}),
         ('ai', 'report_ai', _args_rapport_ai, "Usage de l'IA : appels et jetons par jour et par modèle, échecs, budget du mois", {}),
+        ('metrics', 'report_metrics', _args_rapport_metrics,
+         "Métriques de supervision de tous les projets (tâches par état, retards, temps, stockage, CouchDB, IA)", {}),
     ]),
     ('view', "Vues enregistrées : une commande de lecture mémorisée sous un nom (par projet)", [
         ('save', 'view_save', _args_vue_enregistrer, 'Enregistrer une vue (list, next, agenda, report … avec ses options)', {}),
@@ -1825,7 +1834,7 @@ def _mode_verrou(args):
         return verrou.PARTAGE          # lecture de tous les projets ; relâché avant l'accès au réseau
     if c in ('mqtt_publish', 'mqtt_remind'):
         return verrou.PARTAGE          # lecture ; relâché avant l'accès au réseau
-    if c in ('changes', 'report_ai'):
+    if c in ('changes', 'report_ai', 'report_metrics'):
         return None                    # le journal (ou compteurs/ia.json) a son propre verrou : lecture sans toucher à la base
     if c == 'history':
         return verrou.EXCLUSIF if args.purge else verrou.PARTAGE
@@ -2362,6 +2371,9 @@ def main():
             print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} --days doit être compris entre 1 et {ia_usage.JOURS_GARDES}.")
             sys.exit(1)
         ia_usage.rapport(args.days, args.format, pager=reglages.obtenir('general', 'pager', args.pager))
+    elif args.commande == 'report_metrics':
+        from . import metriques_metier
+        metriques_metier.rapport(args.format, pager=reglages.obtenir('general', 'pager', args.pager))
     elif args.commande == 'report_load':
         from . import rapports_temps
         rapports_temps.rapport_charge(args.format, pager=reglages.obtenir('general', 'pager', args.pager))

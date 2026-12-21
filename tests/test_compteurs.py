@@ -157,11 +157,12 @@ def test_series(dossier, monkeypatch):
     assert serie["todo_connector_events_total"] == [(("amqp_consume", "start"), 1), (("amqp_consume", "stop"), 1)]
 
 
-def test_metrics_connecteurs(client, todo):
-    c = client(TODO_REDIS_ENABLED="true")
+def test_metrics_connecteurs(client, todo, monkeypatch):
+    monkeypatch.setattr(config, "_dossier", None)                         # le serveur de test vit dans ce processus
+    c = client(TODO_AMQP_ENABLED="true")                                  # pas Redis : il activerait la limitation des connexions
     familles = lire_metriques(c)
-    assert valeur(familles, "todo_connector_enabled", connector="redis_listen") == 1
-    assert valeur(familles, "todo_connector_enabled", connector="amqp_consume") == 0
+    assert valeur(familles, "todo_connector_enabled", connector="amqp_consume") == 1
+    assert valeur(familles, "todo_connector_enabled", connector="redis_listen") == 0
     assert "todo_connector_up" not in familles                            # aucun écouteur lancé : pas de fichier
     os.makedirs(os.path.join(todo.db_dir, "compteurs"))
     with open(os.path.join(todo.db_dir, "compteurs", "redis_listen.json"), "w") as f:

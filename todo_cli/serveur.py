@@ -385,9 +385,11 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         limiteur = redis_todo.limiteur_connexions()
     app.extensions["todo_limiteur"] = limiteur
     demarrage = time.time()          # pour GET /system (depuis quand ce serveur tourne)
-    from . import compteurs
+    from . import compteurs, metriques_metier
+    metier = (metriques_metier.Cache(lambda: moteur.json(["report", "metrics"]))
+              if reglages.obtenir("metrics", "business") else None)
     mesures = metriques.MetriquesServeur(__version__, demarrage, limiteur.bloquees if limiteur is not None else None,
-                                         connecteurs=compteurs.series)
+                                         connecteurs=compteurs.series, metier=metier)
     metriques_actives = reglages.obtenir("metrics", "enabled")
     moteur.mesure = mesures
     moteur.ecriture.attente = mesures.attente.observe
