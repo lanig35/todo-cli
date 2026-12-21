@@ -489,6 +489,10 @@ REGLAGES = (
             choix=("auto", "journal", "file", "off")),
     Reglage("log", "file", "chemin", lambda: os.path.join(os.environ.get("XDG_STATE_HOME") or "~/.local/state", "todo", "todo.log"),
             "Fichier de log (destination file, ou repli quand il n'y a pas de journal système)."),
+    Reglage("log", "format", "choix", "text",
+            "Format du fichier de log : text (une ligne lisible) ou json (une ligne JSON par message, pour Grafana Alloy / "
+            "Loki). Sans effet sur journald, qui a déjà ses champs structurés.",
+            choix=("text", "json")),
     Reglage("log", "socket", "chemin", "/dev/log",
             "Socket syslog utilisé pour atteindre journald (rarement à changer)."),
     Reglage("log", "titles", "bool", False,

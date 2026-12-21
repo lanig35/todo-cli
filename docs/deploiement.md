@@ -317,6 +317,40 @@ Sans `todo serve`, le *textfile collector* de node_exporter fait le même travai
 * * * * * todo report metrics --format prometheus > /var/lib/node_exporter/todo.prom.$$ && mv /var/lib/node_exporter/todo.prom.$$ /var/lib/node_exporter/todo.prom
 ```
 
+### Journal vers Loki (4.78.0)
+
+Grafana Alloy, sur la machine de `todo serve`, envoie le journal à Loki. Deux cas :
+
+- **journald** (cas du service systemd) : rien à changer dans todo. `loki.source.journal` lit les messages ; avec le paquet
+  `python3-systemd`, les champs `TODO_COMMAND`, `TODO_EVENT`, `TODO_PROJECT`… sont structurés. Sans lui, le message est une
+  ligne `commande clé=valeur…` que `stage.logfmt` sait découper.
+- **fichier** (machine sans journald, conteneur) : `[log] target = file` et `[log] format = json`, une ligne JSON par
+  message.
+
+```alloy
+loki.source.file "todo" {
+  targets    = [{__path__ = "/var/log/todo/todo.log", job = "todo"}]   // la valeur de [log] file
+  forward_to = [loki.process.todo.receiver]
+}
+
+loki.process "todo" {
+  stage.json {
+    expressions = {level = "level", command = "command", event = "event", project = "project", ts = "ts"}
+  }
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339"
+  }
+  stage.labels {                      // étiquettes bornées seulement : jamais `ids`, `reason` ou `titres`
+    values = {level = "", command = "", event = ""}
+  }
+  forward_to = [loki.write.pi3.receiver]
+}
+```
+
+`project` reste dans la ligne (filtre `| json | project="perso"` dans LogQL) plutôt qu'en étiquette, pour ne pas multiplier
+les flux de Loki.
+
 Coût estimé de l'IA : à calculer dans Grafana à partir de `todo_ai_tokens_total` et du prix par million de jetons de chaque
 modèle (variables du tableau de bord), jamais dans todo.
 

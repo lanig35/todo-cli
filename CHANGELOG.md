@@ -3,6 +3,19 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.78.0] - 2026-12-21
+
+**Journal au format JSON.** Cinquième branche du chantier Grafana (supervision).
+
+### Ajouté
+
+- Réglage `[log] format` : `text` (défaut, rien ne change) ou `json`, une ligne JSON par message dans le fichier de log,
+  pour Grafana Alloy / Loki (`loki.source.file` puis `stage.json`). Clés `ts` (ISO 8601 avec fuseau, millisecondes),
+  `level`, `pid`, `command`, `event`, puis les champs du message avec leur type (nombres, listes d'identifiants, titres en
+  liste avec `[log] titles`) et `trace` pour une exception, sur une seule ligne. Même discrétion qu'en texte. journald n'est
+  pas concerné (champs structurés déjà présents).
+- `docs/deploiement.md`, section 6 : envoi du journal à Loki par Alloy, depuis journald ou depuis le fichier JSON.
+
 ## [4.77.0] - 2026-12-21
 
 **Métriques métier : `todo report metrics`.** Quatrième branche du chantier Grafana (supervision).
@@ -2763,6 +2776,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.78.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.78.0
 [4.77.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.77.0
 [4.76.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.76.0
 [4.75.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.75.0

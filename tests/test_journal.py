@@ -355,3 +355,63 @@ def test_reglages_dans_config_show(todo):
 
 def test_aide(todo):
     assert "--log-level" in todo("list", "--help").out and "--log-level" in todo("--help").out
+
+
+# ---------------------------------------------------------------- format JSON (4.78.0)
+JSON = {"TODO_LOG_TARGET": "file", "TODO_LOG_FORMAT": "json"}
+
+
+def lignes_json(todo):
+    import json
+    return [json.loads(l) for l in todo.fichier_log.read_text(encoding="utf-8").splitlines()]
+
+
+def test_format_json_une_ligne_par_message(todo):
+    from datetime import datetime
+    todo("add", "SECRET-TITRE", "--tags", "SECRET-TAG", env=JSON)
+    texte = todo.fichier_log.read_text(encoding="utf-8")
+    assert "SECRET" not in texte                                                # même discrétion qu'en texte
+    premiere, *_ = lignes_json(todo)
+    assert set(premiere) == {"ts", "level", "pid", "command", "event", "ids", "exit"}
+    assert premiere["level"] == "info" and premiere["command"] == "add" and premiere["event"] == "action"
+    assert premiere["exit"] == 0 and isinstance(premiere["pid"], int)           # types gardés
+    assert re.fullmatch(r"[0-9a-f]{8}", premiere["ids"][0])                     # une liste, pas "a,b"
+    assert datetime.fromisoformat(premiere["ts"]).utcoffset() is not None       # fuseau horaire présent
+    todo("project", "create", "perso")
+    todo("-p", "perso", "add", "B", env=JSON)
+    assert lignes_json(todo)[-1]["project"] == "perso"
+
+
+def test_format_json_titres_et_refus(todo):
+    todo("add", "Appeler Paul", env=JSON)
+    todo("done", todo.id_de("Appeler Paul"), "zzzzzzzz", env={**JSON, "TODO_LOG_TITLES": "true"})
+    lignes = lignes_json(todo)
+    refus = [l for l in lignes if l["event"] == "refus"]
+    assert refus and refus[0]["level"] == "warning" and refus[0]["reason"]
+    bilan = [l for l in lignes if l["command"] == "done" and l["event"] == "action"][-1]
+    assert bilan["titres"] == ["Appeler Paul"]                                  # liste JSON, pas une chaîne
+
+
+def test_format_json_exception(todo, tmp_path):
+    code = ("import sys\nsys.path.insert(0, sys.argv[1])\nfrom todo_cli import cli\n"
+            "cli.purger_archive = lambda *a, **k: 1 / 0\nsys.argv = ['todo', 'archive', 'purge', '-y']\ncli.executer()\n")
+    subprocess.run([sys.executable, "-B", "-c", code, str(RACINE)], capture_output=True, text=True, cwd=tmp_path,
+                   env={**todo.env, **JSON})
+    lignes = lignes_json(todo)                                                 # chaque ligne reste un JSON complet
+    critique = lignes[0]
+    assert critique["level"] == "critical" and critique["type"] == "ZeroDivisionError"
+    assert "ZeroDivisionError: division by zero" in critique["trace"]
+
+
+def test_format_json_ignore_par_journald(todo, tmp_path):
+    """Le format ne concerne que le fichier : par le socket syslog, le message reste le texte habituel."""
+    chemin = str(tmp_path / "log.sock")
+    serveur = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    serveur.bind(chemin)
+    serveur.settimeout(5)
+    try:
+        todo("add", "A", env={"TODO_LOG_TARGET": "journal", "TODO_LOG_SOCKET": chemin, "TODO_LOG_FORMAT": "json"})
+        message = serveur.recv(4096).decode().rstrip("\x00")
+    finally:
+        serveur.close()
+    assert re.search(r"todo\[\d+\]: add ids=[0-9a-f]{8} exit=0$", message)
