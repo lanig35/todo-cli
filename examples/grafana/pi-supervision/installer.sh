@@ -19,7 +19,9 @@ etape() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
 erreur() { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || erreur "à lancer avec sudo"
-[[ "$(uname -m)" == "aarch64" ]] || erreur "système 64 bits attendu (uname -m = $(uname -m)) : Raspberry Pi OS 64 bits Lite"
+# dpkg, pas uname : un système 32 bits peut tourner sur un noyau 64 bits (uname -m = aarch64, paquets armhf).
+[[ "$(dpkg --print-architecture)" == "arm64" ]] \
+    || erreur "système 64 bits attendu (dpkg --print-architecture = $(dpkg --print-architecture)) : Raspberry Pi OS 64 bits Lite"
 [[ "$DONNEES" == /* ]] || erreur "DONNEES doit être un chemin absolu"
 
 # Copie un modèle vers sa destination (@DONNEES@ remplacé) ; garde l'ancienne version si elle diffère.

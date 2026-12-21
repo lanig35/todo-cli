@@ -22,7 +22,9 @@ write* (`--web.enable-remote-write-receiver`) ; il ne collecte lui-même que le 
 
 - **Raspberry Pi 3 Model B+** (1 Go), **Raspberry Pi OS 64 bits Lite** (Raspberry Pi Imager : « Raspberry Pi OS (other) »
   → « Lite (64-bit) » ; activer SSH dans les réglages de l'image). Le 64 bits est nécessaire : Prometheus et Grafana ne
-  publient plus de version 32 bits récente pour ce Pi.
+  publient plus de version 32 bits récente pour ce Pi. Raspberry Pi OS « Bookworm » (Debian 12) ou « Trixie » (Debian 13)
+  conviennent tous deux ; ce qui compte est `dpkg --print-architecture` = **`arm64`** (`uname -m` ne suffit pas : un
+  système 32 bits peut tourner sur un noyau 64 bits).
 - **Adresse fixe 192.168.1.27** : par une réservation DHCP sur la box (le plus simple), ou avec NetworkManager :
   `sudo nmcli con mod "Wired connection 1" ipv4.method manual ipv4.addresses 192.168.1.27/24 ipv4.gateway 192.168.1.1 ipv4.dns 192.168.1.1`.
 - **Ethernet filaire** plutôt que le Wi-Fi, et un boîtier ventilé.
