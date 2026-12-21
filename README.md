@@ -1522,7 +1522,9 @@ Format, règles et cas limites : [`docs/hooks-entrants.md`](docs/hooks-entrants.
 `todo serve` est le serveur de développement de Flask. Pour un usage permanent : **gunicorn** (un seul processus, plusieurs
 threads) lancé par **systemd**, derrière un proxy **HTTPS** (Caddy ou nginx), avec `TODO_SERVER_PROXY=1` (cookie de session
 « Secure », en-têtes `X-Forwarded-*`). Le guide complet (installation, jeton, unité systemd durcie, configurations Caddy et
-nginx, tunnel SSH, sauvegardes, mise à jour) est dans [`docs/deploiement.md`](docs/deploiement.md) ; en voici l'essentiel :
+nginx, tunnel SSH, sauvegardes, mise à jour) est dans [`docs/deploiement.md`](docs/deploiement.md) ; la supervision
+(Prometheus, Loki et Grafana sur un Pi dédié, Grafana Alloy à côté de `todo serve`, essai Docker) dans
+[`docs/grafana.md`](docs/grafana.md) ; en voici l'essentiel :
 
 ```bash
 pip install 'todo-cli[deploy]'          # Flask + gunicorn

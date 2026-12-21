@@ -351,6 +351,8 @@ loki.process "todo" {
 `project` reste dans la ligne (filtre `| json | project="perso"` dans LogQL) plutôt qu'en étiquette, pour ne pas multiplier
 les flux de Loki.
 
+Installation de Prometheus, Loki, Grafana et Alloy : `docs/grafana.md`.
+
 Coût estimé de l'IA : à calculer dans Grafana à partir de `todo_ai_tokens_total` et du prix par million de jetons de chaque
 modèle (variables du tableau de bord), jamais dans todo.
 

@@ -3,6 +3,27 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.79.0] - 2026-12-21
+
+**Pile de supervision : Prometheus, Loki, Grafana et Alloy.** Sixième branche du chantier Grafana. Aucun changement du code
+de todo.
+
+### Ajouté
+
+- `examples/grafana/pi-supervision/` : `installer.sh` pour le Pi de supervision (Raspberry Pi 3 Model B+, Raspberry Pi
+  OS 64 bits Lite, 192.168.1.27), relançable : Prometheus 3.13.5 LTS depuis l'archive officielle (somme SHA-256
+  vérifiée), Loki et Grafana depuis le dépôt APT de Grafana, prometheus-node-exporter ; données sur un support USB ext4
+  (`DONNEES=…`, vfat refusé) ; configurations vérifiées par `promtool` et `loki -verify-config` avant le démarrage.
+  Prometheus garde 15 jours (8 Go au plus, 400 Mio de mémoire visés) et reçoit les séries par *remote write* ; Loki garde
+  7 jours ; Grafana a ses sources Prometheus et Loki provisionnées (uid `prometheus`, `loki`).
+- `examples/grafana/pi-todo/` : `config.alloy` et `installer-alloy.sh` pour la machine de `todo serve` : Alloy lit
+  `/api/v1/metrics` en local avec le jeton de lecture (fichier 600, jamais en argument), les métriques de la machine et le
+  journal de todo (CLI et services `todo*.service`, étiquettes bornées), et les pousse au Pi de supervision. Exportateur
+  Redis prêt mais commenté (compte ACL `metrics` à définir).
+- `examples/grafana/docker/` : essai de la même pile sur un PC (`preparer.sh`, `compose.yaml`).
+- `docs/grafana.md` : guide d'installation, vérification, sources facultatives (RabbitMQ, Redis), sécurité (nftables),
+  entretien. Tests de cohérence des fichiers (`tests/test_exemples_grafana.py`).
+
 ## [4.78.0] - 2026-12-21
 
 **Journal au format JSON.** Cinquième branche du chantier Grafana (supervision).
@@ -2776,6 +2797,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.79.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.79.0
 [4.78.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.78.0
 [4.77.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.77.0
 [4.76.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.76.0

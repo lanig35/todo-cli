@@ -1,0 +1,66 @@
+# Essai de la pile de supervision sur un PC Linux, avec Docker — todo-cli 4.79.0. Les mêmes fichiers que sur le Pi
+# (voir preparer.sh) ; `todo serve` doit tourner sur ce PC (127.0.0.1:8765). Voir docs/grafana.md, section 7.
+#
+#   ./preparer.sh && docker compose up -d
+#
+# Réseau de l'hôte pour tous les services : les adresses sont celles du Pi (127.0.0.1:9090, :3100, :3000, :8765).
+name: todo-supervision
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.13.5
+    network_mode: host
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.listen-address=:9090
+      - --web.enable-remote-write-receiver
+      - --web.enable-lifecycle
+    volumes:
+      - ./genere/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.6.3
+    network_mode: host
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./genere/loki.yaml:/etc/loki/config.yml:ro
+      - loki:/donnees
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest          # fixer une version (grafana/grafana:12.x.y) pour un usage durable
+    network_mode: host
+    environment:
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DATABASE_WAL: "true"
+    volumes:
+      - ./genere/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/todo.yaml:ro
+      - grafana:/var/lib/grafana
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.12.1
+    network_mode: host
+    environment:
+      SUPERVISION: 127.0.0.1
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ../pi-todo/config.alloy:/etc/alloy/config.alloy:ro
+      - ./genere/todo-read-token:/etc/alloy/todo-read-token:ro
+      - /var/log/journal:/var/log/journal:ro      # journal persistant de l'hôte ; sans lui, seules les métriques partent
+      - /etc/machine-id:/etc/machine-id:ro
+    restart: unless-stopped
+
+volumes:
+  prometheus:
+  loki:
+  grafana:
