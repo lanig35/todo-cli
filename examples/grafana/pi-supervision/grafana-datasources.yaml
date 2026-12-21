@@ -1,0 +1,25 @@
+# /etc/grafana/provisioning/datasources/todo.yaml — installé par installer.sh. Les sources sont créées au démarrage de
+# Grafana et ne se modifient pas dans l'interface : on change ce fichier, puis `sudo systemctl restart grafana-server`.
+# Les identifiants (uid) sont ceux qu'utiliseront les tableaux de bord de feature/grafana-tableaux.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://127.0.0.1:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 30s              # = scrape_interval : $__rate_interval juste
+      httpMethod: POST
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://127.0.0.1:3100
+    editable: false
+    jsonData:
+      maxLines: 1000

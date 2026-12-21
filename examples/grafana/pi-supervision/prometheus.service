@@ -1,0 +1,29 @@
+# /etc/systemd/system/prometheus.service — installé par installer.sh (@DONNEES@ remplacé par le dossier des données).
+[Unit]
+Description=Prometheus (supervision de todo-cli)
+Documentation=https://prometheus.io/docs/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=prometheus
+Group=prometheus
+ExecStart=/usr/local/bin/prometheus \
+    --config.file=/etc/prometheus/prometheus.yml \
+    --storage.tsdb.path=@DONNEES@/prometheus \
+    --storage.tsdb.retention.time=15d \
+    --storage.tsdb.retention.size=8GB \
+    --web.listen-address=:9090 \
+    --web.enable-remote-write-receiver \
+    --web.enable-lifecycle
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+# Pi 3 B+ (1 Go) : Prometheus garde sa mémoire sous 400 Mio, les autres services ont leur part.
+Environment=GOMEMLIMIT=400MiB
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,53 @@
+# Loki monolithique du Pi de supervision — todo-cli 4.79.0. Copié dans /etc/loki/config.yml par installer.sh
+# (@DONNEES@ remplacé). Vérifier : loki -config.file=/etc/loki/config.yml -verify-config
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: @DONNEES@/loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: @DONNEES@/loki/chunks
+      rules_directory: @DONNEES@/loki/rules
+
+schema_config:
+  configs:
+    - from: "2026-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 168h            # 7 jours
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  ingestion_rate_mb: 2              # une application personnelle écrit quelques lignes par minute
+  ingestion_burst_size_mb: 4
+  max_query_series: 1000
+
+compactor:
+  working_directory: @DONNEES@/loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 32              # Pi 3 : 32 Mo au lieu de 100
+
+analytics:
+  reporting_enabled: false

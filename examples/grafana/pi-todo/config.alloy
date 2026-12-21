@@ -1,0 +1,138 @@
+// Grafana Alloy sur le Pi 4 de `todo serve` — todo-cli 4.79.0. Copié dans /etc/alloy/config.alloy par installer-alloy.sh.
+// Vérifier : alloy fmt /etc/alloy/config.alloy
+//
+// Alloy collecte ici, en local, ce que le Pi de supervision (192.168.1.27) ne peut pas atteindre, et le lui pousse :
+//   - les métriques de todo (GET /api/v1/metrics sur 127.0.0.1:8765, avec le jeton de lecture) ;
+//   - les métriques de la machine (exportateur « unix », l'équivalent de node_exporter) ;
+//   - le journal de todo (journald) vers Loki.
+// L'adresse du Pi de supervision se change en un seul endroit, dans /etc/default/alloy (SUPERVISION=…).
+
+// ------------------------------------------------------------------------------------------------- métriques
+local.file "jeton_todo" {
+  filename  = "/etc/alloy/todo-read-token"   // [server] read_token de todo, chmod 600, propriétaire alloy
+  is_secret = true
+}
+
+prometheus.scrape "todo" {
+  targets = [{
+    __address__ = "127.0.0.1:8765",
+    instance    = "pi4",
+  }]
+  job_name        = "todo"
+  metrics_path    = "/api/v1/metrics"
+  scrape_interval = "30s"                    // les métriques métier sont relues au plus toutes les 30 s
+  scrape_timeout  = "20s"                    // la lecture de tous les projets prend quelques centaines de ms sur le Pi 4
+
+  authorization {
+    type        = "Bearer"
+    credentials = local.file.jeton_todo.content
+  }
+
+  forward_to = [prometheus.remote_write.supervision.receiver]
+}
+
+prometheus.exporter.unix "machine" {
+  set_collectors = ["cpu", "diskstats", "filesystem", "hwmon", "loadavg", "meminfo", "netdev", "pressure", "thermal_zone", "time", "uname"]
+}
+
+prometheus.scrape "machine" {
+  targets         = prometheus.exporter.unix.machine.targets
+  job_name        = "node"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.instance.receiver]
+}
+
+prometheus.relabel "instance" {
+  rule {
+    target_label = "instance"
+    replacement  = "pi4"
+  }
+  forward_to = [prometheus.remote_write.supervision.receiver]
+}
+
+// Redis (exportateur embarqué) : à décommenter quand le compte ACL `metrics` en lecture seule existera
+// (docs/grafana.md, section 6). `set_client_name = false` : un nom de client est refusé par des ACL strictes.
+// prometheus.exporter.redis "redis" {
+//   redis_addr           = "127.0.0.1:6379"
+//   redis_user           = "metrics"
+//   redis_password_file  = "/etc/alloy/redis-metrics-password"
+//   set_client_name      = false
+//   check_streams        = ["todo:inbox:*"]
+//   check_single_streams = ["todo:rejets"]
+// }
+//
+// prometheus.scrape "redis" {
+//   targets    = prometheus.exporter.redis.redis.targets
+//   job_name   = "redis"
+//   forward_to = [prometheus.relabel.instance.receiver]
+// }
+
+prometheus.remote_write "supervision" {
+  endpoint {
+    url = "http://" + sys.env("SUPERVISION") + ":9090/api/v1/write"
+  }
+}
+
+// ------------------------------------------------------------------------------------------------- journal
+// Vers Loki : les messages du CLI (SYSLOG_IDENTIFIER=todo) et ceux des services todo*.service (gunicorn, écouteurs,
+// timers). Les autres messages de la machine restent dans journald. Étiquettes bornées : job, instance, unit, level,
+// command.
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal__systemd_user_unit"]
+    regex         = "(.+)"
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    target_label  = "identifier"
+  }
+}
+
+loki.source.journal "todo" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {job = "todo", instance = "pi4"}
+  forward_to    = [loki.process.todo.receiver]
+}
+
+loki.process "todo" {
+  stage.match {
+    selector = "{identifier!=\"todo\", unit!~\"todo.*\"}"
+    action   = "drop"
+  }
+
+  // Le message du CLI est « commande [événement] clé=valeur… » : son premier mot devient l'étiquette command
+  // (borné : les noms de commandes de todo). Seulement pour le CLI, pas pour les lignes de gunicorn.
+  stage.match {
+    selector = "{identifier=\"todo\"}"
+
+    stage.regex {
+      expression = "^(?P<command>[a-z][a-z_-]*)(?: |$)"
+    }
+    stage.labels {
+      values = {command = ""}
+    }
+  }
+  stage.label_drop {
+    values = ["identifier"]
+  }
+
+  forward_to = [loki.write.supervision.receiver]
+}
+
+loki.write "supervision" {
+  endpoint {
+    url = "http://" + sys.env("SUPERVISION") + ":3100/loki/api/v1/push"
+  }
+}
