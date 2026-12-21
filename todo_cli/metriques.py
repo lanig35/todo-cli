@@ -190,13 +190,42 @@ class Registre:
         return "\n".join(lignes) + "\n"
 
 
+def rendre_familles(familles, series):
+    """Familles calculées à la lecture : `familles` = [(nom, genre, aide, étiquettes)], `series` = {nom: [(valeurs, v)]}.
+    Une famille sans série n'est pas écrite."""
+    lignes = []
+    for nom, genre, aide, etiquettes in familles:
+        valeurs = series.get(nom) or []
+        if not valeurs:
+            continue
+        lignes += [f"# HELP {nom} {echapper_aide(aide)}", f"# TYPE {nom} {genre}"]
+        lignes += [f"{nom}{_etiquettes(etiquettes, cle)} {_nombre(v)}" for cle, v in valeurs]
+    return lignes
+
+
+FAMILLES_CONNECTEURS = (
+    ("todo_connector_enabled", "gauge", "Écouteur attendu par les réglages (1) ou non (0)", ("connector",)),
+    ("todo_connector_up", "gauge", "Écouteur en marche (1) ou arrêté proprement (0)", ("connector",)),
+    ("todo_connector_connected", "gauge", "Écouteur connecté à son broker (1) ou non (0)", ("connector",)),
+    ("todo_connector_start_time_seconds", "gauge", "Dernier démarrage de l'écouteur (secondes depuis l'époque Unix)", ("connector",)),
+    ("todo_connector_heartbeat_time_seconds", "gauge", "Dernier signe de vie de l'écouteur (secondes depuis l'époque Unix)",
+     ("connector",)),
+    ("todo_connector_stop_time_seconds", "gauge", "Dernier arrêt propre de l'écouteur (secondes depuis l'époque Unix)",
+     ("connector",)),
+    ("todo_connector_events_total", "counter", "Événements des écouteurs (ceux de leur journal --format json)",
+     ("connector", "event")),
+)
+
+
 # ---------------------------------------------------------------------------------------------- métriques de `todo serve`
 class MetriquesServeur:
     """Les métriques que `todo serve` tient en mémoire (HTTP, appels au CLI, verrou, authentification, flux, webhook entrant).
 
-    Les métriques métier (projets, connecteurs, IA) viendront de `todo report metrics` (branche suivante)."""
+    Les écouteurs (todo_connector_*) sont lus dans leurs fichiers de compteurs à chaque lecture (voir compteurs.py) ; les
+    métriques métier (projets, IA) viendront de `todo report metrics` (branche suivante)."""
 
-    def __init__(self, version, demarrage=None, adresses_bloquees=None):
+    def __init__(self, version, demarrage=None, adresses_bloquees=None, connecteurs=None):
+        self.connecteurs = connecteurs                # fonction → séries todo_connector_* (fichiers des écouteurs)
         r = self.registre = Registre()
         info = r.jauge("todo_build_info", "Version de todo-cli et de Python (valeur toujours 1)", ("version", "python"))
         info.set(1, version, platform.python_version())
@@ -225,7 +254,15 @@ class MetriquesServeur:
         self.webhooks = r.compteur("todo_webhook_in_total", "Éléments reçus par le webhook entrant", ("source", "result"))
 
     def rendre(self):
-        return self.registre.rendre()
+        texte = self.registre.rendre()
+        if self.connecteurs is not None:
+            try:
+                lignes = rendre_familles(FAMILLES_CONNECTEURS, self.connecteurs())
+            except Exception:                         # fichiers ou réglages illisibles : le reste de la page passe quand même
+                lignes = []
+            if lignes:
+                texte += "\n".join(lignes) + "\n"
+        return texte
 
 
 class VerrouEcriture:

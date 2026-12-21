@@ -31,7 +31,7 @@ import urllib.parse
 import warnings
 from typing import NamedTuple
 
-from . import __version__, config, couleurs, journal, reglages, revision
+from . import __version__, compteurs, config, couleurs, journal, reglages, revision
 from .formats import imprimer_plain, tableau
 
 PORT, PORT_TLS = 5672, 5671
@@ -736,7 +736,7 @@ def commande_consommer(nombre=None, secondes=None, fmt="text"):
         cible()
     except ErreurAmqp as e:
         return _erreur(str(e), e.code)
-    noter = _Journal(fmt)
+    noter = compteurs.Suivi("amqp_consume", _Journal(fmt))
     stats = {"messages": 0, "taches": 0, "refus": 0, "etapes": 0, "ia": 0, "max": nombre}
 
     def arreter(*_):
@@ -767,7 +767,7 @@ def commande_consommer(nombre=None, secondes=None, fmt="text"):
                 journal.avertir("amqp_consume_disconnected", detail=raison)
                 if fin is not None:
                     attente = min(attente, max(0, fin - time.monotonic()))
-                time.sleep(attente)
+                compteurs.dormir(noter, attente)
     except (KeyboardInterrupt, _Arret):
         if conn is not None:
             conn.fermer()
@@ -856,6 +856,7 @@ def _boucle(conn, noter, stats, nombre, fin):
             break
         attente = 1.0 if fin is None else max(0.0, min(1.0, fin - time.monotonic()))
         conn.brute.process_data_events(time_limit=attente)
+        compteurs.battre(noter)
         if time.monotonic() >= prochaine:
             synchroniser()
             prochaine = time.monotonic() + reglages.obtenir("amqp", "refresh")
@@ -1853,7 +1854,7 @@ def commande_worker_ia(nombre=None, nom=None, fmt="text"):
     except ia.ErreurConfig as e:
         return _erreur(str(e), "ai_unavailable")
     nom = nom or f"ia@{socket.gethostname().split('.')[0]}"
-    noter = _Journal(fmt)
+    noter = compteurs.Suivi("amqp_ai_worker", _Journal(fmt))
     faites = {"n": 0}
     try:
         with connecter("ai-worker") as conn:
@@ -1892,6 +1893,7 @@ def commande_worker_ia(nombre=None, nom=None, fmt="text"):
                     ch.basic_cancel(etiquette)
 
             etiquette = canal.basic_consume(nom_ia(), recevoir)
+            noter.connecte = True
             noter("start", f"👂 {nom} attend les demandes de {nom_ia()} ({conn.cible.adresse()}) ; Ctrl+C pour arrêter",
                   queue=nom_ia(), worker=nom)
 
@@ -1901,6 +1903,7 @@ def commande_worker_ia(nombre=None, nom=None, fmt="text"):
             try:
                 while nombre is None or faites["n"] < nombre:
                     conn.brute.process_data_events(time_limit=1)
+                    noter.battre()
             except (KeyboardInterrupt, _Arret):
                 pass
             finally:

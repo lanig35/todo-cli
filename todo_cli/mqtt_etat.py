@@ -47,7 +47,7 @@ try:
 except ImportError:                      # plateforme sans fcntl : pas de verrou de file
     fcntl = None
 
-from . import __version__, boite, config, couleurs, journal, mqtt, reglages, verrou
+from . import __version__, boite, compteurs, config, couleurs, journal, mqtt, reglages, verrou
 from .config import STATUT_A_FAIRE, STATUT_TERMINE
 from .dates import en_attente, _jours_restants
 
@@ -973,7 +973,7 @@ def commande_ecouter(nombre=None, secondes=None, fmt="text"):
     import signal
     if not hote():
         return _non_configure()
-    noter = _Journal(fmt)
+    noter = compteurs.Suivi("mqtt_listen", _Journal(fmt))
     filtre = f"{prefixe()}/+/inbox"
     statut = topic_statut()
     testament = mqtt.Testament(statut, "offline", retain=True, qos=1, delai=reglages.obtenir("mqtt", "will_delay"))
@@ -1000,12 +1000,13 @@ def commande_ecouter(nombre=None, secondes=None, fmt="text"):
                       broker=f"{c.hote}:{c.port}", protocol=c.version, session_present=c.session_presente)
                 journal.informer("mqtt_listen_connected", broker=f"{c.hote}:{c.port}", session_present=c.session_presente)
                 while nombre is None or captures < nombre:
-                    attente = None if fin is None else fin - time.monotonic()
-                    if attente is not None and attente <= 0:
+                    attente = compteurs.BATTEMENT if fin is None else min(compteurs.BATTEMENT, fin - time.monotonic())
+                    if attente <= 0:
                         break
                     m = c.recevoir(attente, acquitter=False)
+                    compteurs.battre(noter)
                     if m is None:
-                        break
+                        continue                        # rien pendant 30 s (signe de vie écrit) ; la fin demandée est revue en haut
                     captures += _traiter(c, m, noter)
                     c.acquitter(m)                      # PUBACK après la capture : un plantage avant = renvoi par le broker
                 c.publier(statut, "offline", retain=True, qos=1, proprietes=TEXTE)
@@ -1021,7 +1022,7 @@ def commande_ecouter(nombre=None, secondes=None, fmt="text"):
                 journal.avertir("mqtt_listen_disconnected", detail=str(e))
                 if fin is not None:
                     attente = min(attente, max(0, fin - time.monotonic()))
-                time.sleep(attente)
+                compteurs.dormir(noter, attente)
     except (KeyboardInterrupt, _Arret):
         if c is not None:
             try:
