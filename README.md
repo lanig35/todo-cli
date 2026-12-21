@@ -2965,6 +2965,7 @@ soon = 0
 | `log` | `level` | `info` | `TODO_LOG_LEVEL` | `--log-level` |
 | `log` | `target` | `auto` | `TODO_LOG_TARGET` | — |
 | `log` | `file` | `~/.local/state/todo/todo.log` | `TODO_LOG_FILE` | — |
+| `log` | `format` | `text` (ou `json` : une ligne JSON par message, fichier seulement) | `TODO_LOG_FORMAT` | — |
 | `log` | `socket` | `/dev/log` | `TODO_LOG_SOCKET` | — |
 | `log` | `titles` | `false` | `TODO_LOG_TITLES` | — |
 
@@ -3079,6 +3080,18 @@ INFO    restore backup=20261112_201500_123456 exit=0
   existe, ce qui est le cas sur une Debian standard : `journalctl --user -t todo`), soit appartenir au
   groupe `systemd-journal` ou `adm`.
 - `[log] socket` indique un autre socket syslog si `/dev/log` n'est pas le bon.
+
+**Format du fichier** (`[log] format`, 4.78.0) : `text` (défaut, la ligne lisible ci-dessus) ou `json`, une ligne JSON
+par message, pour l'envoyer à Loki avec Grafana Alloy (`loki.source.file`, puis `stage.json` ; voir
+`docs/deploiement.md`, section 6) :
+
+```json
+{"ts": "2026-12-21T21:03:12.481+01:00", "level": "info", "pid": 4242, "command": "done", "event": "action", "ids": ["a1b2c3d4"], "project": "perso", "exit": 0}
+```
+
+Les champs gardent leur type (nombres, listes d'identifiants) ; une exception ajoute `trace`. La discrétion est la même
+qu'en texte. journald n'est pas concerné : il a déjà ses champs structurés. Changer de format au milieu d'un fichier y
+mélange les deux : renommez l'ancien fichier avant.
 
 ### Export et import JSON
 

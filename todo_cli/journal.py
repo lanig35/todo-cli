@@ -6,6 +6,12 @@ Destinations (réglage [log] target) :
   file      fichier tournant (~/.local/state/todo/todo.log)
   auto      journal si disponible, sinon fichier (défaut) ; off : rien
 
+Format du fichier (réglage [log] format, 4.78.0) : `text` (défaut, une ligne lisible) ou `json` (une ligne JSON par
+message, pour Grafana Alloy / Loki : `loki.source.file` puis `stage.json`). Clés : `ts` (ISO 8601 avec fuseau, en
+millisecondes), `level`, `pid`, `command`, `event`, puis les champs du message avec leur type (nombres, listes
+d'identifiants) et `trace` pour une exception. journald a déjà ses champs structurés (TODO_COMMAND, TODO_EVENT…) : le
+réglage n'y change rien.
+
 Principes :
   - jamais bloquant : si le journal est injoignable, la commande se déroule normalement ;
   - discret : par défaut, ni titres ni descriptions, seulement des identifiants ;
@@ -97,8 +103,24 @@ def _handler_fichier():
         h = logging.handlers.RotatingFileHandler(chemin, maxBytes=512 * 1024, backupCount=3, encoding="utf-8")
     except OSError:
         return None
-    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s todo[%(process)d]: %(message)s", "%Y-%m-%d %H:%M:%S"))
+    if reglages.obtenir("log", "format") == "json":
+        h.setFormatter(_format_json(logging))
+    else:
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s todo[%(process)d]: %(message)s", "%Y-%m-%d %H:%M:%S"))
     return h
+
+
+def _format_json(logging):
+    """Une ligne JSON par message, sur une seule ligne (une trace garde ses sauts de ligne échappés)."""
+    from datetime import datetime
+
+    class FormatJSON(logging.Formatter):
+        def format(self, record):
+            ligne = {"ts": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds"),
+                     "level": record.levelname.lower(), "pid": record.process}
+            ligne.update(getattr(record, "todo_json", None) or {"msg": record.getMessage()})
+            return json.dumps(ligne, ensure_ascii=False, default=str)
+    return FormatJSON()
 
 
 def _logger():
@@ -140,6 +162,20 @@ def _texte(valeur):
     return json.dumps(texte, ensure_ascii=False) if (not texte or any(c in texte for c in ' "=\n')) else texte
 
 
+def _valeur_json(valeur):
+    """La valeur d'un champ pour le format JSON : son type gardé (nombre, liste), un texte déjà en JSON relu."""
+    if isinstance(valeur, _Brut):
+        try:
+            return json.loads(valeur)
+        except ValueError:
+            return str(valeur)
+    if isinstance(valeur, tuple):
+        return list(valeur)
+    if valeur is None or isinstance(valeur, (bool, int, float, str, list)):
+        return valeur
+    return str(valeur)
+
+
 def _emettre(niveau, evenement, champs, trace=None):
     """Écrit un message si le niveau est retenu. N'échoue jamais."""
     try:
@@ -154,8 +190,14 @@ def _emettre(niveau, evenement, champs, trace=None):
         morceaux = [commande] + ([evenement] if evenement else [])
         morceaux += [f"{k}={_texte(v)}" for k, v in champs.items() if v not in (None, "", [], ())]
         message = " ".join(morceaux) + (f"\n{trace}" if trace else "")
+        retenus = {k: v for k, v in champs.items() if v not in (None, "", [], ())}
         extra = {"TODO_COMMAND": commande, "TODO_EVENT": evenement or "action"}
-        extra.update({f"TODO_{k.upper()}": _texte(v) for k, v in champs.items() if v not in (None, "", [], ())})
+        extra.update({f"TODO_{k.upper()}": _texte(v) for k, v in retenus.items()})
+        en_json = {"command": commande, "event": evenement or "action"}
+        en_json.update({k: _valeur_json(v) for k, v in retenus.items() if k not in ("ts", "level", "pid")})
+        if trace:
+            en_json["trace"] = trace
+        extra["todo_json"] = en_json
         logger.log(_NIVEAUX[niveau], message, extra=extra)
     except Exception:
         pass
