@@ -251,6 +251,39 @@
         }
       }
     },
+    "/metrics": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Système"
+        ],
+        "operationId": "metrics",
+        "summary": "Métriques Prometheus",
+        "description": "Métriques du serveur au format d'exposition texte de Prometheus (version 0.0.4) : version, requêtes HTTP par méthode, modèle de route et code, durées, requêtes en cours, appels au CLI, échecs, attente du verrou d'écriture, authentifications refusées, connexions bloquées, flux de changements, webhook entrant. Jeton de lecture ou jeton complet. `[metrics] enabled = false` : 404.",
+        "responses": {
+          "200": {
+            "description": "Métriques (text/plain; version=0.0.4).",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        }
+      }
+    },
     "/projects": {
       "get": {
         "security": [

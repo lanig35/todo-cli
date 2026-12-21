@@ -1239,6 +1239,7 @@ class Limiteur:
     def __init__(self, client, redis, limite, fenetre):
         self.client, self.redis, self.limite, self.fenetre = client, redis, limite, fenetre
         self._pause_jusqua = 0.0
+        self._bloquees = None                            # (instant, nombre) : `bloquees()` gardé 30 s en cache
 
     def _possible(self):
         return time.monotonic() >= self._pause_jusqua
@@ -1277,6 +1278,26 @@ class Limiteur:
         if echecs == self.limite:
             journal.avertir("login_blocked", ip=ip, detail=f"{echecs} échecs ; bloquée {self.fenetre} s")
         return echecs
+
+    def bloquees(self):
+        """Nombre d'adresses bloquées en ce moment (SCAN des clés `login:*`), pour `/api/v1/metrics` ; gardé 30 s en cache.
+        None si Redis ne répond pas (la jauge est alors omise)."""
+        maintenant = time.monotonic()
+        if self._bloquees and maintenant - self._bloquees[0] < 30:
+            return self._bloquees[1]
+        if not self._possible():
+            return None
+        try:
+            n = 0
+            for cle in self.client.scan_iter(match=cle_connexion("*"), count=200):
+                valeur = self.client.get(cle)
+                if valeur is not None and int(valeur) >= self.limite:
+                    n += 1
+        except (self.redis.exceptions.RedisError, OSError, ValueError) as e:
+            self._panne(e)
+            return None
+        self._bloquees = (maintenant, n)
+        return n
 
     def succes(self, ip):
         try:

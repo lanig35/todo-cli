@@ -3,6 +3,31 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.75.0] - 2026-12-21
+
+**Métriques Prometheus : `GET /api/v1/metrics`.** Deuxième branche du chantier Grafana (supervision).
+
+### Ajouté
+
+- `GET /api/v1/metrics` (jeton de lecture ou jeton complet) : métriques de `todo serve` au format d'exposition texte de
+  Prometheus (0.0.4), écrit à la main (nouveau module `metriques.py`, aucune dépendance) :
+  - `todo_build_info` (version de todo et de Python), `todo_process_start_time_seconds` ;
+  - `todo_http_requests_total{method,route,status}`, `todo_http_request_duration_seconds{method,route}` (histogramme),
+    `todo_http_requests_in_flight` — `route` est le **modèle** de la route (`/api/v1/tasks/<id_>`), jamais l'adresse
+    réelle : ni identifiant ni titre dans les métriques ;
+  - `todo_cli_duration_seconds{command,mode}` (appels au CLI, `read` ou `write`), `todo_cli_failures_total{reason}` (codes
+    de l'API : `db_locked`, `timeout`, `unknown_id`…), `todo_write_lock_wait_seconds` (attente du verrou d'écriture) ;
+  - `todo_auth_failures_total{reason}` (`unauthorized`, `read_only_token`, `too_many_attempts`, `web_login`),
+    `todo_login_blocked_total` et, avec la limitation Redis, `todo_login_blocked_addresses` (adresses bloquées, gardé 30 s) ;
+  - `todo_changes_feeds_open{kind}`, `todo_changes_feeds_rejected_total{kind}` (flux de changements, 503 `too_many_feeds`) ;
+  - `todo_webhook_in_total{source,result}` (webhook entrant ; une source inconnue est comptée sous `(inconnue)`, jamais
+    sous le nom envoyé).
+- Réglage `[metrics] enabled` (vrai ; faux = 404), lu au démarrage du serveur.
+- `docs/deploiement.md`, section 6 : faire collecter les métriques par Prometheus (jeton de lecture dans un fichier).
+- Route décrite dans `openapi.json`.
+
+Les métriques des projets, des connecteurs et de l'IA viendront de `todo report metrics` (branche suivante).
+
 ## [4.74.0] - 2026-12-21
 
 **Usage de l'IA : les jetons consommés sont comptés.** Première branche du chantier Grafana (supervision) ; utile sans lui.
@@ -2697,6 +2722,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.75.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.75.0
 [4.74.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.74.0
 [4.73.1]: https://github.com/lanig35/todo-cli/releases/tag/v4.73.1
 [4.73.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.73.0

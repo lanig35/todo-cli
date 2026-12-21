@@ -514,6 +514,11 @@ def enregistrer(app, moteur, token):
         return app.extensions["todo_ouvrir_flux"](projet_actif())
 
     # ------------------------------------------------------------------ connexion
+    def _compter_refus(raison):
+        m = app.extensions.get("todo_metriques")
+        if m is not None:
+            m.refus.inc(raison)
+
     @app.route("/login", methods=["GET", "POST"])
     def connexion():
         if request.method == "POST":
@@ -523,6 +528,7 @@ def enregistrer(app, moteur, token):
             if limiteur is not None:
                 echecs, reste = limiteur.etat(ip)
                 if reste:                                # bloquée : le jeton n'est même pas comparé
+                    _compter_refus("too_many_attempts")
                     minutes = max(1, (reste + 59) // 60)
                     flash(f"Trop d'essais depuis cette adresse : réessayez dans {minutes} min.", "danger")
                     r = make_response(render_template("login.html", suivant=request.form.get("next", "")), 429)
@@ -537,10 +543,12 @@ def enregistrer(app, moteur, token):
                 session["ok"] = True
                 jeton_csrf()
                 return redirect(suite)
-            if limiteur is not None and limiteur.echec(ip):
-                pass                                     # compté dans Redis : pas d'attente qui bloquerait un fil du serveur
-            else:
-                time.sleep(1)                            # sans Redis : ralentit les essais en rafale
+            _compter_refus("web_login")
+            echecs = limiteur.echec(ip) if limiteur is not None else 0
+            if echecs and echecs == limiteur.limite and app.extensions.get("todo_metriques") is not None:
+                app.extensions["todo_metriques"].blocages.inc()
+            if not echecs:
+                time.sleep(1)                            # sans Redis : ralentit les essais en rafale (avec Redis : compté, pas d'attente)
             flash("Jeton invalide.", "danger")
             return make_response(render_template("login.html", suivant=request.form.get("next", "")), 401)
         return render_template("login.html", suivant=request.args.get("next", ""))

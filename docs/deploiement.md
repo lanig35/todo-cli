@@ -219,6 +219,37 @@ curl -s -H "Authorization: Bearer $TODO_SERVER_TOKEN" https://todo.example.org/a
 curl -si https://todo.example.org/login | grep -i set-cookie                      # …; Secure; HttpOnly; SameSite=Lax
 ```
 
+### Métriques pour Prometheus (4.75.0)
+
+`GET /api/v1/metrics` rend les métriques du serveur au format texte de Prometheus : requêtes par méthode, **modèle** de route
+(`/api/v1/tasks/<id_>`, jamais un identifiant) et code, durées, requêtes en cours, appels au CLI et leurs échecs, attente du
+verrou d'écriture, authentifications refusées, connexions bloquées (avec la limitation Redis), flux de changements, webhook
+entrant. Il faut un jeton : celui **de lecture** suffit et c'est celui à donner à Prometheus.
+
+```bash
+curl -s -H "Authorization: Bearer $TODO_SERVER_READ_TOKEN" https://todo.example.org/api/v1/metrics | head
+```
+
+Côté Prometheus, le jeton est lu dans un fichier (lisible par l'utilisateur `prometheus` seulement, jamais dans `prometheus.yml`) :
+
+```yaml
+scrape_configs:
+  - job_name: todo
+    metrics_path: /api/v1/metrics
+    scheme: https                       # par le proxy ; http et 127.0.0.1:8765 si Prometheus tourne sur la même machine
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/todo_read_token
+    static_configs:
+      - targets: ["todo.example.org"]
+```
+
+- Le serveur n'écoute que sur `127.0.0.1` : un Prometheus installé sur **une autre machine** passe par le proxy HTTPS (ou un
+  VPN) ; une règle du proxy peut réserver `/api/v1/metrics` à l'adresse de cette machine.
+- Les compteurs sont en mémoire : ils repartent de zéro au redémarrage du serveur, ce que `rate()` et `increase()` gèrent.
+  C'est aussi pour cela que gunicorn doit garder **un seul processus** (`-w 1`).
+- `[metrics] enabled = false` (ou `TODO_METRICS_ENABLED=0`) coupe la route (404). Lu au démarrage.
+
 ## 7. Sauvegardes
 
 Tout est dans `/var/lib/todo` : la base de chaque projet, ses sauvegardes automatiques (`backups/`), `attachments/`, les vues

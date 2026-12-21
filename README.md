@@ -1235,6 +1235,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /views`, `/views/NOM` | vues enregistrées et leur exécution |
 | `GET /system` | état du système (`admin status`) et de ce serveur (`serveur` : version, lancement, processus, jeton de lecture configuré, proxy, limites) |
 | `GET /system/doctor` | diagnostic (`admin doctor`, jamais `--fix`) ; `attachments=true` vérifie aussi les pièces jointes, `all_projects=true` ; répond 200 même quand il trouve des erreurs (`ok` à false) |
+| `GET /metrics` | métriques au format Prometheus (4.75.0) : requêtes et durées par modèle de route, appels au CLI, échecs, verrou d'écriture, authentifications refusées, connexions bloquées, flux, webhook entrant ; jeton de lecture suffisant ; `[metrics] enabled = false` → 404 (voir `docs/deploiement.md`, section 6) |
 | `GET /system/config` | réglages effectifs et leur origine (`config show`, secrets masqués, webhook réduit à son hôte) ; **jeton complet seulement** (403 `full_token_required` avec le jeton de lecture) |
 
 `?project=NOM` (sur toutes les routes sauf `health`) choisit le projet, sinon c'est le projet courant. Les corps JSON reprennent
@@ -2943,6 +2944,7 @@ soon = 0
 | `server` | `timeout` | `30` (secondes par requête) | `TODO_SERVER_TIMEOUT` | — |
 | `server` | `max_body` | `65536` (octets, minimum 1024) | `TODO_SERVER_MAX_BODY` | — |
 | `server` | `timing` | `true` : en-tête `Server-Timing` sur les réponses authentifiées | `TODO_SERVER_TIMING` | — |
+| `metrics` | `enabled` | `true` : `GET /api/v1/metrics` (format Prometheus) ; `false` = 404 ; lu au démarrage de `todo serve` | `TODO_METRICS_ENABLED` | — |
 | `web` | `page_size` | `50` (0 = tout) | `TODO_WEB_PAGE_SIZE` | — |
 | `web` | `board_done_days` | `7` | `TODO_WEB_BOARD_DONE_DAYS` | — |
 | `web` | `theme` | `auto` (`light`, `dark`) | `TODO_WEB_THEME` | — |
