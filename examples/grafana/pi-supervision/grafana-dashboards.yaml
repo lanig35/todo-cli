@@ -1,0 +1,17 @@
+# /etc/grafana/provisioning/dashboards/todo.yaml — installé par installer.sh. Les tableaux de bord de todo
+# (examples/grafana/dashboards/*.json, copiés dans /etc/grafana/dashboards/todo) sont chargés dans le dossier « todo ».
+# Ils se modifient dans le dépôt (generer_tableaux.py), pas dans l'interface : une modification faite dans Grafana
+# serait perdue au prochain chargement. Pour en garder une : « Save as » sous un autre nom, hors du dossier todo.
+apiVersion: 1
+
+providers:
+  - name: todo
+    folder: todo
+    folderUid: todo
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards/todo
+      foldersFromFilesStructure: false

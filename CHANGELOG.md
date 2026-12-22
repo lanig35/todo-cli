@@ -3,6 +3,26 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.80.0] - 2026-12-22
+
+**Tableaux de bord Grafana.** Septième branche du chantier Grafana. Aucun changement du code de todo.
+
+### Ajouté
+
+- `examples/grafana/dashboards/` : cinq tableaux de bord provisionnés dans le dossier « todo » de Grafana —
+  **Service** (disponibilité, trafic, erreurs, latence p50/p95/p99, flux, CLI, verrou d'écriture, accès), **Projets**
+  (tâches par état et par projet, retards, boîte, terminées par jour, burn-down, rythme des modifications, archive),
+  **Connecteurs** (écouteurs et signes de vie, écouteurs silencieux, files d'envoi ; RabbitMQ et Redis quand ils sont
+  collectés), **IA** (jetons du mois, part du budget, coût estimé selon quatre prix réglables, appels, échecs,
+  tentatives, journal) et **Exploitation** (sauvegardes, CouchDB, place libre, lecture des métriques métier, machines,
+  avertissements et exceptions du journal). Variables `instance` et `project`, menu pour passer d'un tableau à l'autre.
+- `examples/grafana/generer_tableaux.py` : source des tableaux (les JSON en sont la sortie) ;
+  `pi-supervision/grafana-dashboards.yaml` (fournisseur, modifications dans l'interface refusées) ; `installer.sh` et
+  l'essai Docker chargent les tableaux.
+- `docs/grafana.md`, section 3 : les tableaux, le coût estimé, la façon de les modifier.
+- Tests : JSON à jour avec le générateur, chaque métrique de todo citée existe, structure des tableaux (uid, grille,
+  variables, sources).
+
 ## [4.79.0] - 2026-12-21
 
 **Pile de supervision : Prometheus, Loki, Grafana et Alloy.** Sixième branche du chantier Grafana. Aucun changement du code
@@ -2797,6 +2817,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.80.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.80.0
 [4.79.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.79.0
 [4.78.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.78.0
 [4.77.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.77.0

@@ -1,4 +1,4 @@
-// Grafana Alloy sur le Pi 4 de `todo serve` — todo-cli 4.79.0. Copié dans /etc/alloy/config.alloy par installer-alloy.sh.
+// Grafana Alloy sur le Pi 4 de `todo serve` — todo-cli 4.80.0. Copié dans /etc/alloy/config.alloy par installer-alloy.sh.
 // Vérifier : alloy fmt /etc/alloy/config.alloy
 //
 // Alloy collecte ici, en local, ce que le Pi de supervision (192.168.1.27) ne peut pas atteindre, et le lui pousse :
@@ -51,7 +51,7 @@ prometheus.relabel "instance" {
 }
 
 // Redis (exportateur embarqué) : à décommenter quand le compte ACL `metrics` en lecture seule existera
-// (docs/grafana.md, section 6). `set_client_name = false` : un nom de client est refusé par des ACL strictes.
+// (docs/grafana.md, section 7). `set_client_name = false` : un nom de client est refusé par des ACL strictes.
 // prometheus.exporter.redis "redis" {
 //   redis_addr           = "127.0.0.1:6379"
 //   redis_user           = "metrics"

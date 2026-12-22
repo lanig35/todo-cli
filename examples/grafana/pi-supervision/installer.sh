@@ -87,6 +87,12 @@ poser "$ICI/prometheus.service" /etc/systemd/system/prometheus.service
 poser "$ICI/loki.yaml" /etc/loki/config.yml
 poser "$ICI/grafana-datasources.yaml" /etc/grafana/provisioning/datasources/todo.yaml 0640
 chgrp grafana /etc/grafana/provisioning/datasources/todo.yaml
+poser "$ICI/grafana-dashboards.yaml" /etc/grafana/provisioning/dashboards/todo.yaml 0640
+chgrp grafana /etc/grafana/provisioning/dashboards/todo.yaml
+install -d -m 0755 /etc/grafana/dashboards/todo
+for tableau in "$ICI"/../dashboards/*.json; do
+    poser "$tableau" "/etc/grafana/dashboards/todo/$(basename "$tableau")"
+done
 if ! grep -q "^# todo-cli : début" /etc/default/grafana-server 2>/dev/null; then
     { echo "# todo-cli : début"; sed "s|@DONNEES@|$DONNEES|g" "$ICI/grafana-server.env" | grep -v '^#'; echo "# todo-cli : fin"; } \
         >> /etc/default/grafana-server
@@ -107,7 +113,8 @@ for essai in $(seq 1 24); do
         echo "  Prometheus, Loki et Grafana répondent."
         echo
         echo "Grafana : http://$(hostname -I | awk '{print $1}'):3000 (admin / admin, mot de passe à changer à la première connexion)."
-        echo "Ensuite, sur le Pi 4 de todo serve : examples/grafana/pi-todo/installer-alloy.sh (docs/grafana.md, section 4)."
+        echo "Tableaux de bord : menu Dashboards → dossier « todo »."
+        echo "Ensuite, sur le Pi 4 de todo serve : examples/grafana/pi-todo/installer-alloy.sh (docs/grafana.md, section 5)."
         exit 0
     fi
     sleep 5

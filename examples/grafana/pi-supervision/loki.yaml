@@ -1,4 +1,4 @@
-# Loki monolithique du Pi de supervision — todo-cli 4.79.0. Copié dans /etc/loki/config.yml par installer.sh
+# Loki monolithique du Pi de supervision — todo-cli 4.80.0. Copié dans /etc/loki/config.yml par installer.sh
 # (@DONNEES@ remplacé). Vérifier : loki -config.file=/etc/loki/config.yml -verify-config
 auth_enabled: false
 

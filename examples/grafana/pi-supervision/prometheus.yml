@@ -1,4 +1,4 @@
-# Prometheus du Pi de supervision (Raspberry Pi 3 Model B+, 192.168.1.27) — todo-cli 4.79.0.
+# Prometheus du Pi de supervision (Raspberry Pi 3 Model B+, 192.168.1.27) — todo-cli 4.80.0.
 # Copié dans /etc/prometheus/prometheus.yml par installer.sh. Vérifier : promtool check config /etc/prometheus/prometheus.yml
 #
 # Les métriques de todo n'arrivent pas par une collecte d'ici : `todo serve` n'écoute que sur 127.0.0.1 du Pi 4.
@@ -38,7 +38,7 @@ scrape_configs:
         labels: {instance: pi3}
 
   # RabbitMQ (serveur Windows 192.168.1.16) : à décommenter une fois le greffon activé et le port 15692 ouvert au Pi 3
-  # (`rabbitmq-plugins enable rabbitmq_prometheus` ; voir docs/grafana.md, section 6).
+  # (`rabbitmq-plugins enable rabbitmq_prometheus` ; voir docs/grafana.md, section 7).
   # - job_name: rabbitmq
   #   static_configs:
   #     - targets: ["192.168.1.16:15692"]
