@@ -94,3 +94,93 @@ def test_guide_cite_les_fichiers():
     guide = (RACINE / "docs" / "grafana.md").read_text(encoding="utf-8")
     for nom in ("installer.sh", "installer-alloy.sh", "config.alloy", "preparer.sh", "compose.yaml", "192.168.1.27"):
         assert nom in guide
+
+
+# ---------------------------------------------------------------- tableaux de bord (4.80.0)
+import importlib.util  # noqa: E402
+import json  # noqa: E402
+
+TABLEAUX = GRAFANA / "dashboards"
+EXTERNES = re.compile(r"^(up|node_|rabbitmq_|redis_)")                 # séries des autres exportateurs
+
+
+def generateur():
+    spec = importlib.util.spec_from_file_location("generer_tableaux", GRAFANA / "generer_tableaux.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def catalogue():
+    """Toutes les métriques que todo expose : registre de `todo serve`, écouteurs, métier, état de la lecture métier."""
+    from todo_cli import metriques, metriques_metier
+    serveur = metriques.MetriquesServeur("x", 0, adresses_bloquees=lambda: 0)
+    noms = set(serveur.registre._metriques)
+    noms |= {f[0] for f in metriques.FAMILLES_CONNECTEURS} | {f[0] for f in metriques_metier.FAMILLES}
+    noms |= {"todo_business_metrics_up", "todo_business_metrics_duration_seconds"}
+    histogrammes = {n for n, m in serveur.registre._metriques.items() if isinstance(m, metriques.Histogramme)}
+    return noms | {f"{h}_{s}" for h in histogrammes for s in ("bucket", "sum", "count")}
+
+
+def cibles_de(tableau):
+    for panneau in tableau["panels"]:
+        for c in panneau.get("targets", []):
+            yield panneau, c
+
+
+def test_tableaux_a_jour():
+    construits = generateur().construire()
+    presents = {p.name: p.read_text(encoding="utf-8") for p in TABLEAUX.glob("*.json")}
+    assert set(presents) == {f"todo-{n}.json" for n in construits}
+    for nom, texte in construits.items():
+        assert presents[f"todo-{nom}.json"] == texte, f"todo-{nom}.json pas à jour : python3 examples/grafana/generer_tableaux.py"
+
+
+def test_metriques_citees_existent():
+    connues = catalogue()
+    for fichier in TABLEAUX.glob("*.json"):
+        for panneau, c in cibles_de(json.loads(fichier.read_text(encoding="utf-8"))):
+            if c["datasource"]["uid"] != "prometheus":
+                continue
+            for nom in re.findall(r"\b(todo_[a-z0-9_]+)", c["expr"]):
+                assert nom in connues, f"{fichier.name} « {panneau['title']} » : {nom} n'existe pas dans todo"
+            for nom in re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\{", c["expr"]):
+                assert nom.startswith("todo_") or EXTERNES.match(nom), f"{fichier.name} : série inconnue {nom}"
+
+
+def test_structure_des_tableaux():
+    uids = set()
+    for fichier in TABLEAUX.glob("*.json"):
+        t = json.loads(fichier.read_text(encoding="utf-8"))
+        assert t["uid"] not in uids and t["uid"].startswith("todo-") and t["title"].startswith("todo — ")
+        uids.add(t["uid"])
+        assert t["editable"] is False and "todo" in t["tags"]
+        variables = {v["name"] for v in t["templating"]["list"]}
+        assert "instance" in variables
+        ids = [p["id"] for p in t["panels"]]
+        assert len(ids) == len(set(ids))
+        for p in t["panels"]:
+            g = p["gridPos"]
+            assert 0 <= g["x"] and g["x"] + g["w"] <= 24, (fichier.name, p["title"])
+        for _panneau, c in cibles_de(t):
+            assert c["datasource"]["uid"] in {"prometheus", "loki"}
+            expr = c["expr"]
+            assert expr.count("(") == expr.count(")") and expr.count("{") == expr.count("}"), (fichier.name, expr)
+            for v in re.findall(r"\$([a-z_]+)", expr):
+                assert v in variables or v.startswith("__"), f"{fichier.name} : variable ${v} absente"
+            if c["datasource"]["uid"] == "prometheus" and "todo_" in expr and "todo_build_info" not in expr:
+                assert 'job="todo"' in expr or "{job=" in expr, (fichier.name, expr)
+    assert uids == {"todo-service", "todo-projets", "todo-connecteurs", "todo-ia", "todo-exploitation"}
+
+
+def test_ia_a_ses_quatre_prix():
+    t = json.loads((TABLEAUX / "todo-ia.json").read_text(encoding="utf-8"))
+    prix = {v["name"] for v in t["templating"]["list"] if v["type"] == "textbox"}
+    assert prix == {"prix_entree", "prix_sortie", "prix_cache_ecriture", "prix_cache_lecture"}
+
+
+def test_tableaux_provisionnes():
+    fournisseur = charger(PI3 / "grafana-dashboards.yaml")["providers"][0]
+    assert fournisseur["options"]["path"] == "/etc/grafana/dashboards/todo" and fournisseur["allowUiUpdates"] is False
+    assert "/etc/grafana/dashboards/todo/" in (PI3 / "installer.sh").read_text(encoding="utf-8")
+    assert "../dashboards:/etc/grafana/dashboards/todo:ro" in charger(DOCKER / "compose.yaml")["services"]["grafana"]["volumes"]

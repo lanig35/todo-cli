@@ -2,7 +2,7 @@
 
 Ce guide installe la supervision de todo-cli : **Prometheus** (métriques), **Loki** (journal) et **Grafana** (tableaux de
 bord) sur un Raspberry Pi dédié, et **Grafana Alloy** sur la machine de `todo serve`. Les métriques exposées par todo sont
-décrites dans `docs/deploiement.md`, section 6. Les tableaux de bord et les alertes viendront avec les versions suivantes.
+décrites dans `docs/deploiement.md`, section 6. Les alertes viendront avec la version suivante.
 
 ```
 Pi 4 (todo serve)                                        Pi 3 B+ de supervision (192.168.1.27)
@@ -65,7 +65,30 @@ Le script (relançable) :
 
 Grafana : `http://192.168.1.27:3000`, `admin` / `admin` au premier passage, mot de passe à changer aussitôt.
 
-## 3. Le jeton de lecture de todo (Pi 4)
+## 3. Les tableaux de bord
+
+`installer.sh` charge cinq tableaux dans le dossier **todo** de Grafana (menu *Dashboards*). Chacun a la variable
+**Machine** (`instance`) ; « Projets » et « Exploitation » ont aussi **Projet** (multi-sélection) ; le menu *Tableaux de
+todo* en haut passe de l'un à l'autre en gardant la période et les variables.
+
+| Tableau | Ce qu'il montre |
+|---|---|
+| **todo — Service** | serveur joignable, version, démarré depuis, requêtes / s, erreurs 5xx, latence p95 ; requêtes par route, erreurs par code, latence p50/p95/p99, requêtes en cours et flux de changements ; durée des appels au CLI par commande, attente du verrou d'écriture, échecs du CLI ; authentifications refusées, adresses bloquées, webhook entrant |
+| **todo — Projets** | tâches ouvertes, en cours, en retard, dans la boîte, reste à faire, temps passé ; tableau par projet ; tâches ouvertes par état, terminées par jour, burn-down (reste à faire face à l'estimé), rythme des modifications, archive |
+| **todo — Connecteurs** | écouteurs (attendu, en marche, connecté, âge du signe de vie), écouteurs silencieux, événements en attente de renvoi ; événements des écouteurs, files d'envoi ; RabbitMQ (messages prêts, non acquittés, consommateurs des files `todo.*`) et Redis (mémoire, clients, streams), vides tant que ces sources ne sont pas collectées |
+| **todo — IA** | jetons du mois, part du budget, coût estimé (24 h et période), échecs, dernier appel ; appels par jour et par modèle, jetons par type, durée moyenne, échecs par raison, tentatives ; lignes du journal sur l'IA |
+| **todo — Exploitation** | âge de la plus ancienne dernière sauvegarde, dernier envoi CouchDB, place libre, lecture des métriques métier ; projets illisibles, durée de lecture, taille des projets ; processeur, mémoire et température des deux Pi ; avertissements, erreurs et exceptions du journal |
+
+Le **coût estimé** de l'IA utilise les quatre prix en dollars par million de jetons, réglables en haut du tableau « IA »
+(entrée, sortie, écriture et lecture du cache ; valeurs par défaut à remplacer par le tarif du modèle utilisé). Un seul
+tarif vaut pour tous les modèles : avec plusieurs modèles de prix différents, le coût est approché.
+
+Les tableaux se modifient **dans le dépôt**, pas dans Grafana (une modification faite dans l'interface serait perdue) :
+éditer `examples/grafana/generer_tableaux.py`, lancer `python3 examples/grafana/generer_tableaux.py`, puis relancer
+`installer.sh` (ou copier les JSON dans `/etc/grafana/dashboards/todo/` : Grafana les relit en une minute). Pour essayer
+une idée dans l'interface : *Save as* sous un autre nom, hors du dossier todo.
+
+## 4. Le jeton de lecture de todo (Pi 4)
 
 Alloy lit `/api/v1/metrics` avec le **jeton de lecture** (`[server] read_token`, qui ne permet aucune écriture). S'il
 n'existe pas encore :
@@ -79,7 +102,7 @@ curl -s -H "Authorization: Bearer <le jeton>" http://127.0.0.1:8765/api/v1/metri
 Avec le service systemd de `docs/deploiement.md`, mettez-le plutôt dans le fichier d'environnement du service
 (`TODO_SERVER_READ_TOKEN=…`), réservé à root.
 
-## 4. Installer Alloy (Pi 4)
+## 5. Installer Alloy (Pi 4)
 
 ```bash
 cd todo-cli/examples/grafana/pi-todo
@@ -102,7 +125,7 @@ répondent.
 Les autres messages de la machine restent dans journald. Les étiquettes de Loki sont bornées (jamais un identifiant de
 tâche ni un nom de projet) : filtrez le reste dans la ligne, par exemple `{job="todo"} |= "project=perso"`.
 
-## 5. Vérifier
+## 6. Vérifier
 
 Dans Grafana, **Explore** :
 
@@ -117,7 +140,7 @@ Dans Grafana, **Explore** :
 Sans résultat : `journalctl -u alloy -n 50` sur le Pi 4 (jeton refusé = 401 ; Pi 3 injoignable = « connection
 refused »), interface d'Alloy par `ssh -L 12345:127.0.0.1:12345 pi@<pi4>` puis `http://127.0.0.1:12345`.
 
-## 6. Sources facultatives
+## 7. Sources facultatives
 
 - **RabbitMQ** (serveur Windows 192.168.1.16) : `rabbitmq-plugins enable rabbitmq_prometheus` (greffon livré avec 3.8.0),
   pare-feu Windows ouvert sur **15692** pour 192.168.1.27 seulement, puis décommenter les deux jobs `rabbitmq` de
@@ -127,7 +150,7 @@ refused »), interface d'Alloy par `ssh -L 12345:127.0.0.1:12345 pi@<pi4>` puis 
   `metrics` en lecture seule (commandes `INFO`, `XINFO`… et aucune donnée lisible), à définir et essayer d'abord sur un
   Redis local : un compte trop strict fait échouer l'exportateur sans bruit. Ce sera fait avec les tableaux de bord.
 
-## 7. Essai sur un PC avec Docker
+## 8. Essai sur un PC avec Docker
 
 Pour tout essayer avant le Pi (Linux, Docker Compose v2, `todo serve` lancé sur le PC) :
 
@@ -141,7 +164,7 @@ docker compose up -d
 fixer pour un usage durable). Grafana sur `http://127.0.0.1:3000`. Tous les conteneurs sont sur le réseau de l'hôte : les adresses sont celles du Pi.
 `docker compose down -v` efface tout (volumes compris).
 
-## 8. Sécurité, entretien
+## 9. Sécurité, entretien
 
 - **Ports ouverts sur le réseau local, sans authentification** : 9090 (Prometheus, y compris l'écriture *remote write*),
   3100 (Loki), 9100. Sur un réseau domestique, c'est l'usage courant ; pour les limiter au Pi 4 (Grafana reste ouvert) :

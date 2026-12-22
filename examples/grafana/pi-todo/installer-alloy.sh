@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installe Grafana Alloy sur la machine de `todo serve` (Raspberry Pi 4) : collecte locale des métriques de todo et de la
-# machine, journal vers Loki, le tout poussé au Pi de supervision. Voir docs/grafana.md, section 4.
+# machine, journal vers Loki, le tout poussé au Pi de supervision. Voir docs/grafana.md, section 5.
 #
 #   sudo SUPERVISION=192.168.1.27 TODO_JETON=/chemin/du/fichier ./installer-alloy.sh
 #

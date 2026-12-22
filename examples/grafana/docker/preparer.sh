@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prépare les fichiers de configuration de l'essai Docker à partir de ceux du Pi (examples/grafana/pi-supervision/) :
-# même configuration, données dans les volumes Docker. Ensuite : docker compose up -d. Voir docs/grafana.md, section 7.
+# même configuration, données dans les volumes Docker. Ensuite : docker compose up -d. Voir docs/grafana.md, section 8.
 set -euo pipefail
 ICI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$ICI/genere"

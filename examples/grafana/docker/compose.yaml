@@ -1,5 +1,5 @@
-# Essai de la pile de supervision sur un PC Linux, avec Docker — todo-cli 4.79.0. Les mêmes fichiers que sur le Pi
-# (voir preparer.sh) ; `todo serve` doit tourner sur ce PC (127.0.0.1:8765). Voir docs/grafana.md, section 7.
+# Essai de la pile de supervision sur un PC Linux, avec Docker — todo-cli 4.80.0. Les mêmes fichiers que sur le Pi
+# (voir preparer.sh) ; `todo serve` doit tourner sur ce PC (127.0.0.1:8765). Voir docs/grafana.md, section 8.
 #
 #   ./preparer.sh && docker compose up -d
 #
@@ -40,6 +40,8 @@ services:
       GF_DATABASE_WAL: "true"
     volumes:
       - ./genere/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/todo.yaml:ro
+      - ../pi-supervision/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/todo.yaml:ro
+      - ../dashboards:/etc/grafana/dashboards/todo:ro
       - grafana:/var/lib/grafana
     restart: unless-stopped
 
