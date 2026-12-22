@@ -93,6 +93,9 @@ install -d -m 0755 /etc/grafana/dashboards/todo
 for tableau in "$ICI"/../dashboards/*.json; do
     poser "$tableau" "/etc/grafana/dashboards/todo/$(basename "$tableau")"
 done
+# Règles d'alerte (dossier todo) ; le courriel est réglé à part par configurer-courriel.sh.
+poser "$ICI/../alertes/todo-regles.json" /etc/grafana/provisioning/alerting/todo-regles.json 0640
+chgrp grafana /etc/grafana/provisioning/alerting/todo-regles.json
 if ! grep -q "^# todo-cli : début" /etc/default/grafana-server 2>/dev/null; then
     { echo "# todo-cli : début"; sed "s|@DONNEES@|$DONNEES|g" "$ICI/grafana-server.env" | grep -v '^#'; echo "# todo-cli : fin"; } \
         >> /etc/default/grafana-server
@@ -113,7 +116,9 @@ for essai in $(seq 1 24); do
         echo "  Prometheus, Loki et Grafana répondent."
         echo
         echo "Grafana : http://$(hostname -I | awk '{print $1}'):3000 (admin / admin, mot de passe à changer à la première connexion)."
-        echo "Tableaux de bord : menu Dashboards → dossier « todo »."
+        echo "Tableaux de bord : menu Dashboards → dossier « todo » ; alertes : menu Alerting."
+        [[ -f /etc/grafana/provisioning/alerting/todo-courriel.yaml ]] \
+            || echo "Courriel des alertes pas encore réglé : sudo ./configurer-courriel.sh (docs/grafana.md, section 3)."
         echo "Ensuite, sur le Pi 4 de todo serve : examples/grafana/pi-todo/installer-alloy.sh (docs/grafana.md, section 5)."
         exit 0
     fi

@@ -22,7 +22,7 @@ def charger(chemin):
 
 
 def test_scripts_shell_valides():
-    for script in (PI3 / "installer.sh", PI4 / "installer-alloy.sh", DOCKER / "preparer.sh"):
+    for script in (PI3 / "installer.sh", PI3 / "configurer-courriel.sh", PI4 / "installer-alloy.sh", DOCKER / "preparer.sh"):
         assert subprocess.run(["bash", "-n", str(script)], capture_output=True).returncode == 0, script
         assert script.stat().st_mode & 0o111, f"{script} doit être exécutable"
         assert "set -euo pipefail" in script.read_text(encoding="utf-8")
@@ -184,3 +184,60 @@ def test_tableaux_provisionnes():
     assert fournisseur["options"]["path"] == "/etc/grafana/dashboards/todo" and fournisseur["allowUiUpdates"] is False
     assert "/etc/grafana/dashboards/todo/" in (PI3 / "installer.sh").read_text(encoding="utf-8")
     assert "../dashboards:/etc/grafana/dashboards/todo:ro" in charger(DOCKER / "compose.yaml")["services"]["grafana"]["volumes"]
+
+
+# ---------------------------------------------------------------- alertes (4.81.0)
+ALERTES = GRAFANA / "alertes"
+
+
+def generateur_alertes():
+    spec = importlib.util.spec_from_file_location("generer_alertes", GRAFANA / "generer_alertes.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def regles():
+    return json.loads((ALERTES / "todo-regles.json").read_text(encoding="utf-8"))["groups"][0]["rules"]
+
+
+def test_regles_a_jour():
+    assert (ALERTES / "todo-regles.json").read_text(encoding="utf-8") == generateur_alertes().construire(), \
+        "todo-regles.json pas à jour : python3 examples/grafana/generer_alertes.py"
+
+
+def test_regles():
+    connues = catalogue()
+    uids = [r["uid"] for r in regles()]
+    assert len(uids) == len(set(uids)) == 15
+    for r in regles():
+        assert r["labels"]["severity"] in {"critique", "avertissement", "info"}, r["uid"]
+        assert r["noDataState"] == "OK" and r["execErrState"] == "Error" and r["condition"] == "C"
+        requete, seuil = r["data"]
+        assert requete["datasourceUid"] == "prometheus" and requete["model"]["instant"] is True
+        assert seuil["datasourceUid"] == "__expr__" and seuil["model"]["expression"] == "A"
+        expr = requete["model"]["expr"]
+        assert expr.count("(") == expr.count(")") and expr.count("{") == expr.count("}"), r["uid"]
+        assert "$" not in expr                                              # Grafana remplacerait une variable
+        for nom in re.findall(r"\b(todo_[a-z0-9_]+)", expr):
+            assert nom in connues, f"{r['uid']} : {nom} n'existe pas dans todo"
+        for nom in re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\{", expr):
+            assert nom.startswith("todo_") or EXTERNES.match(nom), f"{r['uid']} : série inconnue {nom}"
+        texte = json.dumps(r["annotations"], ensure_ascii=False)
+        assert "{{ $labels" not in texte                                   # échappé en $$labels
+
+
+def test_courriel():
+    conf = charger(ALERTES / "todo-courriel.yaml")
+    point = conf["contactPoints"][0]["receivers"][0]
+    assert point["type"] == "email" and point["settings"]["addresses"] == "${TODO_ALERTES_DEST}"
+    politique = conf["policies"][0]
+    assert politique["receiver"] == point["uid"] == conf["contactPoints"][0]["name"]
+    graves = {r["object_matchers"][0][2]: r["repeat_interval"] for r in politique["routes"]}
+    assert graves == {"critique": "1h", "info": "24h"} and politique["repeat_interval"] == "4h"
+    script = (PI3 / "configurer-courriel.sh").read_text(encoding="utf-8")
+    assert "read -r -s" in script and "GF_SMTP_PASSWORD=\\$__file{/etc/grafana/smtp-password}" in script
+    assert "TODO_ALERTES_DEST=" in script and "alerting/todo-courriel.yaml" in script
+    installeur = (PI3 / "installer.sh").read_text(encoding="utf-8")
+    assert "alerting/todo-regles.json" in installeur and "todo-courriel.yaml" not in installeur.split("[[ -f")[0]
+    assert subprocess.run(["bash", "-n", str(PI3 / "configurer-courriel.sh")]).returncode == 0

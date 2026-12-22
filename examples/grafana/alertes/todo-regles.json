@@ -1,0 +1,883 @@
+{
+  "apiVersion": 1,
+  "groups": [
+    {
+      "orgId": 1,
+      "name": "todo",
+      "folder": "todo",
+      "interval": "1m",
+      "rules": [
+        {
+          "uid": "todo-serveur",
+          "title": "todo serve injoignable",
+          "condition": "C",
+          "for": "5m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "critique",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "todo serve ne répond pas aux collectes ({{ $$labels.instance }})",
+            "description": "Alloy n'obtient plus /api/v1/metrics : todo serve arrêté, jeton de lecture refusé, ou Alloy arrêté sur le Pi 4 (absent). Voir `systemctl status todo alloy` et `journalctl -u alloy -n 50`."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "(1 - up{job=\"todo\"}) or absent(up{job=\"todo\"})",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-erreurs-5xx",
+          "title": "Erreurs 5xx",
+          "condition": "C",
+          "for": "5m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "Plus de 5 erreurs 5xx en 15 min",
+            "description": "Tableau « todo — Service », panneau « Erreurs par code » ; détail dans le journal (tableau Exploitation)."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum by (instance) (increase(todo_http_requests_total{job=\"todo\", status=~\"5..\"}[15m]))",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        5
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-latence",
+          "title": "Latence élevée",
+          "condition": "C",
+          "for": "15m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "95 % des requêtes prennent plus de 2 s",
+            "description": "Souvent le verrou d'écriture ou un appel au CLI lent : panneaux « Attente du verrou » et « Durée des appels au CLI » du tableau Service."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "histogram_quantile(0.95, sum by (le, instance) (rate(todo_http_request_duration_seconds_bucket{job=\"todo\"}[10m])))",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        2
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-acces-refuses",
+          "title": "Accès refusés en nombre",
+          "condition": "C",
+          "for": "0s",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "Plus de 20 accès refusés en 15 min",
+            "description": "Jetons faux ou mots de passe essayés en série. `todo redis logins` montre les adresses bloquées."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum by (instance) (increase(todo_auth_failures_total{job=\"todo\", reason=~\"unauthorized|too_many_attempts|web_login\"}[15m]))",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        20
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-ecouteur-silencieux",
+          "title": "Écouteur silencieux",
+          "condition": "C",
+          "for": "1m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "critique",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "{{ $$labels.connector }} activé mais sans signe de vie depuis plus de 2 min",
+            "description": "Écouteur arrêté (todo_connector_up = 0), planté (= 1) ou jamais lancé. Le relancer, ou désactiver le connecteur s'il est arrêté exprès (ou mettre l'alerte en sourdine)."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "todo_connector_enabled{job=\"todo\"} == 1 unless on(instance, connector) (time() - todo_connector_heartbeat_time_seconds{job=\"todo\"} < 120)",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-files-en-attente",
+          "title": "Événements en attente de renvoi",
+          "condition": "C",
+          "for": "30m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "File {{ $$labels.queue }} du projet {{ $$labels.project }} non vide depuis 30 min",
+            "description": "Le webhook sortant ou le broker MQTT est injoignable : les événements attendent leur renvoi."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum by (instance, queue, project) (todo_queue_pending{job=\"todo\"})",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-metriques-metier",
+          "title": "Métriques métier illisibles",
+          "condition": "C",
+          "for": "5m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "`todo report metrics` échoue",
+            "description": "Les séries métier (projets, IA, CouchDB) manquent. Lancer `todo report metrics` à la main sur le Pi 4."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "1 - todo_business_metrics_up{job=\"todo\"}",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-projet-illisible",
+          "title": "Projet illisible",
+          "condition": "C",
+          "for": "15m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "Projet {{ $$labels.project }} illisible ou verrouillé depuis 15 min",
+            "description": "Un verrou tenu longtemps ou une base abîmée : `todo -p <projet> doctor`."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "1 - todo_project_read_ok{job=\"todo\"}",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-place-todo",
+          "title": "Place faible pour todo",
+          "condition": "C",
+          "for": "30m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "critique",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "Moins de 10 % de place libre sur le disque de todo",
+            "description": "Purger l'archive, les sauvegardes anciennes, ou agrandir le support."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "todo_storage_free_bytes{job=\"todo\"} / todo_storage_size_bytes{job=\"todo\"} < 0.1",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-couchdb",
+          "title": "Envoi CouchDB ancien",
+          "condition": "C",
+          "for": "30m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "Pas d'envoi complet vers CouchDB depuis 24 h ({{ $$labels.project }})",
+            "description": "Timer `todo-couchdb-push` arrêté ou CouchDB injoignable : `journalctl --user -u todo-couchdb-push`."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "time() - todo_couchdb_last_push_time_seconds{job=\"todo\"} > 86400",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-budget-ia",
+          "title": "Budget IA presque atteint",
+          "condition": "C",
+          "for": "0s",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "info",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "Plus de 80 % du budget mensuel de jetons consommé",
+            "description": "Les enrichissements continuent au-delà de 100 % (simple avertissement, [ai] monthly_token_budget)."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "todo_ai_month_tokens{job=\"todo\"} / (todo_ai_monthly_token_budget{job=\"todo\"} > 0)",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0.8
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-echecs-ia",
+          "title": "Échecs de l'IA",
+          "condition": "C",
+          "for": "0s",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "Plus de 3 échecs de l'IA en 1 h",
+            "description": "Raisons dans le tableau « todo — IA » (http_429 : limite de débit ; http_529 : API surchargée ; invalid_json : réponse à revoir)."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum by (instance) (increase(todo_ai_failures_total{job=\"todo\"}[1h]))",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        3
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-disque",
+          "title": "Disque presque plein",
+          "condition": "C",
+          "for": "30m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "critique",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "{{ $$labels.instance }} : moins de 10 % libres sur {{ $$labels.mountpoint }}",
+            "description": "Sur le Pi 3, Prometheus s'arrête à 8 Go et Loki garde 7 jours : voir `du -sh /mnt/supervision/*`."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "node_filesystem_avail_bytes{fstype=~\"ext4|xfs|btrfs\"} / node_filesystem_size_bytes{fstype=~\"ext4|xfs|btrfs\"} < 0.1",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-temperature",
+          "title": "Température élevée",
+          "condition": "C",
+          "for": "15m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "avertissement",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "{{ $$labels.instance }} au-dessus de 75 °C",
+            "description": "Le Raspberry Pi ralentit vers 80 °C : boîtier, ventilation."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "max by (instance) (node_thermal_zone_temp) > 75",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "todo-supervision",
+          "title": "Composant de supervision arrêté",
+          "condition": "C",
+          "for": "5m",
+          "isPaused": false,
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "critique",
+            "service": "todo"
+          },
+          "annotations": {
+            "summary": "{{ $$labels.job }} ne répond plus ({{ $$labels.instance }})",
+            "description": "Sur le Pi 3 : `systemctl status prometheus loki grafana-server prometheus-node-exporter`."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "1 - up{job=~\"prometheus|loki|grafana|node\"}",
+                "instant": true,
+                "range": false,
+                "intervalMs": 30000,
+                "maxDataPoints": 43200
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
