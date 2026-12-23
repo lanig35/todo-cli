@@ -1,0 +1,32 @@
+# /etc/grafana/provisioning/alerting/todo-courriel.yaml — installé par installer.sh (todo-cli 4.81.0).
+# Où partent les alertes de todo : un courriel, par le même serveur SMTP que examples/cron/rappel-courriel.sh.
+# Le destinataire (TODO_ALERTES_DEST) et le serveur SMTP (GF_SMTP_*) sont dans /etc/default/grafana-server, écrits par
+# configurer-courriel.sh ; Grafana remplace ${TODO_ALERTES_DEST} au démarrage.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: todo-courriel
+    receivers:
+      - uid: todo-courriel
+        type: email
+        disableResolveMessage: false        # un second courriel quand l'alerte est résolue
+        settings:
+          addresses: ${TODO_ALERTES_DEST}
+          singleEmail: true
+          subject: '[todo] {{ template "default.title" . }}'
+
+policies:
+  - orgId: 1
+    receiver: todo-courriel
+    group_by: [grafana_folder, alertname]
+    group_wait: 1m                          # regroupe les alertes qui partent ensemble
+    group_interval: 5m
+    repeat_interval: 4h                     # avertissement : rappel toutes les 4 h tant qu'elle dure
+    routes:
+      - receiver: todo-courriel
+        object_matchers: [["severity", "=", "critique"]]
+        repeat_interval: 1h
+      - receiver: todo-courriel
+        object_matchers: [["severity", "=", "info"]]
+        repeat_interval: 24h

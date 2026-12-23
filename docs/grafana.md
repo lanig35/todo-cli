@@ -2,7 +2,7 @@
 
 Ce guide installe la supervision de todo-cli : **Prometheus** (métriques), **Loki** (journal) et **Grafana** (tableaux de
 bord) sur un Raspberry Pi dédié, et **Grafana Alloy** sur la machine de `todo serve`. Les métriques exposées par todo sont
-décrites dans `docs/deploiement.md`, section 6. Les alertes viendront avec la version suivante.
+décrites dans `docs/deploiement.md`, section 6.
 
 ```
 Pi 4 (todo serve)                                        Pi 3 B+ de supervision (192.168.1.27)
@@ -65,7 +65,7 @@ Le script (relançable) :
 
 Grafana : `http://192.168.1.27:3000`, `admin` / `admin` au premier passage, mot de passe à changer aussitôt.
 
-## 3. Les tableaux de bord
+## 3. Les tableaux de bord et les alertes
 
 `installer.sh` charge cinq tableaux dans le dossier **todo** de Grafana (menu *Dashboards*). Chacun a la variable
 **Machine** (`instance`) ; « Projets » et « Exploitation » ont aussi **Projet** (multi-sélection) ; le menu *Tableaux de
@@ -87,6 +87,31 @@ Les tableaux se modifient **dans le dépôt**, pas dans Grafana (une modificatio
 éditer `examples/grafana/generer_tableaux.py`, lancer `python3 examples/grafana/generer_tableaux.py`, puis relancer
 `installer.sh` (ou copier les JSON dans `/etc/grafana/dashboards/todo/` : Grafana les relit en une minute). Pour essayer
 une idée dans l'interface : *Save as* sous un autre nom, hors du dossier todo.
+
+### Alertes par courriel
+
+`installer.sh` charge 15 règles d'alerte (dossier todo, menu *Alerting*), évaluées chaque minute par Grafana. Elles
+partent par courriel, avec **le même serveur SMTP que `rappel-courriel.sh`** :
+
+```bash
+sudo ./configurer-courriel.sh      # dans examples/grafana/pi-supervision ; valeurs proposées lues dans ~/.msmtprc
+```
+
+Le script demande le serveur, le port, le compte, l'expéditeur, le destinataire et le mot de passe SMTP (saisie
+masquée). msmtp ne peut pas servir tel quel : Grafana parle SMTP lui-même, et `passwordeval` de `~/.msmtprc` ne lui est
+pas lisible. Le mot de passe va dans `/etc/grafana/smtp-password` (640, `root:grafana`), lu par Grafana avec
+`$__file{…}` ; le reste dans `/etc/default/grafana-server`. Le point de contact `todo-courriel` n'est installé qu'à ce
+moment-là (sans adresse, Grafana refuserait de démarrer). Essai : *Alerting → Contact points → todo-courriel → Test*.
+
+| Gravité | Courriel répété tant que l'alerte dure | Règles |
+|---|---|---|
+| `critique` | toutes les heures | todo serve injoignable (ou Alloy arrêté), écouteur silencieux, place faible pour todo, disque presque plein, composant de supervision arrêté |
+| `avertissement` | toutes les 4 h | erreurs 5xx, latence p95 > 2 s, accès refusés en nombre, événements en attente de renvoi, métriques métier illisibles, projet illisible, envoi CouchDB de plus de 24 h, échecs de l'IA, température > 75 °C |
+| `info` | une fois par jour | budget IA consommé à plus de 80 % |
+
+Un second courriel part quand l'alerte est résolue. Une alerte voulue (écouteur arrêté exprès…) se met en sourdine dans
+*Alerting → Silences*. Les règles se modifient dans `examples/grafana/generer_alertes.py`, puis
+`python3 examples/grafana/generer_alertes.py` et `installer.sh`, comme les tableaux.
 
 ## 4. Le jeton de lecture de todo (Pi 4)
 

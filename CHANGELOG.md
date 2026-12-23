@@ -3,6 +3,26 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.81.0] - 2026-12-22
+
+**Alertes par courriel.** Huitième et dernière branche du chantier Grafana. Aucun changement du code de todo.
+
+### Ajouté
+
+- `examples/grafana/alertes/todo-regles.json` (produit par `examples/grafana/generer_alertes.py`) : 15 règles d'alerte
+  gérées par Grafana, évaluées chaque minute — todo serve injoignable (ou Alloy arrêté), erreurs 5xx, latence p95,
+  accès refusés en nombre, écouteur silencieux, événements en attente de renvoi, métriques métier illisibles, projet
+  illisible, place faible pour todo, envoi CouchDB de plus de 24 h, budget IA à 80 %, échecs de l'IA, disque presque
+  plein, température, composant de supervision arrêté. Gravités `critique` (courriel toutes les heures),
+  `avertissement` (toutes les 4 h), `info` (une fois par jour) ; courriel de résolution.
+- `examples/grafana/alertes/todo-courriel.yaml` : point de contact `todo-courriel` et politique d'envoi.
+- `examples/grafana/pi-supervision/configurer-courriel.sh` : règle le SMTP de Grafana comme `rappel-courriel.sh`
+  (valeurs proposées lues dans `~/.msmtprc`), mot de passe saisi masqué et gardé dans `/etc/grafana/smtp-password`
+  (640, lu par `$__file{…}`), puis installe le point de contact. `installer.sh` charge les règles ; l'essai Docker aussi.
+- `docs/grafana.md`, section 3 : les alertes, leurs gravités, le réglage du courriel, les silences.
+- Tests : règles à jour avec le générateur, métriques citées existantes, `$` des modèles échappé, point de contact et
+  politique cohérents.
+
 ## [4.80.0] - 2026-12-22
 
 **Tableaux de bord Grafana.** Septième branche du chantier Grafana. Aucun changement du code de todo.
@@ -2817,6 +2837,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.81.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.81.0
 [4.80.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.80.0
 [4.79.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.79.0
 [4.78.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.78.0

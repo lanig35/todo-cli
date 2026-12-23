@@ -42,6 +42,7 @@ services:
       - ./genere/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/todo.yaml:ro
       - ../pi-supervision/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/todo.yaml:ro
       - ../dashboards:/etc/grafana/dashboards/todo:ro
+      - ../alertes/todo-regles.json:/etc/grafana/provisioning/alerting/todo-regles.json:ro   # sans courriel : voir Alerting
       - grafana:/var/lib/grafana
     restart: unless-stopped
 
