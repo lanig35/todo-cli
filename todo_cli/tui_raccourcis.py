@@ -62,6 +62,10 @@ COMMUN_MODIFIER = [
     _r("!", "changer_priorite", "changer la priorité (haute, moyenne, basse)", MODIFIER),
 ]
 AIDE = _r("?", "aide", "aide des touches de cet écran", "Autres", "? aide")
+ANNULER = _r("u", "annuler", "annuler la dernière modification du projet : la montre et demande confirmation ; refusé si le projet a "
+             "changé entre-temps ; u de nouveau la rétablit", "Autres", "u annuler")
+JOURNAL = _r("L", "journal", "journal des erreurs : explication et remède de chaque erreur depuis le lancement (« ⚠ n » dans l'en-tête : "
+             "erreurs pas encore lues)", "Autres")
 
 ECRANS = {
     "liste": [
@@ -96,6 +100,8 @@ ECRANS = {
         _r("g", "agenda", "agenda des 7 prochains jours", "Autres"),
         _r("S", "statistiques", "statistiques", "Autres"),
         _r("r", "recharger", "recharger la liste", "Autres"),
+        ANNULER,
+        JOURNAL,
         AIDE,
         _r("q Q", "quitter", "quitter", "Autres", "q quitter"),
     ],
@@ -131,6 +137,8 @@ ECRANS = {
         *COMMUN_AGIR,
         _r("H", "historique", "historique de la tâche : versions comparées à l'état actuel, restauration", "Autres", "H historique"),
         _r("r", "relire_fiche", "relire la fiche", "Autres"),
+        ANNULER,
+        JOURNAL,
         AIDE,
         _r("Esc q h ←", "retour_liste", "retour à la liste", "Autres", "Esc retour", 0),
     ],
@@ -138,22 +146,29 @@ ECRANS = {
         _r("j ↓", "version_suivante", "version plus ancienne", "Naviguer", "j/k version", 1),
         _r("k ↑", "version_precedente", "version plus récente", "Naviguer"),
         _r("R", "restaurer", "restaurer la version choisie (après confirmation ; annulable : todo undo)", "Agir", "R restaurer", 1),
+        JOURNAL,
         AIDE,
         _r("Esc q h ←", "retour_fiche", "retour à la fiche", "Autres", "Esc retour à la fiche", 1),
     ],
     "page": [                                                # agenda, statistiques
         *_defilement("Naviguer", "ligne"),
+        JOURNAL,
         AIDE,
         _r("Esc q h ←", "retour_liste", "retour à la liste", "Autres", "q retour", 1),
     ],
     "aide": [
         *_defilement("Naviguer", "ligne"),
-        _r("Esc q h ← ?", "fermer_aide", "fermer l'aide (retour à l'écran d'où elle a été ouverte)", "Autres", "q retour", 1),
+        _r("Esc q h ← ?", "fermer_page", "fermer l'aide (retour à l'écran d'où elle a été ouverte)", "Autres", "q retour", 1),
+    ],
+    "journal": [                                             # journal des erreurs (4.84.0)
+        *_defilement("Naviguer", "ligne"),
+        AIDE,
+        _r("Esc q h ← L", "fermer_page", "fermer le journal (retour à l'écran d'où il a été ouvert)", "Autres", "q retour", 1),
     ],
 }
 
 NOMS_ECRANS = {"liste": "liste des tâches", "fiche": "fiche d'une tâche", "historique": "historique d'une tâche",
-               "page": "agenda et statistiques", "aide": "aide"}
+               "page": "agenda et statistiques", "aide": "aide", "journal": "journal des erreurs"}
 
 
 def trouver(ecran, touche):

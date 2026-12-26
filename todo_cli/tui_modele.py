@@ -1,4 +1,6 @@
 """État et actions de la TUI, sans aucun code d'écran (donc testable sans terminal) : tout passe par `client.Client`."""
+import re
+
 from .client import ErreurClient
 
 STATUTS = ("todo", "doing", "paused", "done", "cancelled", "")     # "" = toutes ; doing, paused, cancelled : états fins (4.65.0)
@@ -17,6 +19,33 @@ def etat_de(t):
     return t.get("etat") or ("done" if t.get("statut") != "A FAIRE" else "doing" if t.get("demarree") else "todo")
 
 
+LIBELLES_CHANGEMENT = {"add": "ajout", "edit": "modification", "done": "tâche terminée", "undone": "tâche rouverte",
+                       "remove": "suppression", "undo": "annulation", "move": "déplacement", "restore": "restauration",
+                       "archive": "archivage", "unarchive": "sortie de l'archive"}
+
+
+def expliquer(e, url=""):
+    """(message court pour la ligne d'état, explication complète pour le journal des erreurs) d'une ErreurClient (4.84.0)."""
+    if e.code == "read_only_token":
+        return ("Jeton de lecture seule : modification refusée (L : que faire).",
+                "Ce jeton ne permet que de consulter ([server] read_token) : le serveur refuse toute modification. Pour modifier depuis "
+                "la TUI, mettez le jeton complet ([server] token) dans TODO_CLIENT_TOKEN (ou [client] token), puis relancez todo tui.")
+    if e.code == "too_many_attempts":
+        attente = re.search(r"(\d+) s", e.message or "")
+        return (f"Adresse bloquée par le serveur{f' ({attente.group(1)} s)' if attente else ''} : trop de jetons faux (L : détails).",
+                f"{e.message}. Le serveur bloque une adresse après plusieurs jetons refusés ([redis] login_limit, login_window). "
+                "Attendre la fin du blocage, ou, sur la machine du serveur : todo redis logins --unblock.")
+    if e.statut == 401:
+        return ("Jeton refusé par le serveur (L : que faire).",
+                "Le serveur ne reconnaît pas ce jeton : vérifiez TODO_CLIENT_TOKEN ([client] token), qui doit valoir [server] token "
+                "(ou [server] read_token pour consulter seulement). Après plusieurs refus, le serveur peut bloquer l'adresse un moment.")
+    if e.statut == 0 and e.code in ("unreachable", "timeout"):
+        return ("Serveur injoignable (L : que faire).",
+                f"{e.message}{f' ({url})' if url else ''}. todo serve tourne-t-il sur la machine du serveur ? L'adresse est-elle la "
+                "bonne ([client] url, ou --url) ? La machine est-elle joignable (réseau, pare-feu) ?")
+    return e.message, e.message
+
+
 class Etat:
     def __init__(self, client, projet=None, bloc=0):
         self.client = client
@@ -32,6 +61,8 @@ class Etat:
         self.etape = 0                         # étape sélectionnée dans la fiche (index dans `fiche["etapes"]`)
         self.refus_etapes = False              # `done` refusé à cause d'étapes ouvertes : l'écran peut proposer de forcer
         self.message = ("", "")
+        self.journal = []                      # erreurs depuis le lancement, la plus récente d'abord (50 au plus) — 4.84.0
+        self.non_lues = 0                      # erreurs arrivées depuis la dernière ouverture du journal
         self.versions = []                     # historique de la fiche ouverte, la plus récente d'abord
         self.version_sel = 0                   # index dans `versions`
         self.comparaisons = {}                 # n -> [(champ, avant, après)] : version n comparée à l'état actuel
@@ -42,12 +73,91 @@ class Etat:
         try:
             return fonction(), True
         except ErreurClient as e:
-            self.message = ("erreur", e.message)
-            self.derniere_erreur = e
+            self.signaler(e)
             return None, False
 
     def dire(self, texte, niveau="ok"):
         self.message = (niveau, texte)
+
+    def signaler(self, e):
+        """Une erreur de l'API : message court sur la ligne d'état, explication complète dans le journal des erreurs."""
+        court, long = expliquer(e, getattr(self.client, "base", ""))
+        self.message = ("erreur", court)
+        self.derniere_erreur = e
+        self.noter_au_journal(long, e.statut, e.code, e.message)
+
+    def noter_au_journal(self, explication, statut=None, code="", detail=""):
+        """Ajoute au journal des erreurs (aussi depuis un fil de fond : simple insertion dans une liste)."""
+        import datetime
+        self.journal.insert(0, {"heure": datetime.datetime.now().strftime("%H:%M:%S"), "statut": statut, "code": code,
+                                "explication": explication, "detail": detail if detail != explication else ""})
+        del self.journal[50:]
+        self.non_lues += 1
+
+    def lire_journal(self):
+        self.non_lues = 0
+        return self.journal
+
+    @property
+    def lecture_seule(self):
+        return getattr(self.client, "lecture_seule", False)
+
+    # ------------------------------------------------------------------ annuler (4.84.0)
+    def preparer_annulation(self):
+        """(last_seq, entrée) de la dernière modification du projet, à montrer avant d'annuler ; None (et un message) sinon."""
+        resultat, ok = self._essayer(lambda: self.client.derniere_modification(self.projet))
+        if not ok:
+            return None
+        n, entree = resultat
+        if not entree:
+            self.dire("Rien à annuler : le journal des changements du projet est vide.", "info")
+            return None
+        id_ = entree.get("id")
+        if id_ and not self._titre_connu(id_):              # tâche modifiée ailleurs, pas dans la liste chargée : son titre
+            try:
+                entree = {**entree, "titre": self.client.tache(id_, self.projet)[0]["titre"]}
+            except (ErreurClient, KeyError, TypeError):      # supprimée depuis : l'identifiant suffira
+                pass
+        return n, entree
+
+    def _titre_connu(self, id_):
+        return next((t["titre"] for t in self.taches if t["id"] == id_), None) or (
+            (self.fiche or {}).get("titre") if (self.fiche or {}).get("id") == id_ else None)
+
+    def decrire_changement(self, entree):
+        """« tâche terminée « Titre » (11:29) » : ce que `todo undo` va défaire."""
+        quoi = LIBELLES_CHANGEMENT.get(entree.get("type"), entree.get("type") or "modification")
+        if entree.get("deleted"):
+            quoi = "suppression"
+        id_ = entree.get("id") or ""
+        titre = entree.get("titre") or self._titre_connu(id_)
+        heure = (entree.get("time") or "")[11:16]
+        return quoi + (f" « {titre} »" if titre else f" {id_[:8]}" if id_ else "") + (f" ({heure})" if heure else "")
+
+    def annuler(self, last_seq):
+        """Annule la dernière modification du projet (`POST /undo`), si personne n'a écrit depuis `last_seq`."""
+        try:
+            r = self.client.annuler(last_seq, self.projet)
+        except ErreurClient as e:
+            if e.conflit:
+                self.dire("Le projet a changé entre-temps (autre client) : rien n'a été annulé. Recommencez pour voir la nouvelle dernière "
+                          "modification.", "erreur")
+            elif e.code == "nothing_to_undo":
+                self.dire("Rien à annuler.", "info")
+            elif e.code == "changes_disabled":
+                self.dire("Annuler suppose le journal des changements ([changes] enabled sur le serveur).", "erreur")
+            else:
+                self.signaler(e)
+            return False
+        self.dire((r or {}).get("message") or "Dernière modification annulée (u de nouveau la rétablit).")
+        id_ = (self.fiche or {}).get("id")
+        self.charger(garder=id_)
+        if id_:
+            try:
+                self.fiche, self.etag = self.client.tache(id_, self.projet)
+            except ErreurClient:                             # annulation d'un ajout : la tâche n'existe plus
+                self.fermer_fiche()
+        return True
 
     def filtres(self):
         statut = {"status": "", "state": self.statut} if self.statut in ETATS_FINS else {"status": self.statut}

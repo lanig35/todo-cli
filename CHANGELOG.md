@@ -3,6 +3,45 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.84.0] - 2026-12-26
+
+**TUI : erreurs expliquées, lecture seule signalée, `u` pour annuler.** Troisième branche des améliorations de la TUI
+(plan tiré de kanban-rs/kanban) ; le signalement du jeton de lecture seule est une demande du propriétaire (2026-12-13).
+
+### Ajouté
+
+- **API** : chaque réponse authentifiée porte l'en-tête **`X-Todo-Access`** (`full` ou `read`), le niveau du jeton
+  utilisé ; un client sait dès sa première lecture s'il pourra écrire. Absent sur `health` et sur les refus (401, 403, 429).
+- TUI : **`lecture seule`** dans la barre de titre dès le démarrage quand le jeton est celui de lecture
+  (`[server] read_token`).
+- TUI : **erreurs expliquées** — une ligne courte sur la ligne d'état, avec le remède dans le **journal des erreurs**
+  (`L`, sur tous les écrans) : jeton de lecture seule (quel jeton mettre dans `TODO_CLIENT_TOKEN`), jeton refusé (401),
+  adresse bloquée après des jetons faux (429, durée du blocage, `todo redis logins --unblock`), serveur injoignable (`todo
+  serve`, `[client] url`). Le journal garde les 50 dernières erreurs, avec le message du serveur ; `⚠ n erreurs (L)` dans
+  la barre de titre tant qu'il y en a de non lues. Une coupure des mises à jour en direct (flux SSE) y est notée au lieu
+  d'être ignorée.
+- TUI : **`u` annule la dernière modification du projet** (liste et fiche) : la montre d'abord (« tâche terminée
+  « Essai » (11:29) », titre lu sur le serveur si la tâche n'est pas chargée), puis l'annule après confirmation par
+  `POST /undo`. Si quelqu'un a modifié le projet entre-temps, rien n'est annulé (garde `last_seq`, comme le web). `u`
+  après une annulation propose de la rétablir. Annuler l'ajout de la tâche ouverte ferme sa fiche.
+- Client : `acces` et `lecture_seule` (d'après `X-Todo-Access`), `derniere_modification`, `annuler`. Modèle : `signaler`,
+  `journal`, `non_lues`, `lire_journal`, `lecture_seule`, `preparer_annulation`, `decrire_changement`, `annuler` ;
+  fonction `tui_modele.expliquer`.
+
+### Modifié
+
+- L'aide et le journal s'ouvrent sur une **pile d'écrans** : `?` depuis le journal, puis `q` deux fois, ramène à l'écran
+  de départ, à la même position (`a_fermer_aide` devient `a_fermer_page`).
+- `todo tui` qui ne peut pas démarrer (serveur injoignable, jeton refusé, adresse bloquée) affiche la même explication
+  complète que le journal.
+
+### Tests
+
+- `tests/test_tui_fiabilite.py` (13 tests) : en-tête `X-Todo-Access` (complet, lecture, absent sur `health` et les refus) ;
+  explications par code ; journal borné et indicateurs ; modèle contre un vrai serveur (lecture seule, annuler, refus
+  quand le projet a changé, rétablir, fiche fermée après l'annulation d'un ajout, rien à annuler) ; pseudo-terminal avec
+  le jeton de lecture (barre de titre, refus expliqué, journal) et `u` (annuler puis rétablir un ajout).
+
 ## [4.83.0] - 2026-12-26
 
 **TUI : la fiche avec une ligne choisie et six sections.** Deuxième branche des améliorations de la TUI (plan tiré de
@@ -2914,6 +2953,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.84.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.84.0
 [4.83.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.83.0
 [4.82.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.82.0
 [4.81.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.81.0

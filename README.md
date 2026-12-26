@@ -1195,7 +1195,9 @@ de la ligne de commande ; une tâche modifiée par l'API s'annule avec `todo und
 **Sécurité.** Un jeton est obligatoire (`Authorization: Bearer …`) : sans `TODO_SERVER_TOKEN` ou `[server] token`, le serveur
 refuse de démarrer. Seul `GET /api/v1/health` est public. Un **second jeton, en lecture seule** (`[server] read_token`, de préférence
 `TODO_SERVER_READ_TOKEN`), ne permet que les requêtes `GET` : toute écriture est refusée (`403`, code `read_only_token`) ; il convient à un
-client qui ne doit rien modifier (serveur MCP en lecture seule, tableau de bord). Il ne donne pas accès à l'interface web. L'en-tête facultatif
+client qui ne doit rien modifier (serveur MCP en lecture seule, tableau de bord). Il ne donne pas accès à l'interface web. Chaque réponse
+authentifiée porte l'en-tête `X-Todo-Access` (`full` ou `read`, depuis 4.84.0) : un client sait dès sa première lecture s'il pourra écrire
+(la TUI affiche alors « lecture seule »). L'en-tête facultatif
 `X-Todo-Via: mcp` indique quel client écrit : il est noté dans l'historique des tâches (`via`) et dans le journal (`client=mcp`). Il écoute sur `127.0.0.1` par défaut ; pour l'exposer, placez-le
 derrière un proxy HTTPS (nginx, Caddy…) : le jeton circule sinon en clair. Aucune valeur de requête n'est interprétée par un
 shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne peuvent appeler l'API que depuis la même origine.
@@ -1662,6 +1664,17 @@ todo tui --url https://todo.example.org -p perso
 | `P` | changer de projet |
 | `g` `S` | agenda · statistiques |
 | `r` `?` `q` | recharger · aide · quitter |
+| `u` `L` | annuler la dernière modification du projet (montrée, puis confirmée ; `u` de nouveau la rétablit) · journal des erreurs |
+
+**Erreurs, lecture seule, annuler (4.84.0).** Une erreur du serveur s'affiche en une ligne courte sur la ligne d'état (« Jeton de lecture
+seule : modification refusée (L : que faire) ») ; `L` ouvre le **journal des erreurs** depuis le lancement, avec pour chacune
+l'explication et le remède (jeton à mettre dans `TODO_CLIENT_TOKEN`, adresse bloquée après des jetons faux et `todo redis logins
+--unblock`, serveur injoignable…) et le message du serveur. Tant qu'il y a des erreurs non lues, la barre de titre montre `⚠ n erreurs
+(L)` ; une coupure des mises à jour en direct y est aussi notée. Avec le jeton de lecture (`[server] read_token`), la barre de titre
+affiche **`lecture seule`** dès le démarrage : le serveur indique le niveau du jeton dans l'en-tête `X-Todo-Access` (`full` ou `read`)
+de chaque réponse. `u` montre la dernière modification du projet (« tâche terminée « Essai » (11:29) »), d'où qu'elle vienne (TUI, web,
+CLI), et l'annule après confirmation ; si quelqu'un a modifié le projet entre-temps, rien n'est annulé (même garde que le web :
+`last_seq` du journal des changements). `u` après une annulation la rétablit.
 
 **La fiche (4.83.0).** `j` / `k` déplacent une **ligne choisie**, en surbrillance sur toute la largeur comme dans la liste ; elle
 s'arrête sur chaque champ des détails, chaque étape, la description, chaque note, chaque pièce jointe et chaque entrée de temps. La fiche

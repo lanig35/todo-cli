@@ -20,7 +20,7 @@ import unicodedata
 from . import reglages, sources, tui_raccourcis
 from .client import ErreurClient, depuis_reglages
 from .temps import lisible as duree
-from .tui_modele import Etat, etat_de
+from .tui_modele import Etat, etat_de, expliquer
 
 # ---------------------------------------------------------------------- mise en page (fonctions pures)
 def largeur(texte):
@@ -304,6 +304,28 @@ def lignes_aide(ecran, n):
     return L
 
 
+def lignes_journal(journal, n):
+    """[(texte, style)] du journal des erreurs (la plus récente d'abord) — 4.84.0."""
+    if not journal:
+        return [("Aucune erreur depuis le lancement de la TUI.", "dim")]
+    L = [("Erreurs depuis le lancement de la TUI, la plus récente d'abord :", "gras"), ("", "normal")]
+    for x in journal:
+        L.append((x["heure"] + "  " + " ".join(str(v) for v in (x.get("statut"), x.get("code")) if v), "jaune"))
+        L += [(y, "normal") for y in _paragraphe(x["explication"], n, "  ")]
+        if x.get("detail"):
+            L += [(y, "dim") for y in _paragraphe("Serveur : " + x["detail"], n, "  ")]
+        L.append(("", "normal"))
+    return L
+
+
+def indicateurs(etat):
+    """Ce qui s'affiche à droite de la barre de titre : jeton de lecture seule, erreurs pas encore lues."""
+    parties = ["lecture seule"] if etat.lecture_seule else []
+    if etat.non_lues:
+        parties.append(f"⚠ {etat.non_lues} erreur{'s' if etat.non_lues > 1 else ''} (L)")
+    return " · ".join(parties)
+
+
 def fenetre(total, sel, visibles):
     """Partie visible d'une liste à sélection : (haut, nombre affiché, nombre au-dessus, nombre en dessous).
 
@@ -361,7 +383,7 @@ class Ecran:
         self.titre_page = ""
         self.attente = ""
         self.suivre_etape = False                            # fiche : faire défiler jusqu'à l'étape sélectionnée
-        self.mode_avant, self.defilement_avant = "liste", 0  # écran d'où l'aide a été ouverte
+        self.pile = []                                       # écrans sous l'aide et le journal : (mode, défilement, titre, page)
         self.elements = []                                   # fiche : lignes dessinées (`elements_fiche`), pour le curseur
         self.curseur, self.curseur_ligne = ("champ", "titre"), 0     # fiche : cible de la ligne choisie, et sa position (repli)
         self.touche_nom = ""                                 # nom de la dernière touche (les touches 1 à 6 de la fiche)
@@ -442,7 +464,11 @@ class Ecran:
             return
         titre = {"liste": f" todo · {e.nom_projet()} · {e.libelle_filtres()} · {self.compte_taches()}",
                  "fiche": f" todo · {e.nom_projet()} · fiche", "page": f" todo · {self.titre_page}",
-                 "aide": f" todo · {self.titre_page}", "historique": f" todo · {e.nom_projet()} · historique"}[self.mode]
+                 "aide": f" todo · {self.titre_page}", "journal": f" todo · {self.titre_page}",
+                 "historique": f" todo · {e.nom_projet()} · historique"}[self.mode]
+        droite = indicateurs(e)
+        if droite:                                          # à droite : lecture seule, erreurs non lues (4.84.0)
+            titre = ajuster(titre, max(w - largeur(droite) - 3, 10)) + "  " + droite
         s.attron(curses.A_REVERSE)
         self.ecrire(0, 0, ajuster(titre, w))
         s.attroff(curses.A_REVERSE)
@@ -1202,15 +1228,39 @@ class Ecran:
         self.defilement = 10 ** 9                            # ramené à la dernière position possible au dessin
 
     # --- aide
+    def _empiler(self, mode, titre, lignes):
+        """Ouvre l'aide ou le journal par-dessus l'écran courant, qui sera rétabli tel quel à la fermeture."""
+        self.pile.append((self.mode, self.defilement, self.titre_page, self.page))
+        self.mode, self.titre_page, self.page, self.defilement = mode, titre, lignes, 0
+
     def a_aide(self):
         """Ouvre l'aide de l'écran courant (générée depuis la table des raccourcis)."""
-        self.mode_avant, self.defilement_avant = self.mode, self.defilement
-        titre = "aide · " + tui_raccourcis.NOMS_ECRANS[self.mode]
-        self.ouvrir_page(titre, lignes_aide(self.mode, self.scr.getmaxyx()[1] - 2))
-        self.mode = "aide"
+        self._empiler("aide", "aide · " + tui_raccourcis.NOMS_ECRANS[self.mode], lignes_aide(self.mode, self.scr.getmaxyx()[1] - 2))
 
-    def a_fermer_aide(self):
-        self.mode, self.defilement = self.mode_avant or "liste", self.defilement_avant
+    def a_journal(self):
+        """Ouvre le journal des erreurs (et les marque comme lues)."""
+        self._empiler("journal", "journal des erreurs", lignes_journal(self.etat.lire_journal(), self.scr.getmaxyx()[1] - 2))
+
+    def a_fermer_page(self):
+        if self.pile:
+            self.mode, self.defilement, self.titre_page, self.page = self.pile.pop()
+        else:
+            self.mode, self.defilement = "liste", 0
+
+    # --- annuler (4.84.0)
+    def a_annuler(self):
+        """u : montre la dernière modification du projet et l'annule après confirmation (`POST /undo`, gardé par last_seq)."""
+        e = self.etat
+        prete = self.faire(e.preparer_annulation)
+        if not prete:
+            return
+        n, entree = prete
+        quoi = e.decrire_changement(entree)
+        verbe = "Rétablir ce qui a été annulé" if entree.get("type") == "undo" else f"Annuler la dernière modification : {quoi}"
+        if self.confirmer(f"{verbe} ?"):
+            self.faire(e.annuler, n)
+            if self.mode == "fiche" and not e.fiche:
+                self.mode = "liste"
 
     # ------------------------------------------------------------------ mises à jour en direct
     def surveiller(self):
@@ -1228,8 +1278,13 @@ class Ecran:
                     if arret.is_set():
                         return
                     self.changement.set()
-            except Exception:                                # noqa: BLE001 : serveur sans journal, trop de flux, jeton… : la TUI reste utilisable sans
-                pass
+            except ErreurClient as e:                        # serveur sans journal, trop de flux… : la TUI reste utilisable sans
+                if not arret.is_set():
+                    self.etat.noter_au_journal("Mises à jour en direct interrompues : la liste ne suivra plus les changements faits "
+                                               "ailleurs (r la recharge).", e.statut, e.code, e.message)
+            except Exception as e:                           # noqa: BLE001 : la TUI reste utilisable sans le suivi en direct
+                if not arret.is_set():
+                    self.etat.noter_au_journal("Mises à jour en direct interrompues (r recharge la liste).", None, type(e).__name__, str(e))
         threading.Thread(target=travail, daemon=True).start()
 
     def actualiser_si_besoin(self):
@@ -1263,7 +1318,7 @@ class Ecran:
                 if not self.touche(c):
                     return
             except ErreurClient as e:
-                self.etat.dire(e.message, "erreur")
+                self.etat.signaler(e)
 
 
 def lancer(url=None, projet=None):
@@ -1276,8 +1331,7 @@ def lancer(url=None, projet=None):
     try:
         client.projets()                                      # joignable ? jeton accepté ?
     except ErreurClient as e:
-        aide = " (vérifiez le jeton)" if e.statut == 401 else " (le serveur tourne-t-il ? `todo serve`)" if e.statut == 0 else ""
-        print(f" ❌ {client.base} : {e.message}{aide}", file=sys.stderr)
+        print(f" ❌ {client.base} : {expliquer(e)[1]}", file=sys.stderr)
         return 1
     if not sys.stdout.isatty() or not sys.stdin.isatty():
         print(" ❌ Erreur : la TUI demande un terminal interactif.", file=sys.stderr)
