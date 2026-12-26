@@ -7,7 +7,11 @@ réseau tournent dans un fil : l'écran reste vivant (indicateur d'attente, redi
 import curses
 import datetime
 import locale
+import os
+import shlex
+import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -117,51 +121,114 @@ def lignes_etapes(t, n, sel=None):
     return L
 
 
-def lignes_fiche(t, n, sel=None):
-    """[(texte, style)] de la fiche d'une tâche ; `sel` : étape sélectionnée (voir `lignes_etapes`)."""
-    L = [(x, "gras") for x in _paragraphe(t["titre"], n)] + [("", "normal")]
+SECTIONS = ("Détails", "Étapes", "Description", "Notes", "Pièces jointes", "Temps passé")    # touches 1 à 6 de la fiche (4.83.0)
+
+
+def taille_lisible(octets):
+    for unite in ("o", "Ko", "Mo"):
+        if octets < 1024 or unite == "Mo":
+            return f"{octets:.0f} {unite}" if unite == "o" else f"{octets:.1f} {unite}"
+        octets /= 1024
+
+
+def elements_fiche(t, n, sel=None):
+    """Lignes de la fiche : [(texte, style, cible, section)].
+
+    `cible` dit sur quoi porte la ligne, pour le curseur de la fiche (4.83.0) : ("champ", nom), ("etape", index), ("description", None),
+    ("note", numéro), ("piece", numéro), ("temps", numéro) — numéros à partir de 1, comme l'API —, ("vide", section) pour une section
+    vide ; None pour une ligne qu'on ne peut pas choisir (titres de section, lignes blanches). Plusieurs lignes peuvent porter la même
+    cible (texte sur plusieurs lignes). `section` : 1 à 6 (`SECTIONS`). `sel` : étape sélectionnée (marquée ▸)."""
+    L = []
+
+    def ligne(texte, style="normal", cible=None, section=1):
+        L.append((texte, style, cible, section))
+
+    def entete(k, suffixe=""):
+        ligne("", section=k)
+        ligne(f"{k} · {SECTIONS[k - 1]}{suffixe}", "gras", section=k)
+
+    for x in _paragraphe(t["titre"], n):
+        ligne(x, "gras", ("champ", "titre"))
+    ligne("")
     etat = etat_de(t)
     suspendue = next((x["instant"] for x in reversed(t.get("transitions") or []) if x.get("vers") == "paused"), None)
     texte_etat = {"todo": "à faire", "doing": "en cours depuis " + (t.get("demarree") or "?"),
                   "paused": "suspendue" + (f" depuis {suspendue}" if suspendue else ""), "done": "terminée", "cancelled": "annulée"}[etat]
-    L.append((f"État        {texte_etat}", "vert" if etat == "done" else "dim" if etat == "cancelled" else "cyan" if etat in ("doing", "paused") else "normal"))
-    L.append((f"Priorité    {t['priorite']}", "rouge" if t["priorite"] == "high" else "normal"))
-    L.append((f"Échéance    {t.get('date_echeance') or '—'}", "normal"))
-    if t.get("date_debut"):
-        L.append((f"Masquée     jusqu'au {t['date_debut']}", "dim"))
-    if t.get("recurrence"):
-        L.append((f"Récurrence  {t['recurrence']}", "normal"))
-    L.append((f"Créée       {t.get('date_creation') or '—'}", "dim"))
-    if t.get("source"):
-        L.append((tronquer("Source      " + sources.libelle(t["source"]), n), "dim"))
-    if t.get("date_terminee"):
-        L.append((f"{'Annulée ' if etat == 'cancelled' else 'Terminée'}    {t['date_terminee']}", "dim"))
+    ligne(f"État        {texte_etat}", "vert" if etat == "done" else "dim" if etat == "cancelled" else "cyan" if etat in ("doing", "paused") else "normal",
+          ("champ", "etat"))
+    ligne(f"Priorité    {t['priorite']}", "rouge" if t["priorite"] == "high" else "normal", ("champ", "priorite"))
+    ligne(f"Échéance    {t.get('date_echeance') or '—'}", "normal", ("champ", "date_echeance"))
+    ligne(f"Masquée     jusqu'au {t['date_debut']}" if t.get("date_debut") else "Masquée     —", "dim", ("champ", "date_debut"))
+    ligne(f"Récurrence  {t.get('recurrence') or '—'}", "normal", ("champ", "recurrence"))
     passe, estime, reste = t.get("passe_minutes") or 0, t.get("estimation"), t.get("reste")
     if passe or estime or reste is not None:
         morceaux = ([f"estimé {duree(estime)}"] if estime else []) + [f"passé {duree(passe)}"] + ([f"reste {duree(reste)}"] if reste is not None else [])
         depasse = estime and passe > estime
-        L.append(("Temps       " + " · ".join(morceaux) + (f" · dépassement {duree(passe - estime)}" if depasse else ""), "rouge" if depasse else "normal"))
-    if t.get("tags"):
-        L.append(("Tags        " + " ".join("#" + x for x in t["tags"]), "cyan"))
+        ligne("Temps       " + " · ".join(morceaux) + (f" · dépassement {duree(passe - estime)}" if depasse else ""), "rouge" if depasse else "normal",
+              ("champ", "estimation"))
+    else:
+        ligne("Temps       —", "normal", ("champ", "estimation"))
+    ligne("Tags        " + (" ".join("#" + x for x in t["tags"]) if t.get("tags") else "—"), "cyan" if t.get("tags") else "normal", ("champ", "tags"))
+    apres = t.get("apres") or []
+    ligne("Après       " + (", ".join(b[:8] for b in apres) if apres else "—"), "normal", ("champ", "apres"))
     if t.get("bloquee_par"):
-        L.append(("Bloquée par " + ", ".join(b[:8] for b in t["bloquee_par"]), "jaune"))
+        ligne("Bloquée par " + ", ".join(b[:8] for b in t["bloquee_par"]), "jaune", ("champ", "apres"))
     if t.get("suivante"):
-        L.append((f"Suivante    {t['suivante'][:8]}", "dim"))
-    L.append((f"Identifiant {t['id']}", "dim"))
-    L += lignes_etapes(t, n, sel)
+        ligne(f"Suivante    {t['suivante'][:8]}", "dim", ("champ", "suivante"))
+    ligne(f"Créée       {t.get('date_creation') or '—'}", "dim", ("champ", "date_creation"))
+    if t.get("source"):
+        ligne(tronquer("Source      " + sources.libelle(t["source"]), n), "dim", ("champ", "source"))
+    if t.get("date_terminee"):
+        ligne(f"{'Annulée ' if etat == 'cancelled' else 'Terminée'}    {t['date_terminee']}", "dim", ("champ", "date_terminee"))
+    ligne(f"Identifiant {t['id']}", "dim", ("champ", "id"))
+
+    etapes = t.get("etapes") or []
+    entete(2, f" ({sum(1 for e in etapes if e['fait'])}/{len(etapes)})" if etapes else "")
+    for i, (texte, style) in enumerate(lignes_etapes(t, n, sel)[2:]):
+        ligne(texte, style, ("etape", i), 2)
+    if not etapes:
+        ligne("  aucune — + pour en ajouter", "dim", ("vide", 2), 2)
+
+    entete(3)
     if t.get("description"):
-        L += [("", "normal"), ("Description", "gras")] + [(x, "normal") for x in _paragraphe(t["description"], n, "  ")]
-    if t.get("temps"):
-        L += [("", "normal"), (f"Temps passé ({len(t['temps'])} entrée{'s' if len(t['temps']) > 1 else ''})", "gras")]
-        L += [(tronquer(f"  {x['date']}  {duree(x['minutes']):>6}  {x.get('note') or ''}", n), "normal") for x in t["temps"]]
-    if t.get("notes"):
-        L += [("", "normal"), (f"Notes ({len(t['notes'])})", "gras")]
-        for note in t["notes"]:
-            L.append((f"  {note.get('date', '')}" + (f" · {note['action']}" if note.get("action") not in (None, "note") else ""), "dim"))
-            L += [(x, "normal") for x in _paragraphe(note.get("texte", ""), n, "    ")]
-    if t.get("pieces_jointes"):
-        L += [("", "normal"), (f"Pièces jointes ({len(t['pieces_jointes'])})", "gras")] + [("  " + str(p.get("nom", p) if isinstance(p, dict) else p), "normal") for p in t["pieces_jointes"]]
+        for x in _paragraphe(t["description"], n, "  "):
+            ligne(x, "normal", ("description", None), 3)
+    else:
+        ligne("  vide — Entrée pour l'écrire (dans l'éditeur)", "dim", ("vide", 3), 3)
+
+    notes = t.get("notes") or []
+    entete(4, f" ({len(notes)})" if notes else "")
+    for k, note in enumerate(notes, 1):
+        ligne(f"  {note.get('date', '')}" + (f" · {note['action']}" if note.get("action") not in (None, "note") else ""), "dim", ("note", k), 4)
+        for x in _paragraphe(note.get("texte", ""), n, "    "):
+            ligne(x, "normal", ("note", k), 4)
+    if not notes:
+        ligne("  aucune — n pour en ajouter une, + pour l'écrire dans l'éditeur", "dim", ("vide", 4), 4)
+
+    pieces = t.get("pieces_jointes") or []
+    entete(5, f" ({len(pieces)})" if pieces else "")
+    for k, p in enumerate(pieces, 1):
+        if isinstance(p, dict):
+            details = " · ".join(x for x in (taille_lisible(p["taille"]) if isinstance(p.get("taille"), int) else "", p.get("date") or "") if x)
+            texte = f"  {p.get('nom', '?')}" + (f"  ({details})" if details else "") + (f" — {p['commentaire']}" if p.get("commentaire") else "")
+        else:
+            texte = f"  {p}"
+        ligne(tronquer(texte, n), "normal", ("piece", k), 5)
+    if not pieces:
+        ligne("  aucune — + pour joindre un fichier", "dim", ("vide", 5), 5)
+
+    temps = t.get("temps") or []
+    entete(6, f" ({len(temps)} entrée{'s' if len(temps) > 1 else ''})" if temps else "")
+    for k, x in enumerate(temps, 1):
+        ligne(tronquer(f"  {x['date']}  {duree(x['minutes']):>6}  {x.get('note') or ''}", n), "normal", ("temps", k), 6)
+    if not temps:
+        ligne("  aucun — T pour en noter", "dim", ("vide", 6), 6)
     return L
+
+
+def lignes_fiche(t, n, sel=None):
+    """[(texte, style)] de la fiche d'une tâche ; `sel` : étape sélectionnée (voir `lignes_etapes`)."""
+    return [(texte, style) for texte, style, _, _ in elements_fiche(t, n, sel)]
 
 
 def lignes_historique(versions, sel, comparaison, n):
@@ -295,6 +362,9 @@ class Ecran:
         self.attente = ""
         self.suivre_etape = False                            # fiche : faire défiler jusqu'à l'étape sélectionnée
         self.mode_avant, self.defilement_avant = "liste", 0  # écran d'où l'aide a été ouverte
+        self.elements = []                                   # fiche : lignes dessinées (`elements_fiche`), pour le curseur
+        self.curseur, self.curseur_ligne = ("champ", "titre"), 0     # fiche : cible de la ligne choisie, et sa position (repli)
+        self.touche_nom = ""                                 # nom de la dernière touche (les touches 1 à 6 de la fiche)
         self.styles = {}
         self.demarrer_curses()
 
@@ -379,23 +449,27 @@ class Ecran:
         if self.mode == "liste":
             self.dessiner_liste(h, w)
         else:
+            surligne = (-1, -1)
             if self.mode == "historique":
                 lignes = lignes_historique(e.versions, e.version_sel, e.comparer_version(), w - 2)
+            elif self.mode == "fiche" and e.fiche:
+                self.elements = elements_fiche(e.fiche, w - 2, e.etape)
+                lignes = [(texte, style) for texte, style, _, _ in self.elements]
+                surligne = self.placer_curseur(h - 3)
             else:
-                lignes = lignes_fiche(e.fiche, w - 2, e.etape) if self.mode == "fiche" and e.fiche else self.page
+                lignes = self.page
             visibles = h - 3
-            if self.suivre_etape and self.mode == "fiche":      # garde l'étape sélectionnée à l'écran (indicateurs compris)
-                self.suivre_etape = False
-                y = next((i for i, (texte, _) in enumerate(lignes) if texte.startswith("▸")), None)
-                if y is not None:
-                    self.defilement = min(max(self.defilement, y - (visibles - 2) + 1), y)
             self.defilement, place, dessus, dessous = fenetre_lignes(len(lignes), self.defilement, visibles)
             y = 1
             if dessus:
                 self.ecrire(y, 1, f"↑ {pluriel(dessus, 'ligne')} au-dessus", self.styles["dim"])
                 y += 1
             for i, (texte, style) in enumerate(lignes[self.defilement:self.defilement + place]):
-                self.ecrire(y + i, 1, texte, self.styles.get(style, 0))
+                if surligne[0] <= self.defilement + i <= surligne[1]:      # ligne choisie (curseur de la fiche) : toute la largeur
+                    self.ecrire(y + i, 0, " " * (w - 1), curses.A_REVERSE)
+                    self.ecrire(y + i, 1, texte, self.styles.get(style, 0) | curses.A_REVERSE)
+                else:
+                    self.ecrire(y + i, 1, texte, self.styles.get(style, 0))
             if dessous:
                 self.ecrire(y + place, 1, f"↓ {pluriel(dessous, 'ligne')} en dessous", self.styles["dim"])
         niveau, texte = e.message
@@ -548,7 +622,8 @@ class Ecran:
     # ------------------------------------------------------------------ touches (table : tui_raccourcis)
     def touche(self, c):
         """Exécute la touche `c` d'après la table des raccourcis de l'écran courant ; False = quitter la TUI."""
-        r = tui_raccourcis.trouver(self.mode, nom_touche(c))
+        self.touche_nom = nom_touche(c)
+        r = tui_raccourcis.trouver(self.mode, self.touche_nom)
         if r is None:
             return True
         resultat = getattr(self, "a_" + r.action)()
@@ -591,6 +666,7 @@ class Ecran:
     def a_ouvrir(self):
         if self.etat.courante() and self.faire(self.etat.ouvrir_fiche):
             self.mode, self.defilement = "fiche", 0
+            self.curseur, self.curseur_ligne = ("champ", "titre"), 0
 
     # --- liste : ajouter, filtrer, autres pages
     def a_ajouter(self):
@@ -755,8 +831,9 @@ class Ecran:
 
     def a_modifier_description(self):
         t = self.etat.fiche
-        texte = self.saisir("Description : ", t.get("description", ""))
-        if texte is not None and texte != t.get("description", ""):
+        actuel = t.get("description") or ""
+        texte = self.editer(actuel, "description.md")
+        if texte is not None and texte != actuel:
             self.faire(self.etat.modifier, {"description": texte})
 
     def a_modifier_echeance(self):
@@ -799,10 +876,12 @@ class Ecran:
         self.suivre_etape = True
 
     def a_cocher_etape(self):
+        if self.curseur[0] == "etape":
+            self.etat.etape = self.curseur[1]
         self.faire(self.etat.basculer_etape)
         self.suivre_etape = True
 
-    def a_ajouter_etape(self):
+    def _ajouter_etape(self):
         if len(self.etat.etapes()) >= 20:
             self.etat.dire("Limite atteinte : 20 étapes par tâche.", "info")
             return
@@ -813,6 +892,8 @@ class Ecran:
 
     def a_modifier_etape(self):
         e = self.etat
+        if self.curseur[0] == "etape":
+            e.etape = self.curseur[1]
         if e.etapes():
             texte = self.saisir("Texte de l'étape : ", e.etapes()[e.etape]["texte"])
             if texte is not None and texte != e.etapes()[e.etape]["texte"]:
@@ -826,10 +907,256 @@ class Ecran:
         self.faire(self.etat.deplacer_etape, 1)
         self.suivre_etape = True
 
-    def a_supprimer_etape(self):
+    def _supprimer_etape(self):
         e = self.etat
         if e.etapes() and self.confirmer(f"Supprimer l'étape « {tronquer(e.etapes()[e.etape]['texte'], 40)} » ?"):
             self.faire(e.supprimer_etape)
+
+    # --- fiche : curseur de ligne (4.83.0)
+    def _items(self):
+        """[(première ligne, dernière ligne, cible)] des éléments qu'on peut choisir dans la fiche dessinée, dans l'ordre."""
+        items = []
+        for i, (_, _, cible, _) in enumerate(self.elements):
+            if cible is None:
+                continue
+            if items and items[-1][2] == cible and items[-1][1] == i - 1:
+                items[-1] = (items[-1][0], i, cible)
+            else:
+                items.append((i, i, cible))
+        return items
+
+    def _poser_curseur(self, item):
+        self.curseur_ligne, _, self.curseur = item
+        if self.curseur[0] == "etape":                      # la ligne choisie est une étape : c'est l'étape sélectionnée
+            self.etat.etape = self.curseur[1]
+
+    def placer_curseur(self, visibles):
+        """Valide le curseur après un dessin (la fiche a pu changer) et fait défiler pour le montrer ; -> (première, dernière) ligne."""
+        items = self._items()
+        if not items:
+            return (-1, -1)
+        if self.suivre_etape:                                # [ ] + < > : la ligne suit l'étape sélectionnée
+            self.suivre_etape = False
+            self.curseur = ("etape", self.etat.etape)
+        item = next((x for x in items if x[2] == self.curseur), None)
+        if item is None:                                     # élément disparu (supprimé, fiche relue) : le plus proche de l'ancienne place
+            item = next((x for x in items if x[0] >= self.curseur_ligne), items[-1])
+        self._poser_curseur(item)
+        premiere, derniere = item[0], item[1]
+        place = max(visibles - 2, 1)                         # indicateurs de défilement compris
+        if premiere < self.defilement:                       # en remontant : deux lignes de contexte (le titre de la section)
+            self.defilement = max(premiere - 2, 0)
+        elif derniere >= self.defilement + place:
+            self.defilement = min(derniere - place + 1, premiere)
+        return (premiere, derniere)
+
+    def _index_curseur(self, items):
+        return next((k for k, x in enumerate(items) if x[2] == self.curseur), 0)
+
+    def _bouger_curseur(self, delta):
+        items = self._items()
+        if items:
+            self._poser_curseur(items[max(0, min(len(items) - 1, self._index_curseur(items) + delta))])
+
+    def _bouger_curseur_lignes(self, delta):
+        """Déplace la ligne choisie d'environ `delta` lignes d'écran (pages, demi-pages)."""
+        items = self._items()
+        if not items:
+            return
+        cible = items[self._index_curseur(items)][0] + delta
+        if delta > 0:
+            item = next((x for x in items if x[0] >= cible), items[-1])
+        else:
+            item = next((x for x in reversed(items) if x[0] <= cible), items[0])
+        self._poser_curseur(item)
+
+    def a_curseur_bas(self):
+        self._bouger_curseur(1)
+
+    def a_curseur_haut(self):
+        self._bouger_curseur(-1)
+
+    def a_curseur_demi_bas(self):
+        self._bouger_curseur_lignes(max(1, self.hauteur_utile() // 2))
+
+    def a_curseur_demi_haut(self):
+        self._bouger_curseur_lignes(-max(1, self.hauteur_utile() // 2))
+
+    def a_curseur_page_bas(self):
+        self._bouger_curseur_lignes(max(1, self.hauteur_utile() - 1))
+
+    def a_curseur_page_haut(self):
+        self._bouger_curseur_lignes(-max(1, self.hauteur_utile() - 1))
+
+    def a_curseur_debut(self):
+        items = self._items()
+        if items:
+            self._poser_curseur(items[0])
+            self.defilement = 0
+
+    def a_curseur_fin(self):
+        items = self._items()
+        if items:
+            self._poser_curseur(items[-1])
+
+    def a_section(self):
+        """Touches 1 à 6 : la première ligne de la section (le titre pour 1)."""
+        k = int(self.touche_nom)
+        sections = {i: sec for i, (_, _, _, sec) in enumerate(self.elements)}
+        item = next((x for x in self._items() if sections.get(x[0]) == k), None)
+        if item:
+            self._poser_curseur(item)
+
+    def cible_choisie(self):
+        return self.curseur if self.etat.fiche else (None, None)
+
+    def a_modifier_ligne(self):
+        """Entrée / e dans la fiche : agit sur la ligne choisie."""
+        genre, cle = self.cible_choisie()
+        champs = {"titre": self.a_modifier_titre, "priorite": self.a_changer_priorite, "date_echeance": self.a_modifier_echeance,
+                  "date_debut": self.a_modifier_debut, "recurrence": self._modifier_recurrence, "estimation": self.a_modifier_estimation,
+                  "tags": self.a_modifier_tags, "apres": self._modifier_dependances}
+        if genre == "champ" and cle in champs:
+            champs[cle]()
+        elif genre == "champ" and cle == "etat":
+            self.etat.dire("État : s démarrer / suspendre / reprendre · d terminer · z arrêter · C annuler.", "info")
+        elif genre == "champ":
+            self.etat.dire("Ligne en lecture seule.", "info")
+        elif genre == "etape":
+            self.a_modifier_etape()
+        elif genre == "description" or (genre, cle) == ("vide", 3):
+            self.a_modifier_description()
+        elif genre == "note":
+            self._modifier_note(cle)
+        elif genre == "piece":
+            self._enregistrer_piece(cle)
+        elif genre == "temps":
+            self.etat.dire("Entrée de temps : X la supprime ; T en note une autre.", "info")
+        elif genre == "vide":
+            self.a_ajouter_ici()
+
+    def a_ajouter_ici(self):
+        """+ dans la fiche : ajoute dans la section de la ligne choisie (une étape ailleurs)."""
+        section = self.elements[self.curseur_ligne][3] if self.curseur_ligne < len(self.elements) else 1
+        if section == 4:
+            texte = self.editer("", "note.txt")
+            if texte and texte.strip():
+                self.faire(self.etat.noter, texte)
+        elif section == 5:
+            self._joindre()
+        elif section == 6:
+            self.a_noter_temps()
+        else:
+            self._ajouter_etape()
+
+    def a_supprimer_ligne(self):
+        """X dans la fiche : supprime l'élément choisi (étape, note, pièce jointe, entrée de temps), après confirmation."""
+        genre, cle = self.cible_choisie()
+        t = self.etat.fiche
+        if genre == "etape":
+            self.etat.etape = cle
+            self._supprimer_etape()
+        elif genre == "note":
+            note = (t.get("notes") or [])[cle - 1]
+            if self.confirmer(f"Supprimer la note du {note.get('date', '?')} ?"):
+                self.faire(self.etat.supprimer_note, cle)
+        elif genre == "piece":
+            piece = (t.get("pieces_jointes") or [])[cle - 1]
+            nom = piece.get("nom", "?") if isinstance(piece, dict) else str(piece)
+            if self.confirmer(f"Détacher « {tronquer(nom, 40)} » ?"):
+                self.faire(self.etat.detacher, cle)
+        elif genre == "temps":
+            x = (t.get("temps") or [])[cle - 1]
+            if self.confirmer(f"Supprimer l'entrée du {x['date']} ({duree(x['minutes'])}) ?"):
+                self.faire(self.etat.supprimer_temps, cle)
+        else:
+            self.etat.dire("Rien à supprimer sur cette ligne (x supprime la tâche).", "info")
+
+    def _modifier_recurrence(self):
+        actuel = self.etat.fiche.get("recurrence") or ""
+        texte = self.saisir("Récurrence (daily, weekly, monthly, yearly, 3d, 2w… ; vide = aucune) : ", actuel)
+        if texte is not None and texte.strip() != actuel:
+            self.faire(self.etat.definir_recurrence, texte)
+
+    def _modifier_dependances(self):
+        actuel = " ".join(x[:8] for x in self.etat.fiche.get("apres") or [])
+        texte = self.saisir("À faire après (identifiants, séparés par des espaces ; vide = aucune) : ", actuel)
+        if texte is not None and texte.split() != actuel.split():
+            self.faire(self.etat.definir_dependances, texte)
+
+    def _modifier_note(self, numero):
+        note = (self.etat.fiche.get("notes") or [])[numero - 1]
+        texte = self.editer(note.get("texte", ""), "note.txt")
+        if texte is not None and texte.strip() != note.get("texte", "").strip():
+            self.faire(self.etat.modifier_note, numero, texte)
+
+    def _enregistrer_piece(self, numero):
+        piece = (self.etat.fiche.get("pieces_jointes") or [])[numero - 1]
+        nom = os.path.basename(piece.get("nom") or "piece") if isinstance(piece, dict) else "piece"
+        dossier = os.path.expanduser("~/Téléchargements")
+        dossier = dossier if os.path.isdir(dossier) else os.getcwd()
+        chemin = self.saisir("Enregistrer sous : ", os.path.join(dossier, nom))
+        if not chemin or not chemin.strip():
+            return
+        chemin = os.path.expanduser(chemin.strip())
+        if os.path.isdir(chemin):
+            chemin = os.path.join(chemin, nom)
+        if os.path.exists(chemin) and not self.confirmer(f"{tronquer(chemin, 50)} existe déjà. Le remplacer ?"):
+            return
+        contenu = self.faire(self.etat.telecharger, numero)
+        if contenu is None:
+            return
+        try:
+            with open(chemin, "wb") as f:
+                f.write(contenu)
+        except OSError as e:
+            self.etat.dire(f"Impossible d'écrire {chemin} : {e.strerror or e}", "erreur")
+            return
+        self.etat.dire(f"Enregistrée : {chemin}")
+
+    def _joindre(self):
+        chemin = self.saisir("Fichier à joindre (chemin) : ")
+        if not chemin or not chemin.strip():
+            return
+        chemin = os.path.expanduser(chemin.strip())
+        if not os.path.isfile(chemin):
+            self.etat.dire(f"Fichier introuvable : {chemin}", "erreur")
+            return
+        commentaire = self.saisir("Commentaire (facultatif) : ")
+        if commentaire is not None:
+            self.faire(self.etat.joindre, chemin, commentaire.strip())
+
+    def editer(self, texte, nom="texte.txt"):
+        """Ouvre `texte` dans l'éditeur ($VISUAL, $EDITOR, sinon vi) en quittant l'écran curses le temps de l'édition.
+
+        Retourne le nouveau texte (sans le retour à la ligne final que les éditeurs ajoutent), ou None si l'éditeur a échoué."""
+        commande = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi")
+        dossier = tempfile.mkdtemp(prefix="todo-tui-")
+        chemin = os.path.join(dossier, nom)
+        with open(chemin, "w", encoding="utf-8") as f:
+            f.write(texte + ("\n" if texte and not texte.endswith("\n") else ""))
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            code = subprocess.run(commande + [chemin]).returncode
+        except OSError as e:
+            code, erreur = None, e
+        finally:
+            curses.reset_prog_mode()
+            self.scr.clear()
+        try:
+            if code is None:
+                self.etat.dire(f"Éditeur introuvable ({commande[0]}) : réglez $EDITOR. {erreur.strerror or ''}".strip(), "erreur")
+                return None
+            if code != 0:
+                self.etat.dire(f"L'éditeur s'est terminé en erreur (code {code}) : rien de changé.", "erreur")
+                return None
+            with open(chemin, encoding="utf-8") as f:
+                return f.read().rstrip("\n")
+        finally:
+            for x in os.listdir(dossier):
+                os.remove(os.path.join(dossier, x))
+            os.rmdir(dossier)
 
     # --- historique
     def a_version_suivante(self):

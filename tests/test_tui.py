@@ -436,6 +436,7 @@ def test_tui_indicateurs_fin_et_aide_de_la_fiche(hote):
         time.sleep(0.8)
         t.envoyer("G")
         assert t.attendre("↑ 14 au-dessus")                  # en bas de la liste
+        time.sleep(1.0)                                      # G charge la fin de la liste : pendant l'attente, la TUI ignore le clavier
         t.envoyer("\r")
         assert t.attendre("Identifiant")
         t.sortie = b""

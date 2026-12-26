@@ -248,6 +248,57 @@ class Client:
         """Reste à faire (minutes ou "1h" ; 0 quand il ne reste rien), gardé dans l'historique (burn-down)."""
         return self._tache_ecrite(*self._appel("PUT", f"/tasks/{id_}/remaining", projet, corps={"reste": reste}, etag=etag))
 
+    # ------------------------------------------------------------------ notes et pièces jointes : `numero` = 1 pour la première (4.83.0)
+    def modifier_note(self, id_, numero, texte, projet=None, etag=None):
+        """Corrige le texte de la note n° `numero` (sa date est gardée) ; 500 caractères au plus, retours à la ligne réduits."""
+        return self._tache_ecrite(*self._appel("PATCH", f"/tasks/{id_}/notes/{numero}", projet, corps={"texte": texte}, etag=etag))
+
+    def supprimer_note(self, id_, numero, projet=None, etag=None):
+        return self._tache_ecrite(*self._appel("DELETE", f"/tasks/{id_}/notes/{numero}", projet, etag=etag))
+
+    def joindre(self, id_, chemin, commentaire="", projet=None, etag=None):
+        """Téléverse le fichier local `chemin` (multipart). Retourne (réponse, etag) : la réponse décrit la pièce, pas la tâche."""
+        entetes = {"If-Match": etag} if etag else {}
+        params = {"project": projet} if projet else {}
+        try:
+            with open(chemin, "rb") as f:
+                r = self.session.request("POST", f"{self.base}/tasks/{id_}/attachments", params=params, headers=entetes,
+                                         files={"fichier": (os.path.basename(chemin), f)},
+                                         data={"commentaire": commentaire} if commentaire else {}, timeout=self.delai)
+        except OSError as e:
+            raise ErreurClient(0, "local_file", f"fichier illisible : {e.strerror or e}") from None
+        except self.requests.exceptions.RequestException as e:
+            raise ErreurClient(0, "unreachable", f"serveur injoignable : {type(e).__name__}") from None
+        return self._reponse(r)
+
+    def telecharger_piece(self, id_, numero, projet=None):
+        """Contenu (octets) de la pièce jointe n° `numero`."""
+        try:
+            r = self.session.request("GET", f"{self.base}/tasks/{id_}/attachments/{numero}", params={"project": projet} if projet else {},
+                                     timeout=self.delai)
+        except self.requests.exceptions.RequestException as e:
+            raise ErreurClient(0, "unreachable", f"serveur injoignable : {type(e).__name__}") from None
+        if r.status_code >= 400:
+            self._reponse(r)
+        return r.content
+
+    def detacher(self, id_, numero, projet=None, etag=None):
+        """Détache la pièce n° `numero`. Retourne (réponse, etag)."""
+        donnees, h = self._appel("DELETE", f"/tasks/{id_}/attachments/{numero}", projet, etag=etag)
+        return donnees, h.get("ETag")
+
+    def _reponse(self, r):
+        """(JSON, etag) d'une réponse faite hors de `_appel`, ou ErreurClient comme `_appel`."""
+        try:
+            donnees = r.json()
+        except ValueError:
+            donnees = None
+        if r.status_code >= 400:
+            erreur = (donnees or {}).get("error", {}) if isinstance(donnees, dict) else {}
+            raise ErreurClient(r.status_code, erreur.get("code", "http_error"), erreur.get("message") or f"erreur HTTP {r.status_code}",
+                               r.headers.get("ETag"))
+        return donnees, r.headers.get("ETag")
+
     # ------------------------------------------------------------------ étapes (checklist) : `etape` = numéro (1…) ou identifiant (`s3`)
     def ajouter_etapes(self, id_, etapes, projet=None, etag=None):
         """Ajoute une étape (`str`) ou plusieurs (liste de `str`, ordre conservé). Retourne (tâche, etag)."""

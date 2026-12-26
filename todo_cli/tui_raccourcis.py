@@ -58,8 +58,7 @@ COMMUN_AGIR = [
 ]
 MODIFIER = "Modifier"
 COMMUN_MODIFIER = [
-    _r("e", "modifier_titre", "modifier le titre", MODIFIER, "e titre"),
-    _r("n", "noter", "ajouter une note", MODIFIER),
+    _r("n", "noter", "ajouter une note (une ligne ; + dans la section Notes de la fiche : l'écrire dans l'éditeur)", MODIFIER),
     _r("!", "changer_priorite", "changer la priorité (haute, moyenne, basse)", MODIFIER),
 ]
 AIDE = _r("?", "aide", "aide des touches de cet écran", "Autres", "? aide")
@@ -85,6 +84,7 @@ ECRANS = {
         _r("i", "capturer", "capturer dans la boîte : une idée à trier plus tard (même saisie rapide)", "Ajouter", "i capturer"),
         _r("I", "boite", "afficher la boîte (tâches à trier, la plus ancienne d'abord) / revenir aux tâches", "Ajouter", "I boîte"),
         *COMMUN_AGIR,
+        _r("e", "modifier_titre", "modifier le titre", MODIFIER, "e titre"),
         *COMMUN_MODIFIER,
         _r("/", "chercher", "rechercher", "Filtres", "/ chercher", 1),
         _r("t", "filtrer_tag", "filtrer par tag", "Filtres"),
@@ -99,18 +99,31 @@ ECRANS = {
         AIDE,
         _r("q Q", "quitter", "quitter", "Autres", "q quitter"),
     ],
-    "fiche": [
-        *_defilement("Naviguer", "ligne"),
-        _r("[", "etape_precedente", "étape précédente (la sélection est marquée ▸)", "Étapes", "[ ] étape", 1),
+    "fiche": [                                               # 4.83.0 : un curseur de ligne, six sections numérotées
+        _r("j ↓", "curseur_bas", "ligne suivante (la ligne choisie est en surbrillance)", "Naviguer", "j/k ligne", 1),
+        _r("k ↑", "curseur_haut", "ligne précédente", "Naviguer"),
+        _r("}", "curseur_demi_bas", "descendre d'une demi-page", "Naviguer"),
+        _r("{", "curseur_demi_haut", "monter d'une demi-page", "Naviguer"),
+        _r("PgDn", "curseur_page_bas", "page suivante", "Naviguer"),
+        _r("PgUp", "curseur_page_haut", "page précédente", "Naviguer"),
+        _r("Home", "curseur_debut", "première ligne (le titre)", "Naviguer"),
+        _r("G End", "curseur_fin", "dernière ligne", "Naviguer"),
+        _r("1 2 3 4 5 6", "section", "aller à une section : 1 détails, 2 étapes, 3 description, 4 notes, 5 pièces jointes, 6 temps passé",
+           "Naviguer", "1-6 section", 1),
+        _r("Entrée e", "modifier_ligne", "modifier la ligne choisie : un champ des détails (titre, échéance, récurrence, tags, après…), "
+           "une étape, la description ou une note (dans l'éditeur), enregistrer une pièce jointe", "Ligne choisie", "Entrée modifier", 1),
+        _r("+", "ajouter_ici", "ajouter dans la section de la ligne : une note (Notes, dans l'éditeur), un fichier (Pièces jointes), "
+           "du temps (Temps passé), sinon une étape", "Ligne choisie", "+ ajouter"),
+        _r("X", "supprimer_ligne", "supprimer l'élément choisi : étape, note, pièce jointe ou entrée de temps (après confirmation)",
+           "Ligne choisie"),
+        _r("[", "etape_precedente", "étape précédente (la ligne passe sur l'étape ; ▸ marque l'étape sélectionnée)", "Étapes", "[ ] étape"),
         _r("]", "etape_suivante", "étape suivante", "Étapes"),
-        _r("Espace", "cocher_etape", "cocher / décocher l'étape sélectionnée", "Étapes", "Espace cocher", 1),
-        _r("+", "ajouter_etape", "ajouter une étape (20 au plus par tâche)", "Étapes", "+ étape"),
+        _r("Espace", "cocher_etape", "cocher / décocher l'étape choisie", "Étapes", "Espace cocher", 1),
         _r("E", "modifier_etape", "modifier le texte de l'étape", "Étapes"),
         _r("<", "monter_etape", "monter l'étape", "Étapes"),
         _r(">", "descendre_etape", "descendre l'étape", "Étapes"),
-        _r("X", "supprimer_etape", "supprimer l'étape (après confirmation)", "Étapes"),
         *COMMUN_MODIFIER,
-        _r("D", "modifier_description", "description", MODIFIER),
+        _r("D", "modifier_description", "description, dans l'éditeur ($VISUAL, $EDITOR, sinon vi)", MODIFIER),
         _r("w", "modifier_echeance", "échéance (vide : aucune)", MODIFIER),
         _r("W", "modifier_debut", "masquée jusqu'au (date de début ; vide : aucune)", MODIFIER),
         _r("t", "modifier_tags", "tags (séparés par des virgules)", MODIFIER),

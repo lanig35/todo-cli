@@ -44,11 +44,12 @@ def test_ligne_tache_termine_en_vert():
 
 def test_lignes_fiche_avec_etapes_et_selection():
     texte = [x for x, _ in tui.lignes_fiche({**BASE, "etapes": ETAPES}, 60, 1)]
-    assert "Étapes (1/2)" in texte
+    assert "2 · Étapes (1/2)" in texte                               # sections numérotées (touches 1 à 6, 4.83.0)
     assert any(x.startswith("  ☑") and "Billets" in x for x in texte)
     assert any(x.startswith("▸ ☐") and "Valises" in x for x in texte)
     assert not any(x.startswith("▸") for x in [x for x, _ in tui.lignes_fiche({**BASE, "etapes": ETAPES}, 60)])      # sans sélection
-    assert "Étapes" not in "\n".join(x for x, _ in tui.lignes_fiche({**BASE, "etapes": []}, 60))
+    sans = [x for x, _ in tui.lignes_fiche({**BASE, "etapes": []}, 60)]
+    assert "2 · Étapes" in sans and "  aucune — + pour en ajouter" in sans           # section vide : montrée, avec ce qu'on peut y faire
 
 
 # ---------------------------------------------------------------- modèle

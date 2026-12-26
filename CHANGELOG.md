@@ -3,6 +3,49 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.83.0] - 2026-12-26
+
+**TUI : la fiche avec une ligne choisie et six sections.** Deuxième branche des améliorations de la TUI (plan tiré de
+kanban-rs/kanban) ; l'indicateur de ligne est une demande du propriétaire. Aucun changement de l'API.
+
+### Ajouté
+
+- **Ligne choisie dans la fiche** : `j` / `k` (et `{` `}` `PgUp` `PgDn` `Home` `G`) déplacent une ligne en surbrillance sur
+  toute la largeur, comme dans la liste, au lieu de faire seulement défiler le texte. Elle s'arrête sur chaque champ des
+  détails, chaque étape, la description, chaque note, chaque pièce jointe, chaque entrée de temps ; la fiche défile pour la
+  garder à l'écran. Sur une étape, elle devient l'étape sélectionnée (`▸`).
+- **Six sections numérotées** (`1 · Détails`, `2 · Étapes`, `3 · Description`, `4 · Notes`, `5 · Pièces jointes`,
+  `6 · Temps passé`), toujours affichées, une section vide disant ce qu'on peut y faire ; `1` à `6` y mènent directement.
+- **`Entrée` / `e` agit sur la ligne choisie** : saisie du champ (titre, priorité, échéance, date de début, **récurrence**,
+  temps estimé, tags, **`Après`** : les dépendances, désormais modifiables depuis la TUI), texte de l'étape, description ou
+  note **dans l'éditeur** (`$VISUAL`, `$EDITOR`, sinon `vi` ; l'écran curses est suspendu le temps de l'édition),
+  enregistrement d'une **pièce jointe** sur la machine de la TUI (`~/Téléchargements` s'il existe, sinon le dossier courant ;
+  confirmation avant d'écraser).
+- `+` ajoute dans la section de la ligne : une note écrite dans l'éditeur (Notes), un fichier joint depuis la machine de la
+  TUI avec un commentaire facultatif (Pièces jointes), du temps passé (Temps passé), sinon une étape (comme avant).
+- `X` supprime l'élément choisi, après confirmation : étape (comme avant), **note**, **pièce jointe** (détachée), **entrée de
+  temps**. `x` supprime toujours la tâche.
+- `D` ouvre la description dans l'éditeur (avant : une ligne de saisie, qui ne permettait pas plusieurs lignes).
+- La fiche montre toujours `Masquée`, `Récurrence`, `Temps`, `Tags` et `Après` (avec `—` quand ils sont vides), pour qu'on
+  puisse les choisir et les remplir ; la taille et la date de chaque pièce jointe.
+- Client (`todo_cli/client.py`) : `modifier_note`, `supprimer_note`, `joindre` (multipart), `telecharger_piece`, `detacher`.
+  Modèle (`tui_modele.Etat`) : `definir_recurrence`, `definir_dependances`, `modifier_note`, `supprimer_note`, `joindre`,
+  `detacher`, `telecharger`, `supprimer_temps`.
+
+### Modifié
+
+- Dans la fiche, `e` modifie la ligne choisie (le titre à l'ouverture de la fiche, où la ligne choisie est le titre) ;
+  dans la liste, `e` modifie toujours le titre.
+- `lignes_fiche` est calculée par `elements_fiche`, qui donne en plus, pour chaque ligne, sa cible et sa section.
+
+### Tests
+
+- `tests/test_tui_fiche.py` (15 tests) : sections toujours présentes, sections vides choisissables, cibles de chaque ligne,
+  fiche étroite ; modèle contre un vrai serveur (récurrence, dépendances, notes, pièces jointes, temps, sans fiche ouverte) ;
+  pseudo-terminal avec un éditeur factice (note et description dans l'éditeur, Entrée sur la priorité, Espace sur l'étape,
+  X sur la note) ; éditeur introuvable (message, la TUI continue).
+- Deux tests de mise en page mis à jour pour les titres numérotés des sections.
+
 ## [4.82.0] - 2026-12-26
 
 **TUI : une seule table des raccourcis.** Première branche des améliorations de la TUI inspirées de
@@ -2871,6 +2914,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.83.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.83.0
 [4.82.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.82.0
 [4.81.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.81.0
 [4.80.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.80.0

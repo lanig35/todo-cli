@@ -421,6 +421,70 @@ class Etat:
         id_, e = cible
         return self._ecrire(lambda: self.client.supprimer_etape(id_, e["id"], self.projet, self.etag), "Étape supprimée.")
 
+    # ------------------------------------------------------------------ fiche : champs, notes, pièces jointes, temps (4.83.0)
+    def definir_recurrence(self, texte):
+        """daily, weekly, monthly, yearly ou 3d / 2w / 1m / 1y ; vide la retire."""
+        return self.modifier({"recurrence": texte.strip() or None}, "Récurrence modifiée." if texte.strip() else "Récurrence retirée.")
+
+    def definir_dependances(self, texte):
+        """Tâches à faire avant celle-ci : identifiants (ou leurs débuts) séparés par des virgules ou des espaces ; vide = aucune."""
+        ids = [x for x in texte.replace(",", " ").split() if x]
+        return self.modifier({"apres": ids}, "Dépendances modifiées." if ids else "Dépendances retirées.")
+
+    def _fiche_ouverte(self):
+        if not self.fiche:
+            self.dire("Ouvrez d'abord la fiche de la tâche.", "info")
+            return None
+        return self.fiche["id"]
+
+    def modifier_note(self, numero, texte):
+        id_ = self._fiche_ouverte()
+        if not id_:
+            return False
+        if not texte.strip():
+            self.dire("Note vide : rien de changé (X la supprime).", "info")
+            return False
+        return self._ecrire(lambda: self.client.modifier_note(id_, numero, texte.strip(), self.projet, self.etag), "Note modifiée.")
+
+    def supprimer_note(self, numero):
+        id_ = self._fiche_ouverte()
+        return bool(id_) and self._ecrire(lambda: self.client.supprimer_note(id_, numero, self.projet, self.etag),
+                                          "Note supprimée (annulable : todo undo).")
+
+    def supprimer_temps(self, numero):
+        id_ = self._fiche_ouverte()
+        return bool(id_) and self._ecrire(lambda: self.client.supprimer_temps(id_, numero, self.projet, self.etag), "Entrée de temps supprimée.")
+
+    def _ecrire_sans_tache(self, fonction, succes):
+        """Comme `_ecrire`, pour une route qui ne renvoie pas la tâche (pièces jointes) : succès = pas d'erreur."""
+        _, ok = self._essayer(fonction)
+        if not ok:
+            if getattr(self, "derniere_erreur", None) is not None and self.derniere_erreur.conflit and self.fiche:
+                self.dire("Tâche modifiée ailleurs : fiche relue, recommencez.", "erreur")
+                self.ouvrir_fiche(self.fiche["id"])
+            return False
+        self.dire(succes)
+        self._recharger_apres()
+        return True
+
+    def joindre(self, chemin, commentaire=""):
+        id_ = self._fiche_ouverte()
+        return bool(id_) and self._ecrire_sans_tache(lambda: self.client.joindre(id_, chemin, commentaire, self.projet, self.etag),
+                                                     "Fichier joint.")
+
+    def detacher(self, numero):
+        id_ = self._fiche_ouverte()
+        return bool(id_) and self._ecrire_sans_tache(lambda: self.client.detacher(id_, numero, self.projet, self.etag),
+                                                     "Pièce jointe détachée.")
+
+    def telecharger(self, numero):
+        """Octets de la pièce jointe n° `numero` de la fiche ouverte, ou None (message d'erreur posé)."""
+        id_ = self._fiche_ouverte()
+        if not id_:
+            return None
+        contenu, ok = self._essayer(lambda: self.client.telecharger_piece(id_, numero, self.projet))
+        return contenu if ok else None
+
     # ------------------------------------------------------------------ historique de la fiche
     def ouvrir_historique(self):
         if not self.fiche:
