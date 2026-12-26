@@ -63,6 +63,17 @@ def passage(depuis, vers):
     return PASSAGES.get((depuis, vers))
 
 
+ACTIONS_LOT = {                        # action groupée (4.86.0) -> (verbe pour confirmer, participe singulier, pluriel)
+    "done": ("Terminer", "terminée", "terminées"), "undone": ("Rouvrir", "rouverte", "rouvertes"),
+    "start": ("Démarrer", "démarrée", "démarrées"), "unstart": ("Remettre à faire", "remise à faire", "remises à faire"),
+    "pause": ("Suspendre", "suspendue", "suspendues"), "resume": ("Reprendre", "reprise", "reprises"),
+    "cancel": ("Annuler", "annulée", "annulées"), "postpone": ("Reporter", "reportée", "reportées"),
+    "prio": ("Changer la priorité de", "modifiée", "modifiées"), "add_tag": ("Ajouter un tag à", "modifiée", "modifiées"),
+    "remove_tag": ("Retirer un tag de", "modifiée", "modifiées"), "move": ("Déplacer", "déplacée", "déplacées"),
+    "remove": ("Supprimer", "supprimée", "supprimées"), "clear": ("Marquer comme triées", "triée", "triées"),
+}
+
+
 LIBELLES_CHANGEMENT = {"add": "ajout", "edit": "modification", "done": "tâche terminée", "undone": "tâche rouverte",
                        "remove": "suppression", "undo": "annulation", "move": "déplacement", "restore": "restauration",
                        "archive": "archivage", "unarchive": "sortie de l'archive"}
@@ -108,6 +119,8 @@ class Etat:
         self.echeance, self.blocage = "", ""   # filtres du panneau (4.85.0)
         self.groupee = False                   # vue groupée par échéance
         self.tout = False                      # charger toute la liste d'un coup (vue groupée, tableau)
+        self.cochees = set()                   # identifiants des tâches cochées (4.86.0)
+        self.dernier_lot = None                # (last_seq après l'action groupée, nombre, participe) : pour décrire `u`
         self.journal = []                      # erreurs depuis le lancement, la plus récente d'abord (50 au plus) — 4.84.0
         self.non_lues = 0                      # erreurs arrivées depuis la dernière ouverture du journal
         self.versions = []                     # historique de la fiche ouverte, la plus récente d'abord
@@ -159,6 +172,8 @@ class Etat:
         if not entree:
             self.dire("Rien à annuler : le journal des changements du projet est vide.", "info")
             return None
+        if self.dernier_lot and self.dernier_lot[0] == n:   # la dernière modification est notre action groupée : la décrire entière
+            return n, {**entree, "lot": self.dernier_lot[1:]}
         id_ = entree.get("id")
         if id_ and not self._titre_connu(id_):              # tâche modifiée ailleurs, pas dans la liste chargée : son titre
             try:
@@ -173,6 +188,9 @@ class Etat:
 
     def decrire_changement(self, entree):
         """« tâche terminée « Titre » (11:29) » : ce que `todo undo` va défaire."""
+        if entree.get("lot"):
+            nombre, participe = entree["lot"]
+            return f"action groupée : {nombre} tâche{'s' if nombre > 1 else ''} {participe}"
         quoi = LIBELLES_CHANGEMENT.get(entree.get("type"), entree.get("type") or "modification")
         if entree.get("deleted"):
             quoi = "suppression"
@@ -265,6 +283,7 @@ class Etat:
             aujourdhui = datetime.date.today()
             taches = sorted(taches, key=lambda t: groupe_echeance(t, aujourdhui))
         self.taches, self.total, self.charges = taches, total, len(taches)
+        self.cochees &= {t["id"] for t in taches}           # une tâche cachée par un filtre n'est plus cochée : jamais d'action à l'aveugle
         self.sel = next((i for i, t in enumerate(taches) if t["id"] == garder), min(self.sel, max(len(taches) - 1, 0)))
         donnees, ok = self._essayer(self.client.projets)
         if ok:
@@ -305,6 +324,60 @@ class Etat:
         if fin:
             self.charger_suite(tout=True)          # « fin » = vraiment la dernière tâche, pas celle du bloc chargé
         self.sel = max(len(self.taches) - 1, 0) if fin else 0
+
+    # ------------------------------------------------------------------ sélection multiple (4.86.0)
+    def basculer_cochee(self):
+        t = self.courante()
+        if t:
+            self.cochees ^= {t["id"]}
+            self.dire(f"{len(self.cochees)} cochée(s)." if self.cochees else "Plus aucune tâche cochée.", "info")
+
+    def tout_cocher(self):
+        """* : coche toutes les tâches chargées, ou les décoche si elles le sont déjà toutes."""
+        ids = {t["id"] for t in self.taches}
+        if ids and ids <= self.cochees:
+            self.cochees.clear()
+            self.dire("Plus aucune tâche cochée.", "info")
+        else:
+            self.cochees |= ids
+            suite = f" (les {self.reste()} pas encore chargées ne le sont pas : End charge tout)" if self.reste() else ""
+            self.dire(f"{len(self.cochees)} cochée(s){suite}.", "info")
+
+    def vider_cochees(self):
+        if self.cochees:
+            self.cochees.clear()
+            self.dire("Plus aucune tâche cochée.", "info")
+
+    def ids_cochees(self):
+        """Identifiants cochés, dans l'ordre de la liste."""
+        return [t["id"] for t in self.taches if t["id"] in self.cochees]
+
+    def action_lot(self, action, ids=None, **champs):
+        """Une action sur les tâches cochées (ou `ids`), en un seul appel à l'API : un seul `u` l'annule (sauf `move`)."""
+        ids = ids or self.ids_cochees()
+        if not ids:
+            self.dire("Aucune tâche cochée.", "info")
+            return False
+        try:
+            r = self.client.lot(action, ids, self.projet, **champs) or {}
+        except ErreurClient as e:
+            self.signaler(e)
+            return False
+        n, echecs = r.get("count", len(ids)), r.get("failed", 0)
+        _, un, plusieurs = ACTIONS_LOT[action]
+        texte = f"{n} tâche{'s' if n > 1 else ''} {plusieurs if n > 1 else un}." if n else "Rien à faire (déjà dans cet état ?)."
+        if echecs:
+            texte += f" {echecs} non modifiée{'s' if echecs > 1 else ''} : {'; '.join(r.get('errors') or [])}"[:200]
+        self.cochees.clear()
+        self.dernier_lot = None
+        if n and action != "move":
+            try:
+                self.dernier_lot = (self.client.changements("now", self.projet)["last_seq"], n, plusieurs if n > 1 else un)
+            except ErreurClient:
+                pass
+        self.charger(garder=(self.courante() or {}).get("id"))
+        self.dire(texte, "erreur" if echecs and not n else "info" if echecs else "ok")
+        return bool(n)
 
     def basculer_groupee(self):
         """V : liste simple / groupée par échéance (toute la liste est alors chargée, pour que les groupes soient justes)."""

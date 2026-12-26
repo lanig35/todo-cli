@@ -4936,6 +4936,66 @@
           }
         }
       }
+    },
+    "/tasks/bulk": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tâches"
+        ],
+        "operationId": "bulkTasks",
+        "summary": "Une action sur plusieurs tâches",
+        "description": "Une seule commande du CLI pour toutes les tâches de `ids` (500 au plus), donc annulable d'un coup par `POST /undo` (sauf `move`, qui touche deux projets). Succès partiel : `200` dès qu'une tâche a été traitée, avec `count`, `failed` et `errors` ; aucune : l'erreur de la première, comme pour une seule tâche. `422` `too_many_ids` au-delà de 500 ; `422` `invalid_combination` sans `to` / `prio` / `tags` quand l'action en a besoin. Depuis 4.86.0.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LotDemande"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Résultat de l'écriture : `count`, `failed`, `tasks`, `errors`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ecriture"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/RequeteInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/LectureSeule"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValeurInvalide"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7379,6 +7439,72 @@
           },
           "supprimee": {
             "type": "boolean"
+          }
+        }
+      },
+      "LotDemande": {
+        "type": "object",
+        "required": [
+          "action",
+          "ids"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "done",
+              "undone",
+              "start",
+              "unstart",
+              "pause",
+              "resume",
+              "cancel",
+              "postpone",
+              "prio",
+              "add_tag",
+              "remove_tag",
+              "move",
+              "remove",
+              "clear"
+            ],
+            "description": "Même commande du CLI que l'action d'une seule tâche ; `clear` = `inbox clear` (« c'est trié »)."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "Identifiants (ou préfixes) ; les doublons sont ignorés."
+          },
+          "to": {
+            "type": "string",
+            "description": "`postpone` : nouvelle date ; `move` : projet cible (obligatoire pour ces deux actions)."
+          },
+          "prio": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "Obligatoire pour `prio`."
+          },
+          "tags": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Obligatoire pour `add_tag` / `remove_tag` (liste, ou chaîne séparée par des virgules)."
           }
         }
       }

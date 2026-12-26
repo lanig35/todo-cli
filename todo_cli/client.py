@@ -268,6 +268,10 @@ class Client:
         """`todo undo` : annule la dernière modification du projet si le journal n'a pas avancé depuis `last_seq` (sinon 412)."""
         return self._appel("POST", "/undo", projet, corps={"last_seq": last_seq})[0]
 
+    def lot(self, action, ids, projet=None, **champs):
+        """`POST /tasks/bulk` (4.86.0) : une action sur plusieurs tâches, en une commande du CLI (un seul `todo undo`)."""
+        return self._appel("POST", "/tasks/bulk", projet, corps={"action": action, "ids": list(ids), **champs})[0]
+
     # ------------------------------------------------------------------ notes et pièces jointes : `numero` = 1 pour la première (4.83.0)
     def modifier_note(self, id_, numero, texte, projet=None, etag=None):
         """Corrige le texte de la note n° `numero` (sa date est gardée) ; 500 caractères au plus, retours à la ligne réduits."""

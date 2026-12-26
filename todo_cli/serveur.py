@@ -224,6 +224,15 @@ class Moteur:
         raise ErreurApi(statut, raison, nettoyer(erreur))
 
 
+_ACTIONS_LOT = {                                             # POST /tasks/bulk (4.86.0) : action -> commande du CLI (comme le web)
+    "done": ["done"], "undone": ["task", "undone"], "start": ["task", "start"], "unstart": ["task", "unstart"],
+    "pause": ["task", "pause"], "resume": ["task", "resume"], "cancel": ["task", "cancel"], "postpone": ["task", "postpone"],
+    "prio": ["task", "edit"], "add_tag": ["task", "edit"], "remove_tag": ["task", "edit"], "move": ["task", "move"],
+    "remove": ["task", "remove"], "clear": ["inbox", "clear"],
+}
+MAX_LOT = 500                                                # tâches au plus par appel (comme le web)
+
+
 def _liste(valeur, nom):
     """Liste de chaînes (ou chaîne séparée par des virgules) -> 'a,b'."""
     if isinstance(valeur, str):
@@ -1338,6 +1347,45 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
             verifier_etag(id_, projet)
             resultat = moteur.ecrire(["note", "delete"], projet, [], [id_, numero])
         return resultat_ecriture(resultat)
+
+    @app.post(PREFIXE + "/tasks/bulk")
+    def lot():
+        """Une action sur plusieurs tâches (4.86.0) : une seule commande du CLI, donc un seul `todo undo` (sauf `move`). Succès
+        partiel possible : 200 dès qu'une tâche a été traitée, avec `count`, `failed` et `errors` comme le CLI."""
+        corps = corps_json()
+        inconnus = set(corps) - {"action", "ids", "to", "prio", "tags"}
+        if inconnus:
+            raise ErreurApi(400, "invalid_body", f"champs inconnus : {', '.join(sorted(inconnus))}")
+        action = corps.get("action")
+        if action not in _ACTIONS_LOT:
+            raise ErreurApi(400, "invalid_body", f"« action » : une de {', '.join(_ACTIONS_LOT)}")
+        ids = list(dict.fromkeys(corps_ids(corps, True)))
+        if len(ids) > MAX_LOT:
+            raise ErreurApi(422, "too_many_ids", f"{len(ids)} tâches : {MAX_LOT} au plus à la fois")
+        attendu = {"postpone": "to", "move": "to", "prio": "prio", "add_tag": "tags", "remove_tag": "tags"}.get(action)
+        en_trop = {"to", "prio", "tags"} & set(corps) - ({attendu} if attendu else set())
+        if en_trop:
+            raise ErreurApi(400, "invalid_body", f"« {', '.join(sorted(en_trop))} » n'existe pas pour {action}")
+        if attendu and not corps.get(attendu):
+            raise ErreurApi(422, "invalid_combination", f"« {attendu} » est obligatoire pour {action}")
+        options = [] if action == "clear" else ["-y"]
+        if attendu == "to":
+            options.append(f"--to={_texte(corps['to'], 'to')}")
+        elif attendu == "prio":
+            if corps["prio"] not in ("high", "medium", "low"):
+                raise ErreurApi(400, "invalid_body", "« prio » : high, medium ou low")
+            options.append(f"--prio={corps['prio']}")
+        elif attendu == "tags":
+            options.append(f"--{action.replace('_', '-')}={_liste(corps['tags'], 'tags')}")
+        with moteur.ecriture:
+            try:
+                resultat = moteur.ecrire(_ACTIONS_LOT[action], projet_demande(), options, [identifiant(i) for i in ids])
+            except ErreurApi as e:
+                partiel = e.extra.get("result")
+                if not (isinstance(partiel, dict) and partiel.get("count")):
+                    raise
+                resultat = partiel                          # quelques tâches traitées : le dire, avec les échecs
+        return repondre(resultat)
 
     @app.post(PREFIXE + "/tasks/<id_>/<action>")
     def agir(id_, action):

@@ -3,6 +3,38 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.86.0] - 2026-12-26
+
+**TUI : sélection multiple et actions groupées ; API : `POST /api/v1/tasks/bulk`.** Cinquième et dernière branche des
+améliorations de la TUI (plan tiré de kanban-rs/kanban).
+
+### Ajouté
+
+- **API : `POST /api/v1/tasks/bulk`** — une action sur plusieurs tâches, comme les actions groupées du web (4.38.0) :
+  `{"action": …, "ids": […]}` ; actions `done`, `undone`, `start`, `unstart`, `pause`, `resume`, `cancel`, `remove`,
+  `postpone` et `move` (avec `to`), `prio` (avec `prio`), `add_tag` / `remove_tag` (avec `tags`), `clear` (« c'est trié »).
+  500 tâches au plus, doublons ignorés, préfixes acceptés. **Une seule commande du CLI**, donc un seul `POST /undo` (sauf
+  `move`). Succès partiel : `200` dès qu'une tâche a été traitée, avec `count`, `failed` et `errors` ; sinon l'erreur, comme
+  pour une seule tâche. Décrit dans `openapi.json` (schéma `LotDemande`) et le README.
+- TUI : **`Espace`** coche la tâche choisie (`●` en début de ligne) et passe à la suivante, **`*`** coche toutes les tâches
+  chargées (ou les décoche), **`Esc`** décoche tout ; `n cochées` dans la barre de titre.
+- TUI : avec des tâches cochées, **`d` `s` `z` `C` `p` `m` `x` `v` `!` agissent sur toutes**, après confirmation (« Terminer 5
+  tâches cochées ? ») ; `s` propose démarrer, suspendre ou reprendre, `!` la priorité, `p` la date, `m` le projet. Un seul
+  appel au serveur : **`u` annule le tout** et le décrit (« action groupée : 5 tâches terminées »). Succès partiel : le message
+  dit combien n'ont pas changé, et pourquoi.
+- TUI : **`#`** ajoute ou retire un tag, aux tâches cochées, sinon à la tâche choisie.
+- Une tâche que le filtre cache n'est plus cochée (après chaque relecture) : une action groupée ne touche jamais une tâche
+  qu'on ne voit pas.
+- Client : `lot`. Modèle : `cochees`, `basculer_cochee`, `tout_cocher`, `vider_cochees`, `ids_cochees`, `action_lot`,
+  `ACTIONS_LOT`.
+
+### Tests
+
+- `tests/test_tui_selection.py` (17 tests, stables sur 3 lancers) : route `bulk` contre un vrai serveur (terminer puis un seul
+  undo, valeurs `prio` / tags / date, démarrer, succès partiel, `clear`, huit refus) ; modèle (cocher, tout cocher, vider, tâche
+  cachée par un filtre décochée, action groupée et sa description pour `u`, succès partiel) ; pseudo-terminal (tout cocher,
+  décocher, cocher deux tâches, `d` confirmé, `u` qui rétablit les deux).
+
 ## [4.85.0] - 2026-12-26
 
 **TUI : vues de la liste — groupée par échéance, tableau par état, panneau des filtres.** Quatrième branche des
@@ -2995,6 +3027,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.86.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.86.0
 [4.85.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.85.0
 [4.84.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.84.0
 [4.83.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.83.0
