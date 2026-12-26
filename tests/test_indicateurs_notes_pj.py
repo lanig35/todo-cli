@@ -107,7 +107,7 @@ def test_tui_ligne_combine_etapes_notes_et_pieces_sans_deborder():
 
 def test_tui_fiche_compte_les_pieces():
     t = {**BASE, "notes": [], "pieces_jointes": [{"nom": "a.txt"}, {"nom": "b.txt"}]}
-    assert "Pièces jointes (2)" in [x for x, _ in tui.lignes_fiche(t, 60)]
+    assert "5 · Pièces jointes (2)" in [x for x, _ in tui.lignes_fiche(t, 60)]
 
 
 # ---------------------------------------------------------------- TUI : bout en bout

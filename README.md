@@ -1650,9 +1650,10 @@ todo tui --url https://todo.example.org -p perso
 | `Entrée` | fiche de la tâche (`Échap` pour revenir) |
 | `a` | ajouter, en saisie rapide (`Appeler Paul demain !high #pro`) |
 | `i` `I` `v` | capturer dans la boîte (une idée à trier plus tard) · afficher la boîte, ou revenir aux tâches · « c'est trié » (liste ou fiche) |
-| `[` `]` `Espace` | dans la fiche : étape précédente / suivante · cocher ou décocher l'étape sélectionnée (▸) |
+| `1` `2` `3` `4` `5` `6` `Entrée` | dans la fiche : aller à une section (1 détails, 2 étapes, 3 description, 4 notes, 5 pièces jointes, 6 temps passé) · modifier la ligne choisie (`e` aussi) |
+| `[` `]` `Espace` | dans la fiche : étape précédente / suivante · cocher ou décocher l'étape choisie (▸) |
 | `H` | dans la fiche : historique de la tâche (`j` `k` choisissent une version, comparée à l'état actuel ; `R` la restaure après confirmation ; `Esc` revient à la fiche) |
-| `+` `E` `X` `<` `>` | dans la fiche : ajouter une étape · modifier son texte · la supprimer · la monter ou la descendre |
+| `+` `E` `X` `<` `>` | dans la fiche : ajouter dans la section de la ligne (étape, note, fichier, temps) · modifier le texte de l'étape · supprimer l'élément choisi (étape, note, pièce jointe, entrée de temps) · monter ou descendre l'étape |
 | `d` `s` `p` `m` `x` | terminer ou rouvrir · démarrer, suspendre ou reprendre (selon l'état) · reporter · déplacer · supprimer |
 | `z` `C` | arrêter (annule un démarrage posé par erreur) · annuler la tâche (confirmation, motif facultatif) |
 | `T` `R` `=` | noter du temps passé (durée, note et nouveau reste facultatifs) · saisir le reste à faire · dans la fiche : temps estimé |
@@ -1661,6 +1662,17 @@ todo tui --url https://todo.example.org -p perso
 | `P` | changer de projet |
 | `g` `S` | agenda · statistiques |
 | `r` `?` `q` | recharger · aide · quitter |
+
+**La fiche (4.83.0).** `j` / `k` déplacent une **ligne choisie**, en surbrillance sur toute la largeur comme dans la liste ; elle
+s'arrête sur chaque champ des détails, chaque étape, la description, chaque note, chaque pièce jointe et chaque entrée de temps. La fiche
+est découpée en six sections numérotées, que `1` à `6` atteignent directement ; une section vide est montrée avec ce qu'on peut y faire.
+`Entrée` (ou `e`) agit sur la ligne choisie : un champ (titre, priorité, échéance, date de début, récurrence, temps estimé, tags,
+`Après` : les tâches à faire avant celle-ci) ouvre sa saisie ; une étape, son texte ; la description et les notes s'écrivent **dans
+l'éditeur** (`$VISUAL`, sinon `$EDITOR`, sinon `vi`), pratique en SSH ; une pièce jointe s'enregistre sur la machine de la TUI
+(`~/Téléchargements` si ce dossier existe, sinon le dossier courant). `+` ajoute dans la section de la ligne : une note (dans l'éditeur),
+un fichier (son chemin sur la machine de la TUI), du temps passé, sinon une étape. `X` supprime l'élément choisi, après confirmation (`x`
+supprime toujours la tâche). Les raccourcis `D` `w` `W` `t` `=` restent. Une note fait 500 caractères au plus, sur une ligne (les retours à
+la ligne de l'éditeur deviennent des espaces) ; la description garde les siens.
 
 **Touches et aide (4.82.0).** Les touches de chaque écran (liste, fiche, historique, agenda et statistiques, aide) sont décrites une seule
 fois, dans `todo_cli/tui_raccourcis.py` : la TUI y cherche l'action de chaque touche, et en tire la barre du bas et la page d'aide. `?` montre
