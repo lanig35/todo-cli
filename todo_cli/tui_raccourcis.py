@@ -1,0 +1,180 @@
+"""Table des raccourcis de la TUI : la seule description des touches de chaque écran (4.82.0).
+
+Tout en découle : `tui.Ecran` exécute une touche en cherchant ici l'action à appeler (méthode `a_<action>`), la barre du bas
+(`barre`) et la page d'aide « ? » (`lignes_aide`) sont fabriquées à partir de la même liste. Une touche ne peut donc plus marcher sans
+être documentée, ni l'inverse ; les tests vérifient en plus que chaque action existe et que le README cite chaque touche.
+
+Module pur (sans curses) : les touches y sont désignées par leur nom (`NOMS_SPECIAUX`), et `tui.nom_touche` traduit un code curses en nom.
+"""
+from typing import NamedTuple
+
+
+class Raccourci(NamedTuple):
+    touches: tuple              # noms des touches : ("j", "↓") ; plusieurs touches pour la même action
+    action: str | None          # méthode `a_<action>` de `tui.Ecran` ; None = ligne d'explication seule (légende de la liste)
+    libelle: str                # texte de la page d'aide
+    groupe: str                 # section de la page d'aide
+    barre: str = ""             # texte dans la barre du bas, touche comprise ("j/k naviguer") ; vide = absent de la barre
+    rang: int = 2               # ordre dans la barre : 0 et 1 = essentiel (montré d'abord sur un terminal étroit), 2 = ensuite
+
+
+NOMS_SPECIAUX = ("↑", "↓", "←", "→", "PgUp", "PgDn", "Home", "End", "Entrée", "Esc", "Espace")
+SEPARATEUR = " · "
+SUITE = "… ? aide"                # fin de la barre quand tout ne tient pas sur la largeur du terminal
+
+
+def _r(touches, action, libelle, groupe, barre="", rang=2):
+    return Raccourci(tuple(touches.split()) if isinstance(touches, str) else tuple(touches), action, libelle, groupe, barre, rang)
+
+
+def _defilement(groupe, unite):
+    """Touches de défilement d'une fiche ou d'une page (`unite` : « ligne »)."""
+    return [
+        _r("j ↓", "defiler_bas", f"descendre d'une {unite}", groupe, "j/k défiler", 1),
+        _r("k ↑", "defiler_haut", f"monter d'une {unite}", groupe),
+        _r("}", "defiler_demi_bas", "descendre d'une demi-page", groupe),
+        _r("{", "defiler_demi_haut", "monter d'une demi-page", groupe),
+        _r("PgDn", "defiler_page_bas", "page suivante", groupe),
+        _r("PgUp", "defiler_page_haut", "page précédente", groupe),
+        _r("Home", "defiler_debut", "aller au début", groupe),
+        _r("G End", "defiler_fin", "aller à la fin", groupe),
+    ]
+
+
+# Actions valables dans la liste (sur la tâche sélectionnée) comme dans la fiche (sur la tâche ouverte).
+AGIR = "Agir sur la tâche"
+COMMUN_AGIR = [
+    _r("d", "terminer", "terminer / rouvrir (une tâche terminée ou annulée) ; si des étapes restent à cocher, propose de terminer quand même",
+       AGIR, "d terminer", 1),
+    _r("s", "demarrer", "démarrer (à faire) · suspendre (en cours) · reprendre (suspendue)", AGIR, "s démarrer", 1),
+    _r("z", "arreter", "arrêter : annule un démarrage posé par erreur (la tâche redevient à faire)", AGIR),
+    _r("C", "annuler_tache", "annuler la tâche (fermée sans être faite ; motif facultatif, gardé en note)", AGIR),
+    _r("T", "noter_temps", "noter du temps passé (45m, 1h30), avec une note et le nouveau reste à faire (facultatifs)", AGIR, "T temps"),
+    _r("R", "saisir_reste", "saisir le reste à faire (0m quand il ne reste rien ; gardé pour le burn-down)", AGIR),
+    _r("p", "reporter", "reporter (date : +3d, lundi, 2026-12-01…)", AGIR, "p reporter"),
+    _r("m", "deplacer", "déplacer vers un autre projet", AGIR, "m déplacer"),
+    _r("x", "supprimer", "supprimer (annulable : todo undo)", AGIR, "x supprimer"),
+    _r("v", "trier", "« c'est trié » : retire la tâche de la boîte", AGIR, "v trié"),
+]
+MODIFIER = "Modifier"
+COMMUN_MODIFIER = [
+    _r("e", "modifier_titre", "modifier le titre", MODIFIER, "e titre"),
+    _r("n", "noter", "ajouter une note", MODIFIER),
+    _r("!", "changer_priorite", "changer la priorité (haute, moyenne, basse)", MODIFIER),
+]
+AIDE = _r("?", "aide", "aide des touches de cet écran", "Autres", "? aide")
+
+ECRANS = {
+    "liste": [
+        _r("j ↓", "bas", "tâche suivante", "Naviguer", "j/k naviguer", 1),
+        _r("k ↑", "haut", "tâche précédente", "Naviguer"),
+        _r("}", "demi_bas", "descendre d'une demi-page", "Naviguer"),
+        _r("{", "demi_haut", "monter d'une demi-page", "Naviguer"),
+        _r("PgDn", "page_bas", "page suivante", "Naviguer"),
+        _r("PgUp", "page_haut", "page précédente", "Naviguer"),
+        _r("Home", "debut", "première tâche", "Naviguer"),
+        _r("G End", "fin", "dernière tâche (charge d'abord toute la liste)", "Naviguer"),
+        _r("Entrée l →", "ouvrir", "ouvrir la fiche", "Naviguer", "Entrée fiche", 1),
+        _r(("« n sur N tâches »",), None, "en haut : liste chargée par blocs ([tui] chunk), la suite arrive en descendant, End charge tout",
+           "Lire la liste"),
+        _r(("↑ 12 au-dessus",), None, "en haut et en bas de la liste : nombre de tâches hors de l'écran (et pas encore chargées)",
+           "Lire la liste"),
+        _r(("✎2 ⧉1 [2/5]",), None, "nombre de notes, de pièces jointes, étapes cochées / total", "Lire la liste"),
+        _r(("▶ ⏸ ✗ ! ⏱1h/2h",), None, "en cours, suspendue, annulée, bloquée ; temps passé / estimé (rouge : dépassement)", "Lire la liste"),
+        _r("a", "ajouter", "ajouter (saisie rapide : « Appeler Paul demain !high #pro »)", "Ajouter", "a ajouter", 1),
+        _r("i", "capturer", "capturer dans la boîte : une idée à trier plus tard (même saisie rapide)", "Ajouter", "i capturer"),
+        _r("I", "boite", "afficher la boîte (tâches à trier, la plus ancienne d'abord) / revenir aux tâches", "Ajouter", "I boîte"),
+        *COMMUN_AGIR,
+        *COMMUN_MODIFIER,
+        _r("/", "chercher", "rechercher", "Filtres", "/ chercher", 1),
+        _r("t", "filtrer_tag", "filtrer par tag", "Filtres"),
+        _r("f", "filtrer_statut", "statut : à faire, en cours, suspendues, terminées, annulées, toutes", "Filtres"),
+        _r("F", "filtrer_priorite", "priorité", "Filtres"),
+        _r("o", "trier_liste", "ordre de tri", "Filtres"),
+        _r("c", "reinitialiser", "réinitialiser les filtres", "Filtres"),
+        _r("P", "projet", "changer de projet", "Filtres", "P projet"),
+        _r("g", "agenda", "agenda des 7 prochains jours", "Autres"),
+        _r("S", "statistiques", "statistiques", "Autres"),
+        _r("r", "recharger", "recharger la liste", "Autres"),
+        AIDE,
+        _r("q Q", "quitter", "quitter", "Autres", "q quitter"),
+    ],
+    "fiche": [
+        *_defilement("Naviguer", "ligne"),
+        _r("[", "etape_precedente", "étape précédente (la sélection est marquée ▸)", "Étapes", "[ ] étape", 1),
+        _r("]", "etape_suivante", "étape suivante", "Étapes"),
+        _r("Espace", "cocher_etape", "cocher / décocher l'étape sélectionnée", "Étapes", "Espace cocher", 1),
+        _r("+", "ajouter_etape", "ajouter une étape (20 au plus par tâche)", "Étapes", "+ étape"),
+        _r("E", "modifier_etape", "modifier le texte de l'étape", "Étapes"),
+        _r("<", "monter_etape", "monter l'étape", "Étapes"),
+        _r(">", "descendre_etape", "descendre l'étape", "Étapes"),
+        _r("X", "supprimer_etape", "supprimer l'étape (après confirmation)", "Étapes"),
+        *COMMUN_MODIFIER,
+        _r("D", "modifier_description", "description", MODIFIER),
+        _r("w", "modifier_echeance", "échéance (vide : aucune)", MODIFIER),
+        _r("W", "modifier_debut", "masquée jusqu'au (date de début ; vide : aucune)", MODIFIER),
+        _r("t", "modifier_tags", "tags (séparés par des virgules)", MODIFIER),
+        _r("=", "modifier_estimation", "temps estimé (45m, 2h, 1h30 ; vide le retire)", MODIFIER),
+        *COMMUN_AGIR,
+        _r("H", "historique", "historique de la tâche : versions comparées à l'état actuel, restauration", "Autres", "H historique"),
+        _r("r", "relire_fiche", "relire la fiche", "Autres"),
+        AIDE,
+        _r("Esc q h ←", "retour_liste", "retour à la liste", "Autres", "Esc retour", 0),
+    ],
+    "historique": [
+        _r("j ↓", "version_suivante", "version plus ancienne", "Naviguer", "j/k version", 1),
+        _r("k ↑", "version_precedente", "version plus récente", "Naviguer"),
+        _r("R", "restaurer", "restaurer la version choisie (après confirmation ; annulable : todo undo)", "Agir", "R restaurer", 1),
+        AIDE,
+        _r("Esc q h ←", "retour_fiche", "retour à la fiche", "Autres", "Esc retour à la fiche", 1),
+    ],
+    "page": [                                                # agenda, statistiques
+        *_defilement("Naviguer", "ligne"),
+        AIDE,
+        _r("Esc q h ←", "retour_liste", "retour à la liste", "Autres", "q retour", 1),
+    ],
+    "aide": [
+        *_defilement("Naviguer", "ligne"),
+        _r("Esc q h ← ?", "fermer_aide", "fermer l'aide (retour à l'écran d'où elle a été ouverte)", "Autres", "q retour", 1),
+    ],
+}
+
+NOMS_ECRANS = {"liste": "liste des tâches", "fiche": "fiche d'une tâche", "historique": "historique d'une tâche",
+               "page": "agenda et statistiques", "aide": "aide"}
+
+
+def trouver(ecran, touche):
+    """Raccourci de l'écran pour la touche nommée `touche`, ou None."""
+    for r in ECRANS[ecran]:
+        if r.action and touche in r.touches:
+            return r
+    return None
+
+
+def barre(ecran, n):
+    """Barre du bas : les raccourcis de l'écran, les essentiels (rang 1) d'abord, autant qu'il en tient sur `n` cellules (sinon
+    « … ? aide » à la fin)."""
+    morceaux = [r.barre for r in sorted(ECRANS[ecran], key=lambda r: r.rang) if r.barre]
+    texte = SEPARATEUR.join(morceaux)
+    if len(texte) <= n:
+        return texte
+    garde = []
+    for m in morceaux:
+        if len(SEPARATEUR.join(garde + [m])) + len(SEPARATEUR) + len(SUITE) > n:
+            break
+        garde.append(m)
+    return SEPARATEUR.join(garde + [SUITE]) if garde else SUITE[:n]
+
+
+def lignes_aide(ecran):
+    """[(touches, libellé, est_titre)] de la page d'aide d'un écran, groupées par section dans l'ordre de la table."""
+    groupes = {}
+    for r in ECRANS[ecran]:
+        groupes.setdefault(r.groupe, []).append(r)
+    sortie = [(f"Touches de l'écran « {NOMS_ECRANS[ecran]} »", "", True), ("", "", False)]
+    for nom, liste in groupes.items():
+        sortie.append((nom, "", True))
+        sortie += [(" ".join(r.touches), r.libelle, False) for r in liste]
+        sortie.append(("", "", False))
+    sortie.append(("Chaque écran a sa propre aide : ? depuis la fiche ou l'historique montre leurs touches.", "", False))
+    return sortie

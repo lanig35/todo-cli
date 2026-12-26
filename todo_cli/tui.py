@@ -13,57 +13,10 @@ import threading
 import time
 import unicodedata
 
-from . import reglages, sources
+from . import reglages, sources, tui_raccourcis
 from .client import ErreurClient, depuis_reglages
 from .temps import lisible as duree
 from .tui_modele import Etat, etat_de
-
-AIDE_LISTE = ("j/k ↑↓ naviguer · Entrée fiche · a ajouter · i capturer · I boîte · v trié · d terminer · s démarrer/suspendre · T temps · p reporter · m déplacer · x supprimer · "
-              "/ chercher · P projet · ? aide · q quitter")
-AIDE_FICHE = ("j/k défiler · [ ] étape · Espace cocher · + ajouter · E texte · < > ordre · X suppr. étape · "
-              "e D w W t ! n = · d s z C T R p m x v · H historique · Esc retour")
-AIDE_HISTORIQUE = " j/k version · R restaurer · Esc retour à la fiche"
-TEXTE_AIDE = [
-    ("Liste", ""),
-    ("  j k ↑ ↓ PgUp PgDn Home End", "naviguer"),
-    ("  « n sur N tâches »", "liste chargée par blocs ([tui] chunk) : la suite arrive en descendant, End charge tout"),
-    ("  Entrée / l", "ouvrir la fiche"),
-    ("  ✎2 ⧉1 [2/5]", "dans la liste : nombre de notes, de pièces jointes, étapes cochées / total"),
-    ("  a", "ajouter (saisie rapide : « Appeler Paul demain !high #pro »)"),
-    ("  i", "capturer dans la boîte : une idée à trier plus tard (même saisie rapide)"),
-    ("  I", "afficher la boîte (tâches à trier, la plus ancienne d'abord) / revenir aux tâches"),
-    ("  v", "« c'est trié » : retire la tâche de la boîte (liste ou fiche)"),
-    ("  ▶ ⏸ ✗ ⏱1h/2h", "dans la liste : en cours, suspendue, annulée, temps passé / estimé (rouge : dépassement)"),
-    ("  d", "terminer / rouvrir (une tâche terminée ou annulée)"),
-    ("  s", "démarrer (à faire) · suspendre (en cours) · reprendre (suspendue)"),
-    ("  z", "arrêter : annule un démarrage posé par erreur (la tâche redevient à faire)"),
-    ("  C", "annuler la tâche (fermée sans être faite ; motif facultatif, gardé en note)"),
-    ("  T", "noter du temps passé (45m, 1h30), avec une note et le nouveau reste à faire (facultatifs)"),
-    ("  R", "saisir le reste à faire (0m quand il ne reste rien ; gardé pour le burn-down)"),
-    ("  p", "reporter (date : +3d, lundi, 2026-12-01…)"),
-    ("  m", "déplacer vers un autre projet"),
-    ("  e  n  !", "modifier le titre · ajouter une note · changer la priorité"),
-    ("  x", "supprimer (annulable : todo undo)"),
-    ("Filtres", ""),
-    ("  /  t", "rechercher · filtrer par tag"),
-    ("  f  F  o  c", "statut (à faire, en cours, suspendues, terminées, annulées, toutes) · priorité · tri · réinitialiser"),
-    ("  P", "changer de projet"),
-    ("Autres", ""),
-    ("  g  S", "agenda · statistiques"),
-    ("  r", "recharger"),
-    ("  q", "quitter"),
-    ("Fiche", ""),
-    ("  e D w W t ! n", "titre · description · échéance · masquée jusqu'au · tags · priorité · note"),
-    ("  =", "temps estimé (45m, 2h, 1h30 ; vide le retire)"),
-    ("  d s z C T R p m x v", "comme dans la liste (d : si des étapes restent à cocher, propose de terminer quand même)"),
-    ("  [  ]", "étape précédente / suivante (la liste d'étapes est dans la fiche, avec sa progression [2/5])"),
-    ("  Espace", "cocher / décocher l'étape sélectionnée"),
-    ("  +  E  X", "ajouter une étape · modifier son texte · supprimer l'étape (20 au plus par tâche)"),
-    ("  <  >", "monter / descendre l'étape"),
-    ("  H", "historique de la tâche : j/k choisit une version (comparée à l'état actuel), R la restaure (annulable : todo undo)"),
-    ("  Esc / q / h", "retour à la liste"),
-]
-
 
 # ---------------------------------------------------------------------- mise en page (fonctions pures)
 def largeur(texte):
@@ -264,6 +217,67 @@ def lignes_stats(s, n):
     return L
 
 
+def lignes_aide(ecran, n):
+    """[(texte, style)] de la page d'aide d'un écran, mise en page sur `n` cellules (contenu : `tui_raccourcis.lignes_aide`)."""
+    colonne = 18
+    L = []
+    for touches, libelle, titre in tui_raccourcis.lignes_aide(ecran):
+        if titre:
+            L += [(x, "gras") for x in _paragraphe(touches, n)]
+        elif not libelle:
+            L += [(x, "dim") for x in _paragraphe(touches, n)] if touches else [("", "normal")]
+        else:
+            suite = textwrap.wrap(libelle, max(n - colonne - 2, 20)) or [""]
+            if largeur(touches) > colonne:                   # touches trop longues : seules sur leur ligne
+                L.append(("  " + touches, "normal"))
+                L += [(" " * (colonne + 2) + x, "normal") for x in suite]
+            else:
+                L.append(("  " + touches + " " * (colonne - largeur(touches)) + suite[0], "normal"))
+                L += [(" " * (colonne + 2) + x, "normal") for x in suite[1:]]
+    return L
+
+
+def fenetre(total, sel, visibles):
+    """Partie visible d'une liste à sélection : (haut, nombre affiché, nombre au-dessus, nombre en dessous).
+
+    Quand tout ne tient pas, une ligne en haut et/ou en bas sert d'indicateur (« ↑ 12 au-dessus ») ; la sélection reste visible, au
+    milieu de l'écran quand c'est possible."""
+    if total <= visibles:
+        return 0, total, 0, 0
+    trouve = None
+    for dessus in (0, 1):
+        for dessous in (0, 1):
+            place = max(visibles - dessus - dessous, 1)
+            haut = max(0, min(sel - place // 2, total - place))
+            if (haut > 0) == bool(dessus) and (haut + place < total) == bool(dessous):
+                return haut, place, haut, total - haut - place
+            trouve = haut, place, haut, total - haut - place
+    return trouve
+
+
+def fenetre_lignes(total, defilement, visibles):
+    """Partie visible d'un texte qu'on fait défiler : (défilement ramené dans les bornes, lignes affichées, au-dessus, en dessous)."""
+    if total <= visibles:
+        return 0, total, 0, 0
+    defilement = max(0, min(defilement, total - visibles + 1))   # dernière position : indicateur du haut et fin du texte
+    place = visibles - (1 if defilement else 0)
+    if defilement + place < total:
+        place -= 1
+    return defilement, place, defilement, total - defilement - place
+
+
+def pluriel(n, mot):
+    return f"{n} {mot}{'s' if n > 1 else ''}"
+
+
+def nom_touche(c):
+    """Nom (celui de `tui_raccourcis`) d'une touche lue par `get_wch()` : caractère, ou code curses des touches spéciales."""
+    if isinstance(c, int):
+        return {curses.KEY_DOWN: "↓", curses.KEY_UP: "↑", curses.KEY_LEFT: "←", curses.KEY_RIGHT: "→", curses.KEY_NPAGE: "PgDn",
+                curses.KEY_PPAGE: "PgUp", curses.KEY_HOME: "Home", curses.KEY_END: "End", curses.KEY_ENTER: "Entrée"}.get(c, "")
+    return {"\n": "Entrée", "\r": "Entrée", "\x1b": "Esc", " ": "Espace"}.get(c, c)
+
+
 # ---------------------------------------------------------------------- écran curses
 class Ecran:
     def __init__(self, scr, etat):
@@ -280,6 +294,7 @@ class Ecran:
         self.titre_page = ""
         self.attente = ""
         self.suivre_etape = False                            # fiche : faire défiler jusqu'à l'étape sélectionnée
+        self.mode_avant, self.defilement_avant = "liste", 0  # écran d'où l'aide a été ouverte
         self.styles = {}
         self.demarrer_curses()
 
@@ -357,7 +372,7 @@ class Ecran:
             return
         titre = {"liste": f" todo · {e.nom_projet()} · {e.libelle_filtres()} · {self.compte_taches()}",
                  "fiche": f" todo · {e.nom_projet()} · fiche", "page": f" todo · {self.titre_page}",
-                 "aide": " todo · aide", "historique": f" todo · {e.nom_projet()} · historique"}[self.mode]
+                 "aide": f" todo · {self.titre_page}", "historique": f" todo · {e.nom_projet()} · historique"}[self.mode]
         s.attron(curses.A_REVERSE)
         self.ecrire(0, 0, ajuster(titre, w))
         s.attroff(curses.A_REVERSE)
@@ -369,22 +384,26 @@ class Ecran:
             else:
                 lignes = lignes_fiche(e.fiche, w - 2, e.etape) if self.mode == "fiche" and e.fiche else self.page
             visibles = h - 3
-            if self.suivre_etape and self.mode == "fiche":      # garde l'étape sélectionnée à l'écran
+            if self.suivre_etape and self.mode == "fiche":      # garde l'étape sélectionnée à l'écran (indicateurs compris)
                 self.suivre_etape = False
                 y = next((i for i, (texte, _) in enumerate(lignes) if texte.startswith("▸")), None)
                 if y is not None:
-                    self.defilement = min(max(self.defilement, y - visibles + 1), y)
-            self.defilement = max(0, min(self.defilement, max(len(lignes) - visibles, 0)))
-            for i, (texte, style) in enumerate(lignes[self.defilement:self.defilement + visibles]):
-                self.ecrire(1 + i, 1, texte, self.styles.get(style, 0))
+                    self.defilement = min(max(self.defilement, y - (visibles - 2) + 1), y)
+            self.defilement, place, dessus, dessous = fenetre_lignes(len(lignes), self.defilement, visibles)
+            y = 1
+            if dessus:
+                self.ecrire(y, 1, f"↑ {pluriel(dessus, 'ligne')} au-dessus", self.styles["dim"])
+                y += 1
+            for i, (texte, style) in enumerate(lignes[self.defilement:self.defilement + place]):
+                self.ecrire(y + i, 1, texte, self.styles.get(style, 0))
+            if dessous:
+                self.ecrire(y + place, 1, f"↓ {pluriel(dessous, 'ligne')} en dessous", self.styles["dim"])
         niveau, texte = e.message
         if self.attente:
             niveau, texte = "info", self.attente
         style = {"erreur": "rouge", "ok": "vert", "info": "jaune"}.get(niveau, "normal")
         self.ecrire(h - 2, 0, ajuster(" " + texte, w), self.styles[style])
-        aide = {"liste": AIDE_LISTE, "fiche": AIDE_FICHE, "page": " j/k défiler · q retour", "aide": " j/k défiler · q retour",
-               "historique": AIDE_HISTORIQUE}[self.mode]
-        self.ecrire(h - 1, 0, tronquer(" " + aide, w - 1), self.styles["dim"])
+        self.ecrire(h - 1, 0, " " + tui_raccourcis.barre(self.mode, w - 2), self.styles["dim"])
         s.refresh()
 
     def dessiner_liste(self, h, w):
@@ -394,14 +413,22 @@ class Ecran:
             self.ecrire(2, 2, "Boîte vide : rien à trier (i : capturer · I : retour aux tâches)." if e.boite
                         else "Aucune tâche (a : ajouter · c : réinitialiser les filtres).", self.styles["dim"])
             return
-        haut = max(0, min(e.sel - visibles // 2, len(e.taches) - visibles))
+        haut, place, dessus, dessous = fenetre(len(e.taches), e.sel, visibles)
         aujourdhui = datetime.date.today().isoformat()
-        for i, t in enumerate(e.taches[haut:haut + visibles]):
-            y = 1 + i
+        y0 = 1
+        if dessus:
+            self.ecrire(y0, 2, f"↑ {dessus} au-dessus", self.styles["dim"])
+            y0 += 1
+        for i, t in enumerate(e.taches[haut:haut + place]):
+            y = y0 + i
             choisi = haut + i == e.sel
             if choisi:
                 self.ecrire(y, 0, " " * (w - 1), curses.A_REVERSE)
             self.segments(y, 1, ligne_tache(t, w - 2, aujourdhui), curses.A_REVERSE if choisi else 0)
+        if dessous:
+            reste = e.reste()
+            self.ecrire(y0 + place, 2, f"↓ {dessous} en dessous" + (f" · {reste} pas encore chargée{'s' if reste > 1 else ''}" if reste else ""),
+                        self.styles["dim"])
 
     # ------------------------------------------------------------------ saisie
     def lire_touche(self):
@@ -518,238 +545,345 @@ class Ecran:
     def ouvrir_page(self, titre, lignes):
         self.mode, self.titre_page, self.page, self.defilement = "page", titre, lignes, 0
 
-    def commande_commune(self, c):
-        """Touches valables dans la liste comme dans la fiche ; retourne True si traitée."""
-        e = self.etat
-        t = self.tache_cible()
-        if c == "d":
-            if not self.faire(e.basculer_termine) and e.refus_etapes and self.confirmer("Des étapes restent à cocher. Terminer quand même ?"):
-                self.faire(e.basculer_termine, True)
-        elif c == "s":
-            self.faire(e.basculer_demarrage)
-        elif c == "z" and t:
-            self.faire(e.annuler_demarrage)
-        elif c == "C" and t:
-            if etat_de(t) in ("done", "cancelled"):
-                e.dire("Tâche déjà fermée.", "info")
-            elif self.confirmer(f"Annuler « {tronquer(t['titre'], 40)} » (fermée sans être faite) ?"):
-                motif = self.saisir("Motif (facultatif) : ")
-                if motif is not None:
-                    self.faire(e.annuler_tache, motif)
-        elif c == "T" and t:
-            temps_passe = self.saisir("Temps passé (45m, 1h30) : ")
-            if temps_passe and temps_passe.strip():
-                note = self.saisir("Ce qui a été fait (facultatif) : ")
-                if note is not None:
-                    reste = self.saisir("Nouveau reste à faire (vide = inchangé) : ")
-                    if reste is not None:
-                        self.faire(e.noter_temps, temps_passe, note, reste)
-        elif c == "R" and t:
-            actuel = t.get("reste")
-            reste = self.saisir("Reste à faire (45m, 2h, 0m) : ", duree(actuel) if actuel is not None else "")
-            if reste and reste.strip():
-                self.faire(e.saisir_reste, reste)
-        elif c == "p" and t:
-            to = self.saisir("Reporter à (date) : ")
-            if to and to.strip():
-                self.faire(e.action, "postpone", {"to": to.strip()})
-        elif c == "m" and t:
-            autres = [p["projet"] for p in e.projets if p["projet"] != e.nom_projet()]
-            if not autres:
-                e.dire("Aucun autre projet.", "info")
-            else:
-                cible = self.choisir("Déplacer vers le projet…", autres)
-                if cible:
-                    self.faire(e.action, "move", {"to": cible})
-        elif c == "x" and t:
-            if self.confirmer(f"Supprimer « {tronquer(t['titre'], 40)} » ?"):
-                self.faire(e.supprimer)
-                if not e.fiche:
-                    self.mode = "liste"
-        elif c == "n" and t:
-            texte = self.saisir("Note : ")
-            if texte is not None:
-                self.faire(e.noter, texte)
-        elif c == "e" and t:
-            titre = self.saisir("Titre : ", t["titre"])
-            if titre is not None and titre.strip() and titre != t["titre"]:
-                self.faire(e.modifier, {"titre": titre.strip()})
-        elif c == "!" and t:
-            self.faire(e.changer_priorite)
-        elif c == "v" and t:
-            self.faire(e.trier)
-        elif c == "?":
-            self.ouvrir_page("aide", [(a + (("  " + b) if b else ""), "gras" if not b else "normal") for a, b in TEXTE_AIDE])
-            self.mode = "aide"
-        else:
-            return False
-        return True
-
-    def touche_liste(self, c):
-        e = self.etat
-        h, _ = self.scr.getmaxyx()
-        if c in ("q", "Q"):
-            return False
-        if c in ("j", curses.KEY_DOWN):
-            e.bouger(1)
-            self.suite_si_besoin()
-        elif c in ("k", curses.KEY_UP):
-            e.bouger(-1)
-        elif c == curses.KEY_NPAGE:
-            e.bouger(h - 4)
-            self.suite_si_besoin()
-        elif c == curses.KEY_PPAGE:
-            e.bouger(-(h - 4))
-        elif c == curses.KEY_HOME:
-            e.aller(False)
-        elif c == curses.KEY_END:
-            self.faire(e.aller, True)
-        elif c in ("\n", "\r", curses.KEY_ENTER, "l", curses.KEY_RIGHT):
-            if e.courante() and self.faire(e.ouvrir_fiche):
-                self.mode, self.defilement = "fiche", 0
-        elif c == "a":
-            titre = self.saisir("Nouvelle tâche : ")
-            if titre is not None:
-                self.faire(e.ajouter, titre)
-        elif c == "i":
-            texte = self.saisir("Capturer (une idée à trier plus tard) : ")
-            if texte is not None:
-                self.faire(e.capturer, texte)
-        elif c == "I":
-            self.faire(e.basculer_boite)
-        elif c == "r":
-            self.charger()
-            e.dire("Liste rechargée.", "info")
-        elif c == "/":
-            texte = self.saisir("Rechercher : ", e.recherche)
-            if texte is not None:
-                self.faire(e.definir_recherche, texte)
-        elif c == "t":
-            texte = self.saisir("Tag : ", e.tag)
-            if texte is not None:
-                self.faire(e.definir_tag, texte)
-        elif c == "f":
-            self.faire(e.cycler_statut)
-        elif c == "F":
-            self.faire(e.cycler_prio)
-        elif c == "o":
-            self.faire(e.cycler_tri)
-        elif c == "c":
-            self.faire(e.reinitialiser_filtres)
-        elif c == "P":
-            noms = [p["projet"] + f"  ({p['a_faire']} à faire)" + (f" {p['description']}" if p.get("description") else "") for p in e.projets]
-            choix = self.choisir("Projet", noms) if noms else None
-            if choix:
-                self.faire(e.changer_projet, choix.split("  (")[0])
-        elif c == "g":
-            ag = self.faire(e.agenda, 7)
-            if ag:
-                self.ouvrir_page("agenda", lignes_agenda(ag, self.scr.getmaxyx()[1] - 2, datetime.date.today().isoformat()))
-        elif c == "S":
-            st = self.faire(e.stats)
-            if st:
-                self.ouvrir_page("statistiques", lignes_stats(st, self.scr.getmaxyx()[1] - 2))
-        else:
-            self.commande_commune(c)
-        return True
-
-    def touche_fiche(self, c):
-        e = self.etat
-        t = e.fiche
-        if c in ("\x1b", "q", "h", curses.KEY_LEFT):
-            e.fermer_fiche()
+    # ------------------------------------------------------------------ touches (table : tui_raccourcis)
+    def touche(self, c):
+        """Exécute la touche `c` d'après la table des raccourcis de l'écran courant ; False = quitter la TUI."""
+        r = tui_raccourcis.trouver(self.mode, nom_touche(c))
+        if r is None:
+            return True
+        resultat = getattr(self, "a_" + r.action)()
+        if self.mode == "fiche" and not self.etat.fiche:     # fiche fermée par un déplacement ou une suppression
             self.mode = "liste"
-        elif c in ("j", curses.KEY_DOWN):
-            self.defilement += 1
-        elif c in ("k", curses.KEY_UP):
-            self.defilement = max(0, self.defilement - 1)
-        elif c == curses.KEY_NPAGE:
-            self.defilement += self.scr.getmaxyx()[0] - 4
-        elif c == curses.KEY_PPAGE:
-            self.defilement = max(0, self.defilement - (self.scr.getmaxyx()[0] - 4))
-        elif c == "D":
-            texte = self.saisir("Description : ", t.get("description", ""))
-            if texte is not None and texte != t.get("description", ""):
-                self.faire(e.modifier, {"description": texte})
-        elif c == "w":
-            texte = self.saisir("Échéance (vide = aucune) : ", t.get("date_echeance") or "")
-            if texte is not None and texte.strip() != (t.get("date_echeance") or ""):
-                self.faire(e.modifier, {"date_echeance": texte.strip() or None})
-        elif c == "W":
-            texte = self.saisir("Masquée jusqu'au (vide = aucune date de début) : ", t.get("date_debut") or "")
-            if texte is not None and texte.strip() != (t.get("date_debut") or ""):
-                self.faire(e.modifier, {"date_debut": texte.strip() or None})
-        elif c == "t":
-            texte = self.saisir("Tags (séparés par des virgules) : ", ", ".join(t.get("tags", [])))
-            if texte is not None:
-                self.faire(e.modifier, {"tags": [x.strip() for x in texte.split(",") if x.strip()]})
-        elif c == "=":
-            texte = self.saisir("Temps estimé (45m, 2h, 1h30 ; vide = aucun) : ", duree(t.get("estimation")) if t.get("estimation") else "")
-            if texte is not None and texte.strip() != (duree(t.get("estimation")) if t.get("estimation") else ""):
-                self.faire(e.estimer, texte)
-        elif c == "r":
-            self.faire(e.ouvrir_fiche, t["id"])
-        elif c == "H":
-            if self.faire(e.ouvrir_historique):
-                self.mode, self.defilement = "historique", 0
-        elif c in ("[", "]"):
-            e.bouger_etape(-1 if c == "[" else 1)
+        return resultat is not False
+
+    def hauteur_utile(self):
+        """Lignes disponibles entre le titre et les deux lignes du bas."""
+        return max(self.scr.getmaxyx()[0] - 3, 1)
+
+    # --- liste : navigation
+    def a_bas(self):
+        self.etat.bouger(1)
+        self.suite_si_besoin()
+
+    def a_haut(self):
+        self.etat.bouger(-1)
+
+    def a_demi_bas(self):
+        self.etat.bouger(max(1, self.hauteur_utile() // 2))
+        self.suite_si_besoin()
+
+    def a_demi_haut(self):
+        self.etat.bouger(-max(1, self.hauteur_utile() // 2))
+
+    def a_page_bas(self):
+        self.etat.bouger(max(1, self.hauteur_utile() - 1))
+        self.suite_si_besoin()
+
+    def a_page_haut(self):
+        self.etat.bouger(-max(1, self.hauteur_utile() - 1))
+
+    def a_debut(self):
+        self.etat.aller(False)
+
+    def a_fin(self):
+        self.faire(self.etat.aller, True)
+
+    def a_ouvrir(self):
+        if self.etat.courante() and self.faire(self.etat.ouvrir_fiche):
+            self.mode, self.defilement = "fiche", 0
+
+    # --- liste : ajouter, filtrer, autres pages
+    def a_ajouter(self):
+        titre = self.saisir("Nouvelle tâche : ")
+        if titre is not None:
+            self.faire(self.etat.ajouter, titre)
+
+    def a_capturer(self):
+        texte = self.saisir("Capturer (une idée à trier plus tard) : ")
+        if texte is not None:
+            self.faire(self.etat.capturer, texte)
+
+    def a_boite(self):
+        self.faire(self.etat.basculer_boite)
+
+    def a_recharger(self):
+        self.charger()
+        self.etat.dire("Liste rechargée.", "info")
+
+    def a_chercher(self):
+        texte = self.saisir("Rechercher : ", self.etat.recherche)
+        if texte is not None:
+            self.faire(self.etat.definir_recherche, texte)
+
+    def a_filtrer_tag(self):
+        texte = self.saisir("Tag : ", self.etat.tag)
+        if texte is not None:
+            self.faire(self.etat.definir_tag, texte)
+
+    def a_filtrer_statut(self):
+        self.faire(self.etat.cycler_statut)
+
+    def a_filtrer_priorite(self):
+        self.faire(self.etat.cycler_prio)
+
+    def a_trier_liste(self):
+        self.faire(self.etat.cycler_tri)
+
+    def a_reinitialiser(self):
+        self.faire(self.etat.reinitialiser_filtres)
+
+    def a_projet(self):
+        e = self.etat
+        noms = [p["projet"] + f"  ({p['a_faire']} à faire)" + (f" {p['description']}" if p.get("description") else "") for p in e.projets]
+        choix = self.choisir("Projet", noms) if noms else None
+        if choix:
+            self.faire(e.changer_projet, choix.split("  (")[0])
+
+    def a_agenda(self):
+        ag = self.faire(self.etat.agenda, 7)
+        if ag:
+            self.ouvrir_page("agenda", lignes_agenda(ag, self.scr.getmaxyx()[1] - 2, datetime.date.today().isoformat()))
+
+    def a_statistiques(self):
+        st = self.faire(self.etat.stats)
+        if st:
+            self.ouvrir_page("statistiques", lignes_stats(st, self.scr.getmaxyx()[1] - 2))
+
+    def a_quitter(self):
+        return False
+
+    # --- liste et fiche : agir sur la tâche
+    def a_terminer(self):
+        e = self.etat
+        if not self.faire(e.basculer_termine) and e.refus_etapes and self.confirmer("Des étapes restent à cocher. Terminer quand même ?"):
+            self.faire(e.basculer_termine, True)
+
+    def a_demarrer(self):
+        self.faire(self.etat.basculer_demarrage)
+
+    def a_arreter(self):
+        if self.tache_cible():
+            self.faire(self.etat.annuler_demarrage)
+
+    def a_annuler_tache(self):
+        t = self.tache_cible()
+        if not t:
+            return
+        if etat_de(t) in ("done", "cancelled"):
+            self.etat.dire("Tâche déjà fermée.", "info")
+        elif self.confirmer(f"Annuler « {tronquer(t['titre'], 40)} » (fermée sans être faite) ?"):
+            motif = self.saisir("Motif (facultatif) : ")
+            if motif is not None:
+                self.faire(self.etat.annuler_tache, motif)
+
+    def a_noter_temps(self):
+        if not self.tache_cible():
+            return
+        temps_passe = self.saisir("Temps passé (45m, 1h30) : ")
+        if temps_passe and temps_passe.strip():
+            note = self.saisir("Ce qui a été fait (facultatif) : ")
+            if note is not None:
+                reste = self.saisir("Nouveau reste à faire (vide = inchangé) : ")
+                if reste is not None:
+                    self.faire(self.etat.noter_temps, temps_passe, note, reste)
+
+    def a_saisir_reste(self):
+        t = self.tache_cible()
+        if not t:
+            return
+        actuel = t.get("reste")
+        reste = self.saisir("Reste à faire (45m, 2h, 0m) : ", duree(actuel) if actuel is not None else "")
+        if reste and reste.strip():
+            self.faire(self.etat.saisir_reste, reste)
+
+    def a_reporter(self):
+        if not self.tache_cible():
+            return
+        to = self.saisir("Reporter à (date) : ")
+        if to and to.strip():
+            self.faire(self.etat.action, "postpone", {"to": to.strip()})
+
+    def a_deplacer(self):
+        e = self.etat
+        if not self.tache_cible():
+            return
+        autres = [p["projet"] for p in e.projets if p["projet"] != e.nom_projet()]
+        if not autres:
+            e.dire("Aucun autre projet.", "info")
+            return
+        cible = self.choisir("Déplacer vers le projet…", autres)
+        if cible:
+            self.faire(e.action, "move", {"to": cible})
+
+    def a_supprimer(self):
+        t = self.tache_cible()
+        if t and self.confirmer(f"Supprimer « {tronquer(t['titre'], 40)} » ?"):
+            self.faire(self.etat.supprimer)
+            if not self.etat.fiche:
+                self.mode = "liste"
+
+    def a_trier(self):
+        if self.tache_cible():
+            self.faire(self.etat.trier)
+
+    def a_modifier_titre(self):
+        t = self.tache_cible()
+        if not t:
+            return
+        titre = self.saisir("Titre : ", t["titre"])
+        if titre is not None and titre.strip() and titre != t["titre"]:
+            self.faire(self.etat.modifier, {"titre": titre.strip()})
+
+    def a_noter(self):
+        if not self.tache_cible():
+            return
+        texte = self.saisir("Note : ")
+        if texte is not None:
+            self.faire(self.etat.noter, texte)
+
+    def a_changer_priorite(self):
+        if self.tache_cible():
+            self.faire(self.etat.changer_priorite)
+
+    # --- fiche : champs
+    def _modifier_champ(self, invite, champ, vide=None):
+        """Saisie d'un champ de la fiche, pré-remplie ; n'écrit que si la valeur change (`vide` : valeur envoyée pour un texte vide)."""
+        actuel = self.etat.fiche.get(champ) or ""
+        texte = self.saisir(invite, actuel)
+        if texte is not None and texte.strip() != actuel.strip():
+            self.faire(self.etat.modifier, {champ: texte.strip() or vide})
+
+    def a_modifier_description(self):
+        t = self.etat.fiche
+        texte = self.saisir("Description : ", t.get("description", ""))
+        if texte is not None and texte != t.get("description", ""):
+            self.faire(self.etat.modifier, {"description": texte})
+
+    def a_modifier_echeance(self):
+        self._modifier_champ("Échéance (vide = aucune) : ", "date_echeance")
+
+    def a_modifier_debut(self):
+        self._modifier_champ("Masquée jusqu'au (vide = aucune date de début) : ", "date_debut")
+
+    def a_modifier_tags(self):
+        texte = self.saisir("Tags (séparés par des virgules) : ", ", ".join(self.etat.fiche.get("tags", [])))
+        if texte is not None:
+            self.faire(self.etat.modifier, {"tags": [x.strip() for x in texte.split(",") if x.strip()]})
+
+    def a_modifier_estimation(self):
+        t = self.etat.fiche
+        actuel = duree(t.get("estimation")) if t.get("estimation") else ""
+        texte = self.saisir("Temps estimé (45m, 2h, 1h30 ; vide = aucun) : ", actuel)
+        if texte is not None and texte.strip() != actuel:
+            self.faire(self.etat.estimer, texte)
+
+    def a_relire_fiche(self):
+        self.faire(self.etat.ouvrir_fiche, self.etat.fiche["id"])
+
+    def a_historique(self):
+        if self.faire(self.etat.ouvrir_historique):
+            self.mode, self.defilement = "historique", 0
+
+    def a_retour_liste(self):
+        if self.etat.fiche:
+            self.etat.fermer_fiche()
+        self.mode = "liste"
+
+    # --- fiche : étapes
+    def a_etape_precedente(self):
+        self.etat.bouger_etape(-1)
+        self.suivre_etape = True
+
+    def a_etape_suivante(self):
+        self.etat.bouger_etape(1)
+        self.suivre_etape = True
+
+    def a_cocher_etape(self):
+        self.faire(self.etat.basculer_etape)
+        self.suivre_etape = True
+
+    def a_ajouter_etape(self):
+        if len(self.etat.etapes()) >= 20:
+            self.etat.dire("Limite atteinte : 20 étapes par tâche.", "info")
+            return
+        texte = self.saisir("Nouvelle étape : ")
+        if texte is not None:
+            self.faire(self.etat.ajouter_etape, texte)
             self.suivre_etape = True
-        elif c == " ":
-            self.faire(e.basculer_etape)
-            self.suivre_etape = True
-        elif c == "+":
-            if len(e.etapes()) >= 20:
-                e.dire("Limite atteinte : 20 étapes par tâche.", "info")
-            else:
-                texte = self.saisir("Nouvelle étape : ")
-                if texte is not None:
-                    self.faire(e.ajouter_etape, texte)
-                    self.suivre_etape = True
-        elif c == "E" and e.etapes():
+
+    def a_modifier_etape(self):
+        e = self.etat
+        if e.etapes():
             texte = self.saisir("Texte de l'étape : ", e.etapes()[e.etape]["texte"])
             if texte is not None and texte != e.etapes()[e.etape]["texte"]:
                 self.faire(e.modifier_etape, texte)
-        elif c in ("<", ">"):
-            self.faire(e.deplacer_etape, -1 if c == "<" else 1)
-            self.suivre_etape = True
-        elif c == "X" and e.etapes():
-            if self.confirmer(f"Supprimer l'étape « {tronquer(e.etapes()[e.etape]['texte'], 40)} » ?"):
-                self.faire(e.supprimer_etape)
-        else:
-            self.commande_commune(c)
-        if self.mode == "fiche" and not e.fiche:             # fiche fermée par un déplacement ou une suppression
-            self.mode = "liste"
-        return True
 
-    def touche_historique(self, c):
+    def a_monter_etape(self):
+        self.faire(self.etat.deplacer_etape, -1)
+        self.suivre_etape = True
+
+    def a_descendre_etape(self):
+        self.faire(self.etat.deplacer_etape, 1)
+        self.suivre_etape = True
+
+    def a_supprimer_etape(self):
         e = self.etat
-        if c in ("\x1b", "q", "h", curses.KEY_LEFT):
-            self.mode = "fiche"
-        elif c in ("j", curses.KEY_DOWN):
-            e.bouger_version(1)
-        elif c in ("k", curses.KEY_UP):
-            e.bouger_version(-1)
-        elif c == "R":
-            v = e.version_choisie()
-            if e.version_sel == 0:
-                e.dire("Choisissez une version antérieure à l'état actuel.", "info")
-            elif v and self.confirmer(f"Restaurer la version {v['n']} ?") and self.faire(e.restaurer_version):
-                self.mode = "fiche"
-        return True
+        if e.etapes() and self.confirmer(f"Supprimer l'étape « {tronquer(e.etapes()[e.etape]['texte'], 40)} » ?"):
+            self.faire(e.supprimer_etape)
 
-    def touche_page(self, c):
-        if c in ("\x1b", "q", "h", curses.KEY_LEFT):
-            self.mode = "liste"
-        elif c in ("j", curses.KEY_DOWN):
-            self.defilement += 1
-        elif c in ("k", curses.KEY_UP):
-            self.defilement = max(0, self.defilement - 1)
-        elif c == curses.KEY_NPAGE:
-            self.defilement += self.scr.getmaxyx()[0] - 4
-        elif c == curses.KEY_PPAGE:
-            self.defilement = max(0, self.defilement - (self.scr.getmaxyx()[0] - 4))
-        return True
+    # --- historique
+    def a_version_suivante(self):
+        self.etat.bouger_version(1)
+
+    def a_version_precedente(self):
+        self.etat.bouger_version(-1)
+
+    def a_restaurer(self):
+        e = self.etat
+        v = e.version_choisie()
+        if e.version_sel == 0:
+            e.dire("Choisissez une version antérieure à l'état actuel.", "info")
+        elif v and self.confirmer(f"Restaurer la version {v['n']} ?") and self.faire(e.restaurer_version):
+            self.mode = "fiche"
+
+    def a_retour_fiche(self):
+        self.mode = "fiche"
+
+    # --- fiche, pages et aide : défilement
+    def a_defiler_bas(self):
+        self.defilement += 1
+
+    def a_defiler_haut(self):
+        self.defilement = max(0, self.defilement - 1)
+
+    def a_defiler_demi_bas(self):
+        self.defilement += max(1, self.hauteur_utile() // 2)
+
+    def a_defiler_demi_haut(self):
+        self.defilement = max(0, self.defilement - max(1, self.hauteur_utile() // 2))
+
+    def a_defiler_page_bas(self):
+        self.defilement += max(1, self.hauteur_utile() - 1)
+
+    def a_defiler_page_haut(self):
+        self.defilement = max(0, self.defilement - max(1, self.hauteur_utile() - 1))
+
+    def a_defiler_debut(self):
+        self.defilement = 0
+
+    def a_defiler_fin(self):
+        self.defilement = 10 ** 9                            # ramené à la dernière position possible au dessin
+
+    # --- aide
+    def a_aide(self):
+        """Ouvre l'aide de l'écran courant (générée depuis la table des raccourcis)."""
+        self.mode_avant, self.defilement_avant = self.mode, self.defilement
+        titre = "aide · " + tui_raccourcis.NOMS_ECRANS[self.mode]
+        self.ouvrir_page(titre, lignes_aide(self.mode, self.scr.getmaxyx()[1] - 2))
+        self.mode = "aide"
+
+    def a_fermer_aide(self):
+        self.mode, self.defilement = self.mode_avant or "liste", self.defilement_avant
 
     # ------------------------------------------------------------------ mises à jour en direct
     def surveiller(self):
@@ -799,15 +933,8 @@ class Ecran:
                 continue
             self.etat.message = ("", "")
             try:
-                if self.mode == "liste":
-                    if not self.touche_liste(c):
-                        return
-                elif self.mode == "fiche":
-                    self.touche_fiche(c)
-                elif self.mode == "historique":
-                    self.touche_historique(c)
-                else:
-                    self.touche_page(c)
+                if not self.touche(c):
+                    return
             except ErreurClient as e:
                 self.etat.dire(e.message, "erreur")
 
