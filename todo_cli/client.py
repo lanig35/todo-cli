@@ -47,6 +47,7 @@ class Client:
         self.session = session or self.requests.Session()
         self.session.headers["Authorization"] = f"Bearer {jeton}"
         self.session.headers["Accept"] = "application/json"
+        self.acces = None                                    # « full » ou « read » : niveau du jeton, d'après X-Todo-Access (4.84.0)
 
     # ------------------------------------------------------------------ bas niveau
     def _appel(self, methode, chemin, projet=None, params=None, corps=None, etag=None, delai=None):
@@ -72,7 +73,13 @@ class Client:
             erreur = (donnees or {}).get("error", {}) if isinstance(donnees, dict) else {}
             raise ErreurClient(r.status_code, erreur.get("code", "http_error"),
                                erreur.get("message") or f"erreur HTTP {r.status_code}", r.headers.get("ETag"))
+        self.acces = r.headers.get("X-Todo-Access") or self.acces
         return donnees, r.headers
+
+    @property
+    def lecture_seule(self):
+        """Vrai si le serveur a dit que ce jeton ne permet que la lecture (inconnu tant qu'aucune lecture n'a réussi)."""
+        return self.acces == "read"
 
     # ------------------------------------------------------------------ lecture
     def sante(self):
@@ -248,6 +255,19 @@ class Client:
         """Reste à faire (minutes ou "1h" ; 0 quand il ne reste rien), gardé dans l'historique (burn-down)."""
         return self._tache_ecrite(*self._appel("PUT", f"/tasks/{id_}/remaining", projet, corps={"reste": reste}, etag=etag))
 
+    # ------------------------------------------------------------------ annuler (4.84.0)
+    def derniere_modification(self, projet=None):
+        """(last_seq, dernière entrée du journal des changements) du projet, ou (0, None) si le journal est vide."""
+        n = self.changements("now", projet)["last_seq"]
+        if not n:
+            return 0, None
+        entrees = self.changements(n - 1, projet, limit=1)["results"]
+        return n, (entrees[0] if entrees else None)
+
+    def annuler(self, last_seq, projet=None):
+        """`todo undo` : annule la dernière modification du projet si le journal n'a pas avancé depuis `last_seq` (sinon 412)."""
+        return self._appel("POST", "/undo", projet, corps={"last_seq": last_seq})[0]
+
     # ------------------------------------------------------------------ notes et pièces jointes : `numero` = 1 pour la première (4.83.0)
     def modifier_note(self, id_, numero, texte, projet=None, etag=None):
         """Corrige le texte de la note n° `numero` (sa date est gardée) ; 500 caractères au plus, retours à la ligne réduits."""
@@ -297,6 +317,7 @@ class Client:
             erreur = (donnees or {}).get("error", {}) if isinstance(donnees, dict) else {}
             raise ErreurClient(r.status_code, erreur.get("code", "http_error"), erreur.get("message") or f"erreur HTTP {r.status_code}",
                                r.headers.get("ETag"))
+        self.acces = r.headers.get("X-Todo-Access") or self.acces
         return donnees, r.headers.get("ETag")
 
     # ------------------------------------------------------------------ étapes (checklist) : `etape` = numéro (1…) ou identifiant (`s3`)

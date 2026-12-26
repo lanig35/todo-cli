@@ -45,7 +45,7 @@ def test_une_touche_une_seule_action_par_ecran(ecran):
 def test_chaque_ecran_a_une_aide_ou_s_en_ferme(ecran):
     actions = {r.action for r in actives(ecran)}
     assert ("aide" in actions) != (ecran == "aide")
-    assert "fermer_aide" in actions or ecran != "aide"
+    assert "fermer_page" in actions or ecran not in ("aide", "journal")      # aide et journal se referment (pile d'écrans)
 
 
 def test_noms_des_touches_speciales_connus():

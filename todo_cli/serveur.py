@@ -9,7 +9,8 @@ n'en a pas besoin, ce module n'est importé que par `todo serve`.
 
 Sécurité : un jeton est obligatoire (`[server] token` ou TODO_SERVER_TOKEN), envoyé dans `Authorization: Bearer …` ;
 seul `GET /api/v1/health` en est dispensé. Un second jeton facultatif, `[server] read_token`, ne permet que les lectures (GET) :
-toute écriture est refusée (403 `read_only_token`). L'en-tête facultatif `X-Todo-Via: mcp` (minuscules, chiffres, - et _) indique
+toute écriture est refusée (403 `read_only_token`). Chaque réponse authentifiée porte `X-Todo-Access: full` ou `read` (4.84.0) : le niveau du
+jeton utilisé, pour qu'un client (la TUI) sache dès sa première lecture s'il pourra écrire. L'en-tête facultatif `X-Todo-Via: mcp` (minuscules, chiffres, - et _) indique
 quel client écrit : il est transmis au CLI (TODO_VIA) et noté dans l'historique des tâches et le journal. Aucune requête n'est interprétée par un shell : le sous-processus reçoit une
 liste d'arguments, les valeurs prennent la forme `--option=valeur` (une valeur ne peut jamais passer pour une option) et
 les identifiants et noms de projet sont validés.
@@ -504,6 +505,8 @@ def creer_application(token=None, delai=None, taille_max=None, web=None, jeton_l
         Seulement pour une requête authentifiée (jeton de l'API ou session web) : un inconnu ne doit pas pouvoir mesurer le
         serveur. Jamais sur un flux (SSE) : ses en-têtes partent avant la fin du travail. Les noms ne portent que la commande,
         jamais ses arguments (`nom_commande`)."""
+        if request.environ.get("todo.authentifie"):          # niveau du jeton (4.84.0) : un client sait d'emblée s'il peut écrire
+            reponse.headers["X-Todo-Access"] = "read" if request.environ.get("todo.lecture_seule") else "full"
         appels = getattr(moteur.contexte, "mesures", None) or []
         debut = getattr(moteur.contexte, "debut", None)
         moteur.contexte.mesures = None
