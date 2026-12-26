@@ -87,6 +87,12 @@ ECRANS = {
         _r("a", "ajouter", "ajouter (saisie rapide : « Appeler Paul demain !high #pro »)", "Ajouter", "a ajouter", 1),
         _r("i", "capturer", "capturer dans la boîte : une idée à trier plus tard (même saisie rapide)", "Ajouter", "i capturer"),
         _r("I", "boite", "afficher la boîte (tâches à trier, la plus ancienne d'abord) / revenir aux tâches", "Ajouter", "I boîte"),
+        _r("Espace", "cocher", "cocher / décocher la tâche (● en début de ligne)", "Sélection", "Espace cocher"),
+        _r("*", "tout_cocher", "cocher toutes les tâches chargées, ou tout décocher", "Sélection"),
+        _r("Esc", "vider_selection", "décocher toutes les tâches", "Sélection"),
+        _r("#", "tags_lot", "ajouter ou retirer un tag : aux tâches cochées, sinon à la tâche choisie", "Sélection"),
+        _r(("cochées",), None, "avec des tâches cochées (« n cochées » dans la barre de titre), d s z C p m x v et ! agissent sur toutes, "
+           "après confirmation, en un seul appel au serveur ; u annule le tout (sauf un déplacement vers un autre projet)", "Sélection"),
         *COMMUN_AGIR,
         _r("e", "modifier_titre", "modifier le titre", MODIFIER, "e titre"),
         *COMMUN_MODIFIER,
