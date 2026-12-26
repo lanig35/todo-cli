@@ -93,10 +93,15 @@ ECRANS = {
         _r("/", "chercher", "rechercher", "Filtres", "/ chercher", 1),
         _r("t", "filtrer_tag", "filtrer par tag", "Filtres"),
         _r("f", "filtrer_statut", "statut : à faire, en cours, suspendues, terminées, annulées, toutes", "Filtres"),
-        _r("F", "filtrer_priorite", "priorité", "Filtres"),
+        _r("F", "filtres", "panneau des filtres : état, priorité, échéance (en retard, aujourd'hui, 7 jours, sans), bloquées / prêtes, "
+           "tag, recherche — appliqués ensemble à la fermeture", "Filtres", "F filtres"),
         _r("o", "trier_liste", "ordre de tri", "Filtres"),
         _r("c", "reinitialiser", "réinitialiser les filtres", "Filtres"),
         _r("P", "projet", "changer de projet", "Filtres", "P projet"),
+        _r("V", "vue_groupee", "liste simple / groupée par échéance (en retard, aujourd'hui, demain, cette semaine, plus tard, sans) ; "
+           "charge toute la liste", "Vues", "V par échéance"),
+        _r("b", "tableau", "tableau : une colonne par état (à faire, en cours, suspendues… selon le filtre d'état), comme le web",
+           "Vues", "b tableau"),
         _r("g", "agenda", "agenda des 7 prochains jours", "Autres"),
         _r("S", "statistiques", "statistiques", "Autres"),
         _r("r", "recharger", "recharger la liste", "Autres"),
@@ -142,6 +147,35 @@ ECRANS = {
         AIDE,
         _r("Esc q h ←", "retour_liste", "retour à la liste", "Autres", "Esc retour", 0),
     ],
+    "tableau": [                                             # 4.85.0 : une colonne par état
+        _r("h ←", "colonne_gauche", "colonne de gauche", "Naviguer", "h/l colonne", 1),
+        _r("l →", "colonne_droite", "colonne de droite", "Naviguer"),
+        _r("j ↓", "carte_bas", "tâche suivante dans la colonne", "Naviguer", "j/k tâche", 1),
+        _r("k ↑", "carte_haut", "tâche précédente", "Naviguer"),
+        _r("Home", "carte_debut", "première tâche de la colonne", "Naviguer"),
+        _r("G End", "carte_fin", "dernière tâche de la colonne", "Naviguer"),
+        _r("Entrée", "ouvrir_carte", "ouvrir la fiche (Esc y revient au tableau)", "Naviguer", "Entrée fiche", 1),
+        _r("<", "deplacer_gauche", "passer la tâche dans la colonne de gauche (arrêter, reprendre…)", "Déplacer", "< > déplacer", 1),
+        _r(">", "deplacer_droite", "passer la tâche dans la colonne de droite (démarrer, suspendre, terminer…)", "Déplacer"),
+        *COMMUN_AGIR,
+        _r("e", "modifier_titre", "modifier le titre", MODIFIER),
+        *COMMUN_MODIFIER,
+        _r("r", "recharger", "recharger", "Autres"),
+        ANNULER,
+        JOURNAL,
+        AIDE,
+        _r("b Esc q", "fermer_tableau", "retour à la liste", "Autres", "b retour", 0),
+    ],
+    "filtres": [                                             # 4.85.0 : panneau des filtres
+        _r("j ↓", "filtre_suivant", "filtre suivant", "Naviguer", "j/k filtre", 1),
+        _r("k ↑", "filtre_precedent", "filtre précédent", "Naviguer"),
+        _r("Entrée Espace l →", "changer_filtre", "valeur suivante (tag et recherche : saisie)", "Changer", "Entrée changer", 1),
+        _r("h ←", "filtre_arriere", "valeur précédente", "Changer"),
+        _r("c", "effacer_filtres", "tout effacer (sauf le tri)", "Changer", "c effacer"),
+        AIDE,
+        _r("Esc q F", "fermer_filtres", "appliquer les filtres et revenir à la liste", "Autres", "Esc appliquer", 0),
+        _r("x", "abandonner_filtres", "revenir à la liste sans rien changer", "Autres", "x abandonner"),
+    ],
     "historique": [
         _r("j ↓", "version_suivante", "version plus ancienne", "Naviguer", "j/k version", 1),
         _r("k ↑", "version_precedente", "version plus récente", "Naviguer"),
@@ -168,7 +202,8 @@ ECRANS = {
 }
 
 NOMS_ECRANS = {"liste": "liste des tâches", "fiche": "fiche d'une tâche", "historique": "historique d'une tâche",
-               "page": "agenda et statistiques", "aide": "aide", "journal": "journal des erreurs"}
+               "page": "agenda et statistiques", "aide": "aide", "journal": "journal des erreurs",
+               "tableau": "tableau par état", "filtres": "panneau des filtres"}
 
 
 def trouver(ecran, touche):
