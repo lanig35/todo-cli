@@ -19,6 +19,50 @@ def etat_de(t):
     return t.get("etat") or ("done" if t.get("statut") != "A FAIRE" else "doing" if t.get("demarree") else "todo")
 
 
+ECHEANCES = ("", "overdue", "today", "week", "none")       # filtre d'échéance du panneau des filtres (4.85.0)
+LIBELLES_ECHEANCE = {"": "toutes", "overdue": "en retard", "today": "aujourd'hui", "week": "d'ici 7 jours", "none": "sans échéance"}
+BLOCAGES = ("", "blocked", "ready")
+LIBELLES_BLOCAGE = {"": "toutes", "blocked": "bloquées", "ready": "prêtes"}
+LIBELLES_PRIO = {"": "toutes", "high": "haute", "medium": "moyenne", "low": "basse"}
+GROUPES = ("En retard", "Aujourd'hui", "Demain", "Cette semaine", "Plus tard", "Sans échéance")     # vue groupée par échéance
+COLONNES = ("todo", "doing", "paused", "done", "cancelled")                                       # tableau, de gauche à droite
+LIBELLES_COLONNE = {"todo": "À faire", "doing": "En cours", "paused": "Suspendues", "done": "Terminées", "cancelled": "Annulées"}
+PASSAGES = {("todo", "doing"): "start", ("doing", "todo"): "unstart", ("doing", "paused"): "pause", ("paused", "doing"): "resume",
+            ("paused", "done"): "done", ("done", "paused"): None, ("done", "cancelled"): None, ("cancelled", "done"): None}
+
+
+def groupe_echeance(t, aujourdhui):
+    """Index dans GROUPES de la tâche `t` (aujourdhui : datetime.date)."""
+    import datetime
+    d = (t.get("date_echeance") or "")[:10]
+    if not d:
+        return 5
+    try:
+        jour = datetime.date.fromisoformat(d)
+    except ValueError:
+        return 5
+    ecart = (jour - aujourdhui).days
+    return 0 if ecart < 0 else 1 if ecart == 0 else 2 if ecart == 1 else 3 if ecart <= 7 else 4
+
+
+def colonnes_tableau(taches, statut):
+    """[(état, [index dans `taches`])] des colonnes du tableau, d'après le filtre d'état de la liste."""
+    if statut in ("doing", "paused", "cancelled"):
+        etats = (statut,)
+    elif statut == "todo":
+        etats = ("todo", "doing", "paused")
+    elif statut == "done":
+        etats = ("done", "cancelled")
+    else:
+        etats = COLONNES
+    return [(x, [i for i, t in enumerate(taches) if etat_de(t) == x]) for x in etats]
+
+
+def passage(depuis, vers):
+    """Action de l'API pour faire passer une tâche d'une colonne du tableau à l'autre ; None si ce passage n'existe pas."""
+    return PASSAGES.get((depuis, vers))
+
+
 LIBELLES_CHANGEMENT = {"add": "ajout", "edit": "modification", "done": "tâche terminée", "undone": "tâche rouverte",
                        "remove": "suppression", "undo": "annulation", "move": "déplacement", "restore": "restauration",
                        "archive": "archivage", "unarchive": "sortie de l'archive"}
@@ -61,6 +105,9 @@ class Etat:
         self.etape = 0                         # étape sélectionnée dans la fiche (index dans `fiche["etapes"]`)
         self.refus_etapes = False              # `done` refusé à cause d'étapes ouvertes : l'écran peut proposer de forcer
         self.message = ("", "")
+        self.echeance, self.blocage = "", ""   # filtres du panneau (4.85.0)
+        self.groupee = False                   # vue groupée par échéance
+        self.tout = False                      # charger toute la liste d'un coup (vue groupée, tableau)
         self.journal = []                      # erreurs depuis le lancement, la plus récente d'abord (50 au plus) — 4.84.0
         self.non_lues = 0                      # erreurs arrivées depuis la dernière ouverture du journal
         self.versions = []                     # historique de la fiche ouverte, la plus récente d'abord
@@ -161,7 +208,15 @@ class Etat:
 
     def filtres(self):
         statut = {"status": "", "state": self.statut} if self.statut in ETATS_FINS else {"status": self.statut}
-        return {**statut, "search": self.recherche, "tag": self.tag, "prio": self.prio, "sort": self.tri}
+        f = {**statut, "search": self.recherche, "tag": self.tag, "prio": self.prio, "sort": self.tri}
+        if self.echeance == "week":
+            import datetime
+            f["due_before"] = (datetime.date.today() + datetime.timedelta(days=8)).isoformat()
+        elif self.echeance:
+            f[{"overdue": "overdue", "today": "today", "none": "no_due"}[self.echeance]] = "1"
+        if self.blocage:
+            f[self.blocage] = "1"
+        return f
 
     def libelle_filtres(self):
         if self.boite:
@@ -173,6 +228,12 @@ class Etat:
             parties.append(f"#{self.tag}")
         if self.prio:
             parties.append(f"prio {self.prio}")
+        if self.echeance:
+            parties.append(LIBELLES_ECHEANCE[self.echeance])
+        if self.blocage:
+            parties.append(LIBELLES_BLOCAGE[self.blocage])
+        if self.groupee:
+            parties.append("par échéance")
         if self.tri:
             parties.append(f"tri {LIBELLES_TRI[self.tri]}")
         return " · ".join(parties)
@@ -192,13 +253,17 @@ class Etat:
             taches, ok = self._essayer(lambda: self.client.boite(self.projet))
             total = len(taches or [])
         else:
-            limite = max(self.bloc, self.charges) if self.bloc else None
+            limite = max(self.bloc, self.charges) if self.bloc and not self.tout else None
             page, ok = self._essayer(lambda: self.client.taches_page(self.projet, limit=limite, **self.filtres()))
             if not ok:
                 return False
             taches, total = page
         if not ok:
             return False
+        if self.groupee:                                    # vue groupée : la liste suit l'ordre des groupes (tri stable)
+            import datetime
+            aujourdhui = datetime.date.today()
+            taches = sorted(taches, key=lambda t: groupe_echeance(t, aujourdhui))
         self.taches, self.total, self.charges = taches, total, len(taches)
         self.sel = next((i for i, t in enumerate(taches) if t["id"] == garder), min(self.sel, max(len(taches) - 1, 0)))
         donnees, ok = self._essayer(self.client.projets)
@@ -241,6 +306,37 @@ class Etat:
             self.charger_suite(tout=True)          # « fin » = vraiment la dernière tâche, pas celle du bloc chargé
         self.sel = max(len(self.taches) - 1, 0) if fin else 0
 
+    def basculer_groupee(self):
+        """V : liste simple / groupée par échéance (toute la liste est alors chargée, pour que les groupes soient justes)."""
+        self.groupee = not self.groupee
+        self.tout = self.groupee
+        self.charges = 0
+        return self.charger()
+
+    def appliquer_filtres(self, statut, prio, echeance, blocage, tag, recherche):
+        """Panneau des filtres : tout d'un coup, une seule relecture."""
+        self.statut, self.prio, self.echeance, self.blocage = statut, prio, echeance, blocage
+        self.tag, self.recherche = tag.strip().lstrip("#"), recherche.strip()
+        self.charges = 0
+        return self.charger()
+
+    def deplacer_vers(self, vers):
+        """Tableau : fait passer la tâche sélectionnée dans la colonne `vers` (démarrer, suspendre, reprendre…)."""
+        t = self.courante()
+        if not t:
+            return False
+        depuis = etat_de(t)
+        nom = passage(depuis, vers)
+        if not nom:
+            conseil = {("todo", "paused"): "démarrez-la d'abord (s)", ("paused", "todo"): "reprenez-la (s), puis arrêtez (z)",
+                       ("done", "paused"): "rouvrez-la d'abord (d)", ("done", "cancelled"): "rouvrez-la (d), puis annulez (C)",
+                       ("cancelled", "done"): "rouvrez-la (d), puis terminez (d)"}.get((depuis, vers), "utilisez d, s, z ou C")
+            self.dire(f"Pas de passage direct de « {LIBELLES_COLONNE[depuis]} » à « {LIBELLES_COLONNE[vers]} » : {conseil}.", "info")
+            return False
+        if nom == "done":
+            return self.basculer_termine()
+        return self.action(nom)
+
     def cycler_statut(self):
         self.statut = STATUTS[(STATUTS.index(self.statut) + 1) % len(STATUTS)]
         self.charges = 0
@@ -268,6 +364,7 @@ class Etat:
         return self.charger()
 
     def reinitialiser_filtres(self):
+        self.echeance = self.blocage = ""
         self.statut, self.recherche, self.tag, self.prio, self.tri = "todo", "", "", "", ""
         self.charges = 0
         return self.charger()

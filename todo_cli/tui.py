@@ -20,7 +20,8 @@ import unicodedata
 from . import reglages, sources, tui_raccourcis
 from .client import ErreurClient, depuis_reglages
 from .temps import lisible as duree
-from .tui_modele import Etat, etat_de, expliquer
+from .tui_modele import (BLOCAGES, ECHEANCES, GROUPES, LIBELLES_BLOCAGE, LIBELLES_COLONNE, LIBELLES_ECHEANCE, LIBELLES_PRIO, LIBELLES_STATUT,
+                         STATUTS, Etat, colonnes_tableau, etat_de, expliquer, groupe_echeance)
 
 # ---------------------------------------------------------------------- mise en page (fonctions pures)
 def largeur(texte):
@@ -304,6 +305,38 @@ def lignes_aide(ecran, n):
     return L
 
 
+FILTRES_PANNEAU = (                                          # panneau des filtres (4.85.0) : (clé, nom, valeurs ou None = saisie, libellés)
+    ("statut", "État", STATUTS, LIBELLES_STATUT),
+    ("prio", "Priorité", ("", "high", "medium", "low"), LIBELLES_PRIO),
+    ("echeance", "Échéance", ECHEANCES, LIBELLES_ECHEANCE),
+    ("blocage", "Dépendances", BLOCAGES, LIBELLES_BLOCAGE),
+    ("tag", "Tag", None, None),
+    ("recherche", "Recherche", None, None),
+)
+
+
+def lignes_groupees(taches, aujourdhui):
+    """Lignes de la vue groupée : [("groupe", index du groupe, nombre) ou ("tache", index dans taches)], dans l'ordre de `taches`."""
+    jour = datetime.date.fromisoformat(aujourdhui)
+    groupes = [groupe_echeance(t, jour) for t in taches]
+    L, precedent = [], None
+    for i, g in enumerate(groupes):
+        if g != precedent:
+            L.append(("groupe", g, groupes.count(g)))
+            precedent = g
+        L.append(("tache", i))
+    return L
+
+
+def carte_tableau(t, n, aujourdhui):
+    """(texte, style) d'une tâche dans une colonne du tableau : priorité, titre, échéance."""
+    echeance = (t.get("date_echeance") or "")[:10]
+    marque = "!" if t.get("priorite") == "high" else "·" if t.get("priorite") == "low" else " "
+    fin = f" {echeance[5:]}" if echeance else ""
+    texte = f"{marque} {tronquer(t['titre'], max(n - 2 - len(fin), 4))}{fin}"
+    return texte, "rouge" if echeance and echeance < aujourdhui and etat_de(t) not in ("done", "cancelled") else "normal"
+
+
 def lignes_journal(journal, n):
     """[(texte, style)] du journal des erreurs (la plus récente d'abord) — 4.84.0."""
     if not journal:
@@ -383,6 +416,9 @@ class Ecran:
         self.titre_page = ""
         self.attente = ""
         self.suivre_etape = False                            # fiche : faire défiler jusqu'à l'étape sélectionnée
+        self.panneau, self.ligne_panneau = {}, 0              # panneau des filtres (4.85.0)
+        self.carte_id, self.colonne, self.ligne_colonne = None, 0, {}   # tableau : tâche et colonne choisies
+        self.retour_fiche = "liste"                          # écran où ramène Esc depuis la fiche (liste ou tableau)
         self.pile = []                                       # écrans sous l'aide et le journal : (mode, défilement, titre, page)
         self.elements = []                                   # fiche : lignes dessinées (`elements_fiche`), pour le curseur
         self.curseur, self.curseur_ligne = ("champ", "titre"), 0     # fiche : cible de la ligne choisie, et sa position (repli)
@@ -465,6 +501,8 @@ class Ecran:
         titre = {"liste": f" todo · {e.nom_projet()} · {e.libelle_filtres()} · {self.compte_taches()}",
                  "fiche": f" todo · {e.nom_projet()} · fiche", "page": f" todo · {self.titre_page}",
                  "aide": f" todo · {self.titre_page}", "journal": f" todo · {self.titre_page}",
+                 "tableau": f" todo · {e.nom_projet()} · tableau · {e.libelle_filtres()} · {len(e.taches)} tâche(s)",
+                 "filtres": f" todo · {e.nom_projet()} · filtres",
                  "historique": f" todo · {e.nom_projet()} · historique"}[self.mode]
         droite = indicateurs(e)
         if droite:                                          # à droite : lecture seule, erreurs non lues (4.84.0)
@@ -474,10 +512,15 @@ class Ecran:
         s.attroff(curses.A_REVERSE)
         if self.mode == "liste":
             self.dessiner_liste(h, w)
+        elif self.mode == "tableau":
+            self.dessiner_tableau(h, w)
         else:
             surligne = (-1, -1)
             if self.mode == "historique":
                 lignes = lignes_historique(e.versions, e.version_sel, e.comparer_version(), w - 2)
+            elif self.mode == "filtres":
+                lignes, k = self.lignes_panneau(w - 2)
+                surligne = (k, k)
             elif self.mode == "fiche" and e.fiche:
                 self.elements = elements_fiche(e.fiche, w - 2, e.etape)
                 lignes = [(texte, style) for texte, style, _, _ in self.elements]
@@ -513,15 +556,20 @@ class Ecran:
             self.ecrire(2, 2, "Boîte vide : rien à trier (i : capturer · I : retour aux tâches)." if e.boite
                         else "Aucune tâche (a : ajouter · c : réinitialiser les filtres).", self.styles["dim"])
             return
-        haut, place, dessus, dessous = fenetre(len(e.taches), e.sel, visibles)
         aujourdhui = datetime.date.today().isoformat()
+        lignes = lignes_groupees(e.taches, aujourdhui) if e.groupee else [("tache", i) for i in range(len(e.taches))]
+        rang = next((k for k, x in enumerate(lignes) if x == ("tache", e.sel)), 0)
+        haut, place, dessus, dessous = fenetre(len(lignes), rang, visibles)
         y0 = 1
         if dessus:
             self.ecrire(y0, 2, f"↑ {dessus} au-dessus", self.styles["dim"])
             y0 += 1
-        for i, t in enumerate(e.taches[haut:haut + place]):
-            y = y0 + i
-            choisi = haut + i == e.sel
+        for k, ligne in enumerate(lignes[haut:haut + place]):
+            y = y0 + k
+            if ligne[0] == "groupe":                         # vue groupée : titre du groupe, pas choisissable
+                self.ecrire(y, 1, f"{GROUPES[ligne[1]]} ({ligne[2]})", self.styles["gras"])
+                continue
+            t, choisi = e.taches[ligne[1]], ligne[1] == e.sel
             if choisi:
                 self.ecrire(y, 0, " " * (w - 1), curses.A_REVERSE)
             self.segments(y, 1, ligne_tache(t, w - 2, aujourdhui), curses.A_REVERSE if choisi else 0)
@@ -654,7 +702,7 @@ class Ecran:
             return True
         resultat = getattr(self, "a_" + r.action)()
         if self.mode == "fiche" and not self.etat.fiche:     # fiche fermée par un déplacement ou une suppression
-            self.mode = "liste"
+            self.mode = self.retour_fiche
         return resultat is not False
 
     def hauteur_utile(self):
@@ -691,7 +739,7 @@ class Ecran:
 
     def a_ouvrir(self):
         if self.etat.courante() and self.faire(self.etat.ouvrir_fiche):
-            self.mode, self.defilement = "fiche", 0
+            self.mode, self.defilement, self.retour_fiche = "fiche", 0, "liste"
             self.curseur, self.curseur_ligne = ("champ", "titre"), 0
 
     # --- liste : ajouter, filtrer, autres pages
@@ -724,9 +772,6 @@ class Ecran:
 
     def a_filtrer_statut(self):
         self.faire(self.etat.cycler_statut)
-
-    def a_filtrer_priorite(self):
-        self.faire(self.etat.cycler_prio)
 
     def a_trier_liste(self):
         self.faire(self.etat.cycler_tri)
@@ -890,7 +935,7 @@ class Ecran:
     def a_retour_liste(self):
         if self.etat.fiche:
             self.etat.fermer_fiche()
-        self.mode = "liste"
+        self.mode = self.retour_fiche if self.mode == "fiche" else "liste"
 
     # --- fiche : étapes
     def a_etape_precedente(self):
@@ -1246,6 +1291,199 @@ class Ecran:
             self.mode, self.defilement, self.titre_page, self.page = self.pile.pop()
         else:
             self.mode, self.defilement = "liste", 0
+
+    # --- vues (4.85.0) : liste groupée, tableau par état, panneau des filtres
+    def a_vue_groupee(self):
+        self.faire(self.etat.basculer_groupee)
+
+    def a_filtres(self):
+        e = self.etat
+        self.panneau = {"statut": e.statut, "prio": e.prio, "echeance": e.echeance, "blocage": e.blocage, "tag": e.tag,
+                        "recherche": e.recherche}
+        self.ligne_panneau = 0
+        self.mode = "filtres"
+
+    def _filtre_courant(self):
+        return FILTRES_PANNEAU[self.ligne_panneau][0]
+
+    def a_filtre_suivant(self):
+        self.ligne_panneau = min(self.ligne_panneau + 1, len(FILTRES_PANNEAU) - 1)
+
+    def a_filtre_precedent(self):
+        self.ligne_panneau = max(self.ligne_panneau - 1, 0)
+
+    def _cycler_filtre(self, sens):
+        cle, nom, valeurs, _ = FILTRES_PANNEAU[self.ligne_panneau]
+        if valeurs is None:                                  # tag, recherche : saisie
+            texte = self.saisir(f"{nom} : ", self.panneau[cle])
+            if texte is not None:
+                self.panneau[cle] = texte.strip()
+            return
+        k = valeurs.index(self.panneau[cle]) if self.panneau[cle] in valeurs else 0
+        self.panneau[cle] = valeurs[(k + sens) % len(valeurs)]
+
+    def a_changer_filtre(self):
+        self._cycler_filtre(1)
+
+    def a_filtre_arriere(self):
+        self._cycler_filtre(-1)
+
+    def a_effacer_filtres(self):
+        self.panneau = {"statut": "todo", "prio": "", "echeance": "", "blocage": "", "tag": "", "recherche": ""}
+
+    def a_fermer_filtres(self):
+        self.mode = "liste"
+        p = self.panneau
+        e = self.etat
+        if (p["statut"], p["prio"], p["echeance"], p["blocage"], p["tag"], p["recherche"]) != (
+                e.statut, e.prio, e.echeance, e.blocage, e.tag, e.recherche):
+            self.faire(e.appliquer_filtres, p["statut"], p["prio"], p["echeance"], p["blocage"], p["tag"], p["recherche"])
+
+    def a_abandonner_filtres(self):
+        self.mode = "liste"
+        self.etat.dire("Filtres inchangés.", "info")
+
+    def a_tableau(self):
+        e = self.etat
+        e.tout = True                                        # toutes les tâches du filtre, pour des colonnes complètes
+        if e.reste() and not self.faire(e.charger_suite, True):
+            return
+        self.carte_id = (e.courante() or {}).get("id")
+        self.colonne = 0
+        self.mode = "tableau"
+
+    def a_fermer_tableau(self):
+        self.etat.tout = self.etat.groupee
+        self.mode = "liste"
+
+    def _colonnes(self):
+        return colonnes_tableau(self.etat.taches, self.etat.statut)
+
+    def placer_carte(self):
+        """Après un dessin ou une relecture : colonne et tâche choisies, retrouvées par l'identifiant ; synchronise etat.sel."""
+        e, cols = self.etat, self._colonnes()
+        if not cols:
+            return cols, 0, -1
+        for k, (_, indices) in enumerate(cols):
+            for j, i in enumerate(indices):
+                if e.taches[i]["id"] == self.carte_id:
+                    self.colonne = k
+                    e.sel = i
+                    return cols, k, j
+        self.colonne = max(0, min(self.colonne, len(cols) - 1))
+        indices = cols[self.colonne][1]
+        if indices:
+            j = min(self.ligne_colonne.get(cols[self.colonne][0], 0), len(indices) - 1)
+            e.sel, self.carte_id = indices[j], e.taches[indices[j]]["id"]
+            return cols, self.colonne, j
+        self.carte_id = None
+        e.sel = -1                                           # colonne vide : aucune tâche visée par les actions
+        return cols, self.colonne, -1
+
+    def _poser_carte(self, k, j):
+        cols = self._colonnes()
+        self.colonne = k
+        indices = cols[k][1]
+        if indices:
+            j = max(0, min(j, len(indices) - 1))
+            self.ligne_colonne[cols[k][0]] = j
+            self.carte_id = self.etat.taches[indices[j]]["id"]
+            self.etat.sel = indices[j]
+        else:
+            self.carte_id = None
+            self.etat.sel = -1
+
+    def _bouger_colonne(self, delta):
+        cols, k, _ = self.placer_carte()
+        if cols:
+            k = max(0, min(len(cols) - 1, k + delta))
+            self._poser_carte(k, self.ligne_colonne.get(cols[k][0], 0))
+
+    def _bouger_carte(self, delta, absolu=None):
+        cols, k, j = self.placer_carte()
+        if cols and j >= 0:
+            self._poser_carte(k, absolu if absolu is not None else j + delta)
+
+    def a_colonne_gauche(self):
+        self._bouger_colonne(-1)
+
+    def a_colonne_droite(self):
+        self._bouger_colonne(1)
+
+    def a_carte_bas(self):
+        self._bouger_carte(1)
+
+    def a_carte_haut(self):
+        self._bouger_carte(-1)
+
+    def a_carte_debut(self):
+        self._bouger_carte(0, 0)
+
+    def a_carte_fin(self):
+        self._bouger_carte(0, 10 ** 9)
+
+    def a_ouvrir_carte(self):
+        self.placer_carte()
+        if self.etat.courante() and self.faire(self.etat.ouvrir_fiche):
+            self.mode, self.defilement, self.retour_fiche = "fiche", 0, "tableau"
+            self.curseur, self.curseur_ligne = ("champ", "titre"), 0
+
+    def _deplacer_carte(self, delta):
+        cols, k, j = self.placer_carte()
+        if j < 0 or not 0 <= k + delta < len(cols):
+            self.etat.dire("Pas de colonne de ce côté." if j >= 0 else "Colonne vide.", "info")
+            return
+        if self.faire(self.etat.deplacer_vers, cols[k + delta][0]):
+            self.colonne = k + delta                         # la tâche suit : on la retrouve par son identifiant
+
+    def a_deplacer_gauche(self):
+        self._deplacer_carte(-1)
+
+    def a_deplacer_droite(self):
+        self._deplacer_carte(1)
+
+    def dessiner_tableau(self, h, w):
+        cols, k, j = self.placer_carte()
+        e = self.etat
+        if not cols:
+            return
+        largeur_col = max((w - 1) // len(cols), 14)
+        nb = max(1, min(len(cols), (w - 1) // largeur_col))  # colonnes qui tiennent : celles autour de la colonne choisie
+        premiere = max(0, min(k - nb // 2, len(cols) - nb))
+        visibles = h - 4
+        aujourdhui = datetime.date.today().isoformat()
+        for c, (etat_col, indices) in enumerate(cols[premiere:premiere + nb]):
+            x = c * largeur_col
+            courante = premiere + c == k
+            entete = ajuster(f" {LIBELLES_COLONNE[etat_col]} ({len(indices)})", largeur_col - 1)
+            self.ecrire(1, x, entete, (curses.A_REVERSE if courante else 0) | curses.A_BOLD)
+            sel = j if courante else self.ligne_colonne.get(etat_col, 0)
+            haut, place, dessus, dessous = fenetre(len(indices), max(sel, 0), visibles)
+            y = 2
+            if dessus:
+                self.ecrire(y, x + 1, ajuster(f"↑ {dessus}", largeur_col - 2), self.styles["dim"])
+                y += 1
+            for n, i in enumerate(indices[haut:haut + place]):
+                texte, style = carte_tableau(e.taches[i], largeur_col - 2, aujourdhui)
+                choisie = courante and haut + n == j
+                attr = curses.A_REVERSE if choisie else self.styles.get(style, 0)
+                self.ecrire(y + n, x + 1, ajuster(texte, largeur_col - 2), attr)
+            if dessous:
+                self.ecrire(y + place, x + 1, ajuster(f"↓ {dessous}", largeur_col - 2), self.styles["dim"])
+            if not indices:
+                self.ecrire(2, x + 1, ajuster("(aucune)", largeur_col - 2), self.styles["dim"])
+        if nb < len(cols):
+            self.ecrire(h - 3, 1, f"colonnes {premiere + 1}-{premiere + nb} sur {len(cols)} (h/l pour les autres)", self.styles["dim"])
+
+    def lignes_panneau(self, n):
+        """Lignes du panneau des filtres et index de la ligne choisie."""
+        L = [("Filtres de la liste : appliqués ensemble en quittant le panneau (Esc).", "dim"), ("", "normal")]
+        for cle, nom, valeurs, libelles in FILTRES_PANNEAU:
+            v = self.panneau[cle]
+            texte = (libelles or {}).get(v, v) if valeurs is not None else (v or "—")
+            L.append((ajuster(f"  {nom:<12}{texte}", n), "normal"))
+        L += [("", "normal"), ("Tri : o dans la liste (l'API ne permet pas d'inverser l'ordre).", "dim")]
+        return L, self.ligne_panneau + 2
 
     # --- annuler (4.84.0)
     def a_annuler(self):

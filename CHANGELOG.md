@@ -3,6 +3,48 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.85.0] - 2026-12-26
+
+**TUI : vues de la liste — groupée par échéance, tableau par état, panneau des filtres.** Quatrième branche des
+améliorations de la TUI (plan tiré de kanban-rs/kanban). Aucun changement de l'API.
+
+### Ajouté
+
+- **`V` : liste groupée par échéance** — En retard, Aujourd'hui, Demain, Cette semaine, Plus tard, Sans échéance, chaque groupe
+  avec son nombre de tâches ; la sélection saute les titres de groupe. Toute la liste est chargée (et non par blocs) pour que
+  les groupes soient justes ; `V` de nouveau revient à la liste simple.
+- **`b` : tableau par état** (même touche que le web) — une colonne par état, selon le filtre d'état : à faire, en cours,
+  suspendues pour « à faire » ; terminées, annulées pour « terminées » ; les cinq pour « toutes ». `h` / `l` changent de
+  colonne, `j` / `k` de tâche ; une colonne trop étroite fait défiler les colonnes autour de la colonne choisie. `<` / `>`
+  passent la tâche dans la colonne voisine : démarrer, arrêter, suspendre, reprendre, terminer (suspendue → terminée) ; un
+  passage qui n'existe pas est expliqué (« démarrez-la d'abord (s) »). `Entrée` ouvre la fiche, `Esc` y ramène au tableau.
+  Les touches d'action de la liste (`d`, `s`, `z`, `C`, `p`, `m`, `x`, `e`, `u`…) agissent sur la tâche choisie ; priorité
+  haute (`!`) et échéance dépassée (en rouge) se voient sur chaque carte.
+- **`F` : panneau des filtres** — état, priorité, échéance (en retard, aujourd'hui, d'ici 7 jours, sans échéance),
+  dépendances (bloquées, prêtes), tag, recherche ; `Entrée` / `Espace` / `l` passent à la valeur suivante (`h` : précédente ;
+  tag et recherche : saisie), `c` efface, `Esc` applique tout d'un coup (une seule relecture), `x` abandonne. Les nouveaux
+  filtres s'affichent dans la barre de titre et sont remis à zéro par `c` dans la liste.
+- Modèle (`tui_modele`) : `groupe_echeance`, `colonnes_tableau`, `passage`, `Etat.basculer_groupee`, `appliquer_filtres`,
+  `deplacer_vers` ; filtres `echeance` (paramètres `overdue`, `today`, `no_due`, `due_before` de l'API) et `blocage`
+  (`blocked`, `ready`). Écran : `lignes_groupees`, `carte_tableau`, `FILTRES_PANNEAU`.
+
+### Modifié
+
+- `F` ouvre le panneau des filtres ; avant, il changeait seulement la priorité (le choix de la priorité est dans le panneau).
+- Fermer la fiche ramène à l'écran d'où elle a été ouverte (liste ou tableau).
+
+### Non fait
+
+- Inverser l'ordre du tri (`O`) : l'API n'a pas de paramètre pour cela, et inverser seulement les tâches chargées serait faux
+  avec le chargement par blocs.
+
+### Tests
+
+- `tests/test_tui_vues.py` (19 tests, stables sur 3 lancers) : groupes d'échéance (bornes), lignes groupées, colonnes selon le
+  filtre d'état, passages entre colonnes, cartes, paramètres des filtres ; modèle contre un vrai serveur (vue groupée qui
+  charge tout et trie, chaque filtre du panneau, passages démarrer / suspendre / reprendre / arrêter et refus expliqué) ;
+  pseudo-terminal (tableau, `>`, fiche et retour au tableau, panneau, vue groupée).
+
 ## [4.84.0] - 2026-12-26
 
 **TUI : erreurs expliquées, lecture seule signalée, `u` pour annuler.** Troisième branche des améliorations de la TUI
@@ -2953,6 +2995,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.85.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.85.0
 [4.84.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.84.0
 [4.83.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.83.0
 [4.82.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.82.0

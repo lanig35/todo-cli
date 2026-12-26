@@ -1660,11 +1660,23 @@ todo tui --url https://todo.example.org -p perso
 | `z` `C` | arrêter (annule un démarrage posé par erreur) · annuler la tâche (confirmation, motif facultatif) |
 | `T` `R` `=` | noter du temps passé (durée, note et nouveau reste facultatifs) · saisir le reste à faire · dans la fiche : temps estimé |
 | `e` `n` `!` | modifier le titre · ajouter une note · changer la priorité (dans la fiche aussi : `D` description, `w` échéance, `W` date de début, `t` tags) |
-| `/` `t` `f` `F` `o` `c` | rechercher · tag · statut (à faire, en cours, suspendues, terminées, annulées, toutes) · priorité · tri · réinitialiser les filtres |
+| `/` `t` `f` `F` `o` `c` | rechercher · tag · statut (à faire, en cours, suspendues, terminées, annulées, toutes) · panneau des filtres · tri · réinitialiser les filtres |
+| `V` `b` | liste groupée par échéance (bascule) · tableau par état |
+| `h` `l` `<` `>` | dans le tableau : colonne de gauche / de droite · passer la tâche dans la colonne de gauche / de droite |
 | `P` | changer de projet |
 | `g` `S` | agenda · statistiques |
 | `r` `?` `q` | recharger · aide · quitter |
 | `u` `L` | annuler la dernière modification du projet (montrée, puis confirmée ; `u` de nouveau la rétablit) · journal des erreurs |
+
+**Vues et filtres (4.85.0).** `V` groupe la liste par échéance : En retard, Aujourd'hui, Demain, Cette semaine, Plus tard, Sans
+échéance (chaque groupe avec son nombre de tâches ; toute la liste est chargée pour que les groupes soient justes). `b` ouvre le
+**tableau** (même touche que le web) : une colonne par état, selon le filtre d'état — à faire, en cours, suspendues pour « à faire » ;
+terminées, annulées pour « terminées » ; les cinq pour « toutes ». `h` / `l` changent de colonne, `j` / `k` de tâche, `Entrée` ouvre la fiche
+(`Esc` revient au tableau). `<` / `>` passent la tâche dans la colonne voisine : démarrer (à faire → en cours), arrêter, suspendre,
+reprendre, terminer (suspendue → terminée) ; un passage qui n'existe pas (à faire → suspendue) est expliqué. Les touches d'action de la
+liste (`d`, `s`, `p`, `x`, `u`…) marchent sur la tâche choisie. `F` ouvre le **panneau des filtres** : état, priorité, échéance (en retard,
+aujourd'hui, d'ici 7 jours, sans échéance), dépendances (bloquées, prêtes), tag, recherche ; `Entrée` change la valeur de la ligne
+choisie, `c` efface tout, `Esc` applique (une seule relecture), `x` abandonne. Avant 4.85.0, `F` changeait seulement la priorité.
 
 **Erreurs, lecture seule, annuler (4.84.0).** Une erreur du serveur s'affiche en une ligne courte sur la ligne d'état (« Jeton de lecture
 seule : modification refusée (L : que faire) ») ; `L` ouvre le **journal des erreurs** depuis le lancement, avec pour chacune
