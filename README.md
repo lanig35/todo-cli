@@ -1646,7 +1646,7 @@ todo tui --url https://todo.example.org -p perso
 
 | Touches | Action |
 |---|---|
-| `j` `k` `↑` `↓` `PgUp` `PgDn` `Home` `End` | naviguer |
+| `j` `k` `↑` `↓` `{` `}` `PgUp` `PgDn` `Home` `G` `End` | naviguer : une ligne · une demi-page · une page · début · fin (`G` comme `End` ; dans la liste, la fin charge toute la liste) |
 | `Entrée` | fiche de la tâche (`Échap` pour revenir) |
 | `a` | ajouter, en saisie rapide (`Appeler Paul demain !high #pro`) |
 | `i` `I` `v` | capturer dans la boîte (une idée à trier plus tard) · afficher la boîte, ou revenir aux tâches · « c'est trié » (liste ou fiche) |
@@ -1661,6 +1661,13 @@ todo tui --url https://todo.example.org -p perso
 | `P` | changer de projet |
 | `g` `S` | agenda · statistiques |
 | `r` `?` `q` | recharger · aide · quitter |
+
+**Touches et aide (4.82.0).** Les touches de chaque écran (liste, fiche, historique, agenda et statistiques, aide) sont décrites une seule
+fois, dans `todo_cli/tui_raccourcis.py` : la TUI y cherche l'action de chaque touche, et en tire la barre du bas et la page d'aide. `?` montre
+**l'aide de l'écran où l'on est** (celle de la fiche depuis la fiche), et `Esc` y ramène. La barre du bas s'adapte à la largeur du terminal :
+les touches essentielles d'abord, puis `… ? aide` quand le reste ne tient pas. Quand la liste ou la fiche dépasse l'écran, une ligne en
+haut et en bas indique ce qui est caché (`↑ 12 au-dessus`, `↓ 40 en dessous · 150 pas encore chargées`). Un test vérifie que ce tableau
+cite chaque touche de la table.
 
 La liste affiche, après le titre, la progression des étapes (`[2/5]`), le nombre de notes (`✎2`) et de pièces jointes (`⧉1`), seulement s'il y en a (sur écran étroit, le titre passe avant ces indicateurs) ; la fiche détaille les étapes.
 Depuis 4.65.0, la marque en tête de ligne donne l'état (`▶` en cours, `⏸` suspendue, `✓` terminée, `✗` annulée, `!` bloquée) et

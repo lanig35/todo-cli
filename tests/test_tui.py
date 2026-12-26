@@ -422,3 +422,31 @@ def test_tui_attendre_avant_de_taper(hote):
         t.fermer()
     titres = {x["titre"] for x in hote.todo("list", "--format", "json").json()}
     assert {"Tapée lentement", "À supprimer"} <= titres
+
+
+def test_tui_indicateurs_fin_et_aide_de_la_fiche(hote):
+    """4.82.0 : indicateurs « au-dessus / en dessous », G (fin), aide propre à la fiche qui ramène à la fiche."""
+    for i in range(1, 41):                                   # 40 tâches : plus que les 27 lignes de la liste (terminal 30x100)
+        assert hote.todo("add", f"Ligne {i:02d}").code == 0
+    env = {**hote.todo.env, "TODO_CLIENT_TOKEN": JETON}
+    t = Terminal(env, hote.url)
+    try:
+        assert t.attendre("40 tâche(s)")                     # l'ordre des tâches dépend de leurs identifiants (aléatoires)
+        assert t.attendre("↓ 14 en dessous")                 # 40 tâches, 26 affichées
+        time.sleep(0.8)
+        t.envoyer("G")
+        assert t.attendre("↑ 14 au-dessus")                  # en bas de la liste
+        t.envoyer("\r")
+        assert t.attendre("Identifiant")
+        t.sortie = b""
+        t.envoyer("?")
+        assert t.attendre("fiche d'une tâche")               # aide de la fiche, pas celle de la liste
+        assert t.attendre("Étapes")
+        t.sortie = b""
+        t.envoyer("\x1b")
+        assert t.attendre("Esc retour")                      # revenu à la fiche (barre de la fiche)
+        t.envoyer("\x1b")
+        t.envoyer("q")
+        assert t.code_de_sortie() == 0
+    finally:
+        t.fermer()

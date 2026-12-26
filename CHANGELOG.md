@@ -3,6 +3,40 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.82.0] - 2026-12-26
+
+**TUI : une seule table des raccourcis.** Première branche des améliorations de la TUI inspirées de
+[kanban-rs/kanban](https://github.com/kanban-rs/kanban). Aucun changement de l'API.
+
+### Ajouté
+
+- `todo_cli/tui_raccourcis.py` : la description des touches de chaque écran (liste, fiche, historique, agenda et
+  statistiques, aide), seule référence. Pour chaque touche : l'action (méthode `a_<action>` de `tui.Ecran`), le texte de
+  l'aide, sa section, et son texte et son rang dans la barre du bas.
+- `?` montre **l'aide de l'écran où l'on est** (fiche, historique, agenda… et plus seulement celle de la liste), générée
+  depuis la table et groupée par section ; `Esc` ramène à cet écran, à la même position.
+- Barre du bas adaptée à la largeur du terminal : les touches essentielles d'abord, puis `… ? aide` quand le reste ne
+  tient pas (avant : une liste fixe, coupée au bord de l'écran).
+- Indicateurs de défilement : `↑ 12 au-dessus` / `↓ 40 en dessous · 150 pas encore chargées` dans la liste,
+  `↑ / ↓ n lignes` dans la fiche, l'historique, l'agenda, les statistiques et l'aide.
+- Touches `G` (fin, comme `End`) et `{` / `}` (demi-page) dans la liste et partout où l'on fait défiler ; `Home`, `PgUp`,
+  `PgDn`, `End` aussi dans l'aide, l'agenda et les statistiques.
+
+### Modifié
+
+- `tui.Ecran` : les quatre fonctions `touche_liste`, `touche_fiche`, `touche_historique`, `touche_page` (une longue suite
+  de `if/elif` chacune) sont remplacées par `touche()`, qui cherche l'action dans la table, et une méthode par action.
+  Comportement inchangé pour toutes les touches existantes.
+- Fermer l'aide ouverte depuis la fiche revient à la fiche (avant : à la liste).
+
+### Tests
+
+- `tests/test_tui_raccourcis.py`, sans terminal (62 tests, < 0,1 s) : chaque action existe dans `tui.Ecran` et chaque
+  méthode `a_…` a une touche ; une touche ne sert qu'à une action par écran ; la barre tient dans la largeur et annonce
+  l'aide ; l'aide cite chaque touche ; le README cite chaque touche de la liste, de la fiche et de l'historique ;
+  fenêtres de défilement (sélection toujours visible, comptes justes).
+- Pseudo-terminal : 40 tâches, indicateurs, `G`, aide de la fiche et retour à la fiche.
+
 ## [4.81.0] - 2026-12-22
 
 **Alertes par courriel.** Huitième et dernière branche du chantier Grafana. Aucun changement du code de todo.
@@ -2837,6 +2871,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.82.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.82.0
 [4.81.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.81.0
 [4.80.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.80.0
 [4.79.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.79.0

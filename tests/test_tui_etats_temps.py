@@ -95,6 +95,6 @@ def test_fiche_agenda_stats():
 
 
 def test_aide_liste_les_nouvelles_touches():
-    aide = "\n".join(a + " " + b for a, b in tui.TEXTE_AIDE)
-    for touche in ("  z", "  C", "  T", "  R", "  ="):
+    aide = "\n".join(x for x, _ in tui.lignes_aide("liste", 100) + tui.lignes_aide("fiche", 100))
+    for touche in ("  z ", "  C ", "  T ", "  R ", "  = "):
         assert touche in aide, touche
