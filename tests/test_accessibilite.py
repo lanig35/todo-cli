@@ -255,3 +255,35 @@ def test_saisie_non_interceptee(navigateur, site):
     page.click("input[name=q]")
     page.keyboard.type("jdsg/?")
     assert page.input_value("input[name=q]") == "jdsg/?" and page.url == site["url"] + "/"
+
+
+def test_editeur_texte_enrichi(navigateur, site):
+    """4.87.0 : barre de mise en forme, Ctrl+B / Ctrl+K, liste, Ctrl+Z, aperçu rendu par le serveur, Ctrl+Entrée envoie."""
+    page = ouvrir(navigateur, site)
+    page.goto(site["url"] + "/tasks/" + site["ids"]["Préparer la revue"])
+    zone = page.locator("#nouvelle-note")
+    editeur = page.locator(".editeur", has=zone)
+    assert editeur.locator(".editeur-barre").is_visible()
+    zone.fill("mot important\nun\ndeux")
+    zone.evaluate("e => e.setSelectionRange(4, 13)")
+    editeur.locator("[data-format=gras]").click()
+    assert zone.input_value() == "mot **important**\nun\ndeux"
+    page.keyboard.press("Control+b")                                     # deuxième fois : les marques partent
+    assert zone.input_value() == "mot important\nun\ndeux"
+    zone.evaluate("e => e.setSelectionRange(e.value.indexOf('un'), e.value.length)")
+    editeur.locator("[data-format=puces]").click()
+    assert zone.input_value() == "mot important\n- un\n- deux"
+    page.keyboard.press("Control+z")
+    assert zone.input_value() == "mot important\nun\ndeux"
+    zone.evaluate("e => e.setSelectionRange(e.value.length, e.value.length)")
+    page.keyboard.press("Control+k")
+    page.keyboard.type("https://exemple.fr")
+    assert zone.input_value().endswith("[texte](https://exemple.fr)")
+    editeur.locator("[data-onglet=apercu]").click()
+    apercu = editeur.locator(".editeur-apercu")
+    apercu.locator("a[href='https://exemple.fr']").wait_for()
+    assert zone.is_hidden() and editeur.locator("[data-format=gras]").is_disabled()
+    editeur.locator("[data-onglet=ecrire]").click()
+    page.keyboard.press("Control+Enter")
+    page.locator(".note.texte-riche a[href='https://exemple.fr']").wait_for()
+    assert not page.erreurs

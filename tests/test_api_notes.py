@@ -39,7 +39,7 @@ def test_erreurs(api):  # noqa: F811
     base = f"/tasks/{t['id']}/notes"
     statut, corps, _ = api.post(base, {"texte": "   "})
     assert statut == 422 and corps["error"]["code"] == "empty_note"
-    statut, corps, _ = api.post(base, {"texte": "x" * 501})
+    statut, corps, _ = api.post(base, {"texte": "x" * 2001})
     assert statut == 422 and corps["error"]["code"] == "note_too_long"
     assert api.post(base, {})[0] == 400 and api.post(base, {"texte": "a", "autre": 1})[0] == 400
     assert api.post(base, {"texte": 5})[0] == 400
@@ -67,3 +67,12 @@ def test_projet_demande(api):  # noqa: F811
     t = ajouter(api, "A")
     statut, corps, _ = api.post(f"/tasks/{t['id']}/notes?project=inexistant", {"texte": "a"})
     assert statut == 404
+
+
+def test_note_multiligne(api):  # noqa: F811
+    """4.87.0 : les retours à la ligne d'une note sont gardés (Markdown léger), 2000 caractères au plus."""
+    t = ajouter(api, "A")
+    statut, corps, _ = api.post(f"/tasks/{t['id']}/notes", {"texte": "Bilan :\n- **ok**\n- https://a.fr"})
+    assert statut == 201 and corps["note"]["texte"] == "Bilan :\n- **ok**\n- https://a.fr"
+    statut, corps, _ = api.patch(f"/tasks/{t['id']}/notes/1", {"texte": "x" * 2000})
+    assert statut == 200

@@ -1106,7 +1106,7 @@ def _args_step_deplacer(p):
 # --- Groupes ``note``, ``archive`` et ``reminder`` : une feuille par action -------------------------------------
 def _args_note_ajouter(p):
     p.add_argument('id', type=str, help="UUID cible (préfixe unique accepté)")
-    p.add_argument('texte', nargs='+', help="Texte de la note (500 caractères au plus)")
+    p.add_argument('texte', nargs='+', help="Texte de la note (2000 caractères au plus ; les retours à la ligne sont gardés)")
     p.add_argument('--format', choices=FORMATS, default=None, help="Format de sortie (json : compatible jq)")
 
 def _args_note_lister(p):

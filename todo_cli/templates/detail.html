@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, bouton, priorite, echeance, quand, instant, icone with context %}
+{% from '_macros.html' import csrf, bouton, priorite, echeance, quand, instant, icone, editeur with context %}
 {% block titre %}{{ t.titre }}{% endblock %}
 {% block contenu %}
 {% set suivant = url_for('detail', id_=t.id) %}
@@ -30,6 +30,12 @@
 
 <div class="row g-4">
   <div class="col-lg-7">
+    {% if t.description %}
+    <section class="card card-body shadow-sm mb-3" aria-labelledby="titre-description">
+      <h2 class="h5" id="titre-description">Description</h2>
+      <div class="texte-riche text-break">{{ t.description|riche }}</div>
+    </section>
+    {% endif %}
     <form method="post" action="{{ url_for('form_modifier', id_=t.id) }}" class="card card-body shadow-sm">
       {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
       <h2 class="h5">Modifier</h2>
@@ -51,7 +57,7 @@
         <div class="col-md-8"><label class="form-label" for="e-tags">Tags (séparés par des virgules)</label>
           <input class="form-control" id="e-tags" name="tags" value="{{ t.tags|join(', ') }}"></div>
         <div class="col-12"><label class="form-label" for="e-desc">Description</label>
-          <textarea class="form-control" id="e-desc" name="description" rows="4">{{ t.description }}</textarea></div>
+          {{ editeur("description", "e-desc", t.description or "", lignes=6) }}</div>
         <div class="col-12"><button class="btn btn-primary">Enregistrer</button></div>
       </div>
     </form>
@@ -116,7 +122,7 @@
       <form method="post" action="{{ url_for('form_agir', id_=t.id, action='cancel') }}" class="row g-2 mb-3"{% if not annulation %} data-confirm="Annuler cette tâche ?"{% endif %}>
         {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
         <label class="form-label mb-0" for="c-motif">Annuler la tâche (fermée sans être faite{% if t.recurrence %} ; la série s'arrête{% endif %})</label>
-        <div class="col"><input class="form-control" id="c-motif" name="note" placeholder="Motif (facultatif)" maxlength="500"></div>
+        <div class="col"><input class="form-control" id="c-motif" name="note" placeholder="Motif (facultatif)" maxlength="2000"></div>
         <div class="col-auto"><button class="btn btn-outline-danger">{{ icone('croix') }} Annuler la tâche</button></div>
       </form>
       {% set autres = nav().projets|rejectattr('projet', 'equalto', nav().courant)|list %}
@@ -151,7 +157,7 @@
     <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
       <span class="text-nowrap"><time datetime="{{ x.date }}" title="{{ x.date|date_longue }}">{{ x.date|date_relative }}</time></span>
       <span class="fw-semibold">{{ x.minutes|duree }}</span>
-      <span class="flex-grow-1 text-break text-body-secondary">{{ x.note or '' }}</span>
+      <span class="flex-grow-1 text-break text-body-secondary texte-riche">{{ (x.note or '')|riche_ligne }}</span>
       <form method="post" action="{{ url_for('form_supprimer_temps', id_=t.id, numero=loop.index) }}" class="d-inline">
         {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
         <button class="btn btn-sm btn-outline-danger" title="Supprimer" aria-label="Supprimer l'entrée du {{ x.date }} ({{ x.minutes|duree }})">{{ icone('croix') }}</button>
@@ -196,9 +202,11 @@
       </form>
       <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='edit') }}" class="d-flex flex-grow-1 gap-1">
         {{ csrf() }}<input type="hidden" name="etag" value="{{ etag }}">
-        <input class="form-control form-control-sm{% if e.fait %} text-decoration-line-through text-body-secondary{% endif %}" name="texte" value="{{ e.texte }}" maxlength="200" aria-label="Texte de l'étape {{ n }}" required>
+        <input class="form-control form-control-sm{% if e.fait %} text-decoration-line-through text-body-secondary{% endif %}" name="texte" value="{{ e.texte }}" maxlength="200" aria-label="Texte de l'étape {{ n }}" required data-md>
         <button class="btn btn-sm btn-outline-primary" title="Enregistrer le texte" aria-label="Enregistrer l'étape {{ n }}">{{ icone('crayon') }}</button>
       </form>
+      {% for libelle, url in liens(e.texte) %}<a class="btn btn-sm btn-outline-secondary lien-etape" href="{{ url }}" rel="noopener noreferrer nofollow" target="_blank"
+         title="{{ url }}" aria-label="Ouvrir le lien « {{ libelle }} » de l'étape {{ n }}">{{ icone('lien') }}</a>{% endfor %}
       <div class="d-flex gap-1">
         {% if not loop.first %}
         <form method="post" action="{{ url_for('form_etape', id_=t.id, numero=n, geste='move') }}" class="d-inline">
@@ -229,15 +237,28 @@
 <h2 class="h5 mt-4" id="notes">Notes{% if t.notes %} <span class="badge text-bg-light border">{{ t.notes|length }}</span>{% endif %}</h2>
 <div class="card shadow-sm mb-4">
   <ul class="list-group list-group-flush">
-    {% for n in t.notes %}
-    <li class="list-group-item"><div class="small text-body-secondary">{{ n.date }}{% if n.action and n.action != 'note' %} · {{ n.action }}{% endif %}</div>
-      <div class="note text-break">{{ n.texte }}</div></li>
+    {% for n in t.notes %}{% set numero = loop.index %}
+    <li class="list-group-item"><div class="small text-body-secondary">{{ n.date }}{% if n.action and n.action != 'note' %} · {{ n.action }}{% endif %}{% if n.modifiee %} · modifiée {{ n.modifiee }}{% endif %}</div>
+      <div class="note texte-riche text-break">{{ n.texte|riche }}</div>
+      <details class="note-edition mt-1">
+        <summary class="small text-body-secondary">{{ icone('crayon') }} Modifier<span class="visually-hidden"> la note {{ numero }}</span></summary>
+        <form method="post" action="{{ url_for('form_note', id_=t.id, numero=numero, geste='edit') }}" class="mt-2">
+          {{ csrf() }}
+          {{ editeur("note", "note-" ~ numero, n.texte, lignes=3, libelle="Note " ~ numero, requis=True, max=2000) }}
+          <div class="d-flex gap-2 mt-2">
+            <button class="btn btn-sm btn-primary">Enregistrer</button>
+          </div>
+        </form>
+        <form method="post" action="{{ url_for('form_note', id_=t.id, numero=numero, geste='delete') }}" class="mt-2" data-confirm="Supprimer cette note ?">
+          {{ csrf() }}<button class="btn btn-sm btn-outline-danger">Supprimer la note</button>
+        </form>
+      </details></li>
     {% else %}<li class="list-group-item text-body-secondary">Aucune note.</li>{% endfor %}
   </ul>
-  <form method="post" action="{{ url_for('noter', id_=t.id) }}" class="card-body border-top row g-2">
+  <form method="post" action="{{ url_for('noter', id_=t.id) }}" class="card-body border-top">
     {{ csrf() }}
-    <div class="col"><input class="form-control" name="note" placeholder="Ajouter une note…" aria-label="Note" required data-raccourci="n"></div>
-    <div class="col-auto"><button class="btn btn-outline-primary">Ajouter</button></div>
+    {{ editeur("note", "nouvelle-note", lignes=2, libelle="Note", indication="Ajouter une note…", requis=True, raccourci="n", max=2000) }}
+    <div class="mt-2"><button class="btn btn-outline-primary">Ajouter</button></div>
   </form>
 </div>
 <section class="card shadow-sm mt-3" id="pieces" aria-labelledby="titre-pieces">

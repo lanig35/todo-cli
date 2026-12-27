@@ -15,12 +15,26 @@ from . import couleurs, ecriture_json, journal
 from .sauvegardes import sauvegarder_base
 from .stockage import _base_existe, _normaliser_tache, _resoudre_id
 
-LONGUEUR_MAX = 500
+LONGUEUR_MAX = 2000                 # 500 avant 4.87.0, quand une note tenait sur une ligne
+
+
+def nettoyer(texte):
+    """Texte de note nettoyé : espaces réduits dans chaque ligne, lignes gardées (4.87.0, pour les listes), une seule
+    ligne vide de suite au plus, ni ligne vide au début ni à la fin."""
+    lignes, vide = [], False
+    for ligne in (texte or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        propre = " ".join(ligne.split())
+        if propre:
+            if vide and lignes:
+                lignes.append("")
+            lignes.append(propre)
+        vide = not propre
+    return "\n".join(lignes)
 
 
 def valider_note(texte):
-    """Texte de note nettoyé (espaces et retours à la ligne réduits à un espace) ; sort en erreur si vide ou trop long."""
-    nettoye = " ".join((texte or "").split())
+    """Texte de note nettoyé (voir `nettoyer`) ; sort en erreur si vide ou trop long."""
+    nettoye = nettoyer(texte)
     if not nettoye:
         journal.echec("empty_note")
         print(f" {couleurs.CLR_DEL}❌ Erreur :{couleurs.CLR_RESET} La note ne peut pas être vide.")
@@ -49,11 +63,13 @@ def confirmer_ajout():
 def lignes_notes(notes, indent="    "):
     """Notes numérotées (1 = la plus ancienne), de la plus ancienne à la plus récente."""
     largeur = len(str(len(notes)))
+    suite = "\n" + indent + " " * (largeur + 2 + 16 + 2)        # lignes suivantes d'une note de plusieurs lignes : alignées
     lignes = []
     for position, n in enumerate(notes, 1):
         origine = f" {couleurs.CLR_DIM}({n['action']}){couleurs.CLR_RESET}" if n['action'] != "note" else ""
         modifiee = f" {couleurs.CLR_DIM}[modifiée {n['modifiee']}]{couleurs.CLR_RESET}" if n.get('modifiee') else ""
-        lignes.append(f"{indent}{couleurs.CLR_DIM}{position:>{largeur}}. {n['date'] or '?':<16}{couleurs.CLR_RESET}  {n['texte']}{origine}{modifiee}")
+        texte = n['texte'].replace("\n", suite)
+        lignes.append(f"{indent}{couleurs.CLR_DIM}{position:>{largeur}}. {n['date'] or '?':<16}{couleurs.CLR_RESET}  {texte}{origine}{modifiee}")
     return lignes
 
 
@@ -130,9 +146,11 @@ def commande_note(id_recherche, mots, fmt="text", modifier=None, supprimer=None)
     elif fmt == "json":
         print(json.dumps({"id": id_complet, "titre": t['titre'], "notes": t['notes']}, indent=2, ensure_ascii=False))
     elif fmt == "plain":
-        imprimer_plain((i, n['date'], n['texte']) for i, n in enumerate(t['notes'], start=1))
+        # une note par ligne : ses retours à la ligne deviennent « ⏎ »
+        imprimer_plain((i, n['date'], n['texte'].replace("\n", " ⏎ ")) for i, n in enumerate(t['notes'], start=1))
     elif fmt == "table" and t['notes']:
-        print(tableau(("N°", "DATE", "NOTE"), [(i, n['date'], n['texte']) for i, n in enumerate(t['notes'], start=1)]))
+        print(tableau(("N°", "DATE", "NOTE"), [(i, n['date'], n['texte'].replace("\n", " ⏎ "))
+                                              for i, n in enumerate(t['notes'], start=1)]))
     elif not t['notes']:
         print(f" {couleurs.CLR_DIM}Aucune note pour '{t['titre']}'. Ajout : todo note add {id_complet[:8]} \"texte\"{couleurs.CLR_RESET}")
     else:

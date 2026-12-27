@@ -116,7 +116,7 @@ def test_avec_le_jeton_de_lecture_l_ecriture_est_refusee_par_le_serveur(hote):
 
 @pytest.mark.parametrize("nom,args,message", [
     ("edit_task", {}, "rien à modifier"),
-    ("add_note", {"text": "x" * 501}, "de 1 à 500"),
+    ("add_note", {"text": "x" * 2001}, "de 1 à 2000"),
     ("add_steps", {"steps": []}, "vide"),
     ("add_steps", {"steps": "pas une liste"}, None),
 ])
