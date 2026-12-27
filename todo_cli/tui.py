@@ -17,7 +17,7 @@ import threading
 import time
 import unicodedata
 
-from . import reglages, sources, tui_raccourcis
+from . import reglages, sources, texte_riche, tui_raccourcis
 from .client import ErreurClient, depuis_reglages
 from .temps import lisible as duree
 from .tui_modele import (ACTIONS_LOT, BLOCAGES, ECHEANCES, GROUPES, LIBELLES_BLOCAGE, LIBELLES_COLONNE, LIBELLES_ECHEANCE, LIBELLES_PRIO, LIBELLES_STATUT,
@@ -102,6 +102,55 @@ def ligne_tache(t, n, aujourdhui):
     return segments
 
 
+class LigneRiche(str):
+    """Ligne de la fiche mise en forme (4.88.0) : une chaîne ordinaire (le texte sans la syntaxe Markdown, pour les tests
+    et tout ce qui ne lit que le texte), qui porte aussi ses `morceaux` (texte_riche.Morceau : styles et liens) pour le
+    dessin."""
+    __slots__ = ("morceaux",)
+
+    def __new__(cls, morceaux):
+        objet = super().__new__(cls, "".join(p.texte for p in morceaux))
+        objet.morceaux = list(morceaux)
+        return objet
+
+
+def riche_tronque(prefixe, morceaux, n):
+    """LigneRiche de `prefixe` (texte simple) suivi de `morceaux`, coupée à `n` cellules (… à la fin si trop longue)."""
+    sortie, place = [texte_riche.Morceau(prefixe)] if prefixe else [], n - largeur(prefixe)
+    for p in morceaux:
+        if place <= 0:
+            break
+        if largeur(p.texte) <= place:
+            sortie.append(p)
+            place -= largeur(p.texte)
+            continue
+        coupe = tronquer(p.texte, place)
+        sortie.append(texte_riche.Morceau(coupe, p.styles, p.url))
+        place = 0
+    return LigneRiche(sortie)
+
+
+def _paragraphe_riche(texte, n, prefixe=""):
+    """Lignes (LigneRiche) d'un texte en Markdown léger : syntaxe retirée, styles et liens gardés, coupé aux espaces."""
+    return [LigneRiche(m) for m in texte_riche.envelopper(str(texte), n, prefixe)]
+
+
+def liens_fiche(t, cible=None):
+    """[(texte, adresse, provenance)] des liens d'une fiche (4.88.0), ceux de l'élément `cible` d'abord, sans doublon."""
+    sources_ = [(("description", None), "description", t.get("description") or "")]
+    sources_ += [(("etape", i), f"étape {i + 1}", e.get("texte") or "") for i, e in enumerate(t.get("etapes") or [])]
+    sources_ += [(("note", k), f"note {k}", n.get("texte") or "") for k, n in enumerate(t.get("notes") or [], 1)]
+    sources_ += [(("temps", k), f"temps {k}", x.get("note") or "") for k, x in enumerate(t.get("temps") or [], 1)]
+    sources_.sort(key=lambda x: x[0] != cible)
+    vus, sortie = set(), []
+    for _, provenance, texte in sources_:
+        for libelle, url in texte_riche.liens(texte):
+            if url not in vus:
+                vus.add(url)
+                sortie.append((libelle, url, provenance))
+    return sortie
+
+
 def _paragraphe(texte, n, prefixe=""):
     sortie = []
     for ligne in str(texte).splitlines() or [""]:
@@ -117,7 +166,8 @@ def lignes_etapes(t, n, sel=None):
     faits = sum(1 for e in etapes if e["fait"])
     L = [("", "normal"), (f"Étapes ({faits}/{len(etapes)})", "gras")]
     for i, e in enumerate(etapes):
-        L.append((("▸ " if i == sel else "  ") + ("☑" if e["fait"] else "☐") + f" {i + 1:>2}  " + tronquer(e["texte"], max(n - 10, 10)),
+        debut = ("▸ " if i == sel else "  ") + ("☑" if e["fait"] else "☐") + f" {i + 1:>2}  "
+        L.append((riche_tronque(debut, texte_riche.morceaux_ligne(e["texte"]), largeur(debut) + max(n - 10, 10)),
                   "dim" if e["fait"] else "gras" if i == sel else "normal"))
     return L
 
@@ -192,7 +242,7 @@ def elements_fiche(t, n, sel=None):
 
     entete(3)
     if t.get("description"):
-        for x in _paragraphe(t["description"], n, "  "):
+        for x in _paragraphe_riche(t["description"], n, "  "):      # Markdown léger mis en forme (4.88.0)
             ligne(x, "normal", ("description", None), 3)
     else:
         ligne("  vide — Entrée pour l'écrire (dans l'éditeur)", "dim", ("vide", 3), 3)
@@ -201,7 +251,7 @@ def elements_fiche(t, n, sel=None):
     entete(4, f" ({len(notes)})" if notes else "")
     for k, note in enumerate(notes, 1):
         ligne(f"  {note.get('date', '')}" + (f" · {note['action']}" if note.get("action") not in (None, "note") else ""), "dim", ("note", k), 4)
-        for x in _paragraphe(note.get("texte", ""), n, "    "):
+        for x in _paragraphe_riche(note.get("texte", ""), n, "    "):
             ligne(x, "normal", ("note", k), 4)
     if not notes:
         ligne("  aucune — n pour en ajouter une, + pour l'écrire dans l'éditeur", "dim", ("vide", 4), 4)
@@ -221,7 +271,8 @@ def elements_fiche(t, n, sel=None):
     temps = t.get("temps") or []
     entete(6, f" ({len(temps)} entrée{'s' if len(temps) > 1 else ''})" if temps else "")
     for k, x in enumerate(temps, 1):
-        ligne(tronquer(f"  {x['date']}  {duree(x['minutes']):>6}  {x.get('note') or ''}", n), "normal", ("temps", k), 6)
+        ligne(riche_tronque(f"  {x['date']}  {duree(x['minutes']):>6}  ", texte_riche.morceaux_ligne(x.get("note") or ""), n),
+              "normal", ("temps", k), 6)
     if not temps:
         ligne("  aucun — T pour en noter", "dim", ("vide", 6), 6)
     return L
@@ -400,6 +451,51 @@ def nom_touche(c):
     return {"\n": "Entrée", "\r": "Entrée", "\x1b": "Esc", " ": "Espace"}.get(c, c)
 
 
+def hyperliens_actifs():
+    """Liens cliquables OSC 8 (4.88.0) : `[tui] hyperlinks` (auto, on, off). auto : oui, sauf sur la console Linux
+    (TERM=linux), un terminal « dumb » ou vt100, et GNU screen hors tmux, qui pourraient afficher la séquence."""
+    choix = reglages.obtenir("tui", "hyperlinks")
+    if choix != "auto":
+        return choix == "on"
+    terme = os.environ.get("TERM", "")
+    return not (terme in ("linux", "dumb", "") or terme.startswith("vt") or (terme.startswith("screen") and not os.environ.get("TMUX")))
+
+
+def ecrire_terminal(sequence):
+    """Envoie une séquence au terminal, à côté de curses (qui a déjà vidé sa sortie au rafraîchissement)."""
+    try:
+        os.write(sys.__stdout__.fileno(), sequence.encode("utf-8", "replace"))
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def copier_presse_papiers(texte):
+    """OSC 52 : demande au terminal de copier `texte` dans le presse-papiers ; marche aussi par SSH, si le terminal
+    l'autorise (kitty, WezTerm, iTerm2, Windows Terminal, xterm avec allowWindowOps ; tmux : set-clipboard on)."""
+    import base64
+    ecrire_terminal("\x1b]52;c;" + base64.b64encode(texte.encode("utf-8")).decode("ascii") + "\x07")
+
+
+def ouvrir_navigateur(url):
+    """Ouvre `url` dans le navigateur de la machine, seulement s'il y a un affichage graphique (pas par SSH) : True si
+    lancé. Jamais un navigateur en mode texte, qui prendrait le terminal de la TUI."""
+    if sys.platform == "darwin":
+        commande = ["open", url]
+    elif sys.platform.startswith("win"):
+        os.startfile(url)  # noqa: S606
+        return True
+    elif os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        commande = ["xdg-open", url]
+    else:
+        return False
+    try:
+        subprocess.Popen(commande, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError:
+        return False
+    return True
+
+
 # ---------------------------------------------------------------------- écran curses
 class Ecran:
     def __init__(self, scr, etat):
@@ -424,6 +520,8 @@ class Ecran:
         self.curseur, self.curseur_ligne = ("champ", "titre"), 0     # fiche : cible de la ligne choisie, et sa position (repli)
         self.touche_nom = ""                                 # nom de la dernière touche (les touches 1 à 6 de la fiche)
         self.styles = {}
+        self.liens_ecran, self.liens_emis = [], None          # liens dessinés (OSC 8, 4.88.0) et ceux déjà envoyés au terminal
+        self.hyperliens = hyperliens_actifs()
         self.demarrer_curses()
 
     def demarrer_curses(self):
@@ -444,6 +542,8 @@ class Ecran:
         else:
             base.update({"rouge": curses.A_BOLD, "jaune": curses.A_BOLD, "vert": 0, "cyan": 0})
         self.styles = base
+        self.styles_riches = {texte_riche.GRAS: curses.A_BOLD, texte_riche.ITALIQUE: getattr(curses, "A_ITALIC", 0),
+                              texte_riche.CODE: base["cyan"] or curses.A_BOLD}
 
     # ------------------------------------------------------------------ primitives
     def ecrire(self, y, x, texte, attr=0):
@@ -455,6 +555,48 @@ class Ecran:
             self.scr.addstr(y, x, texte, attr)
         except curses.error:
             pass
+
+    def ecrire_ligne(self, y, x, texte, attr=0):
+        """Écrit une ligne de la fiche ; une LigneRiche (4.88.0) morceau par morceau : gras, italique, code en couleur, liens
+        soulignés (et notés pour OSC 8)."""
+        morceaux = getattr(texte, "morceaux", None)
+        if morceaux is None:
+            self.ecrire(y, x, texte, attr)
+            return
+        h, w = self.scr.getmaxyx()
+        for p in morceaux:
+            place = w - x - (1 if y == h - 1 else 0)
+            if place <= 0:
+                break
+            bout = tronquer(p.texte, place) if largeur(p.texte) > place else p.texte
+            extra = 0
+            for style in p.styles:
+                extra |= self.styles_riches.get(style, 0)
+            if p.url:
+                extra |= curses.A_UNDERLINE
+                self.liens_ecran.append((y, x, bout, p.url, attr | extra))
+            self.ecrire(y, x, bout, attr | extra)
+            x += largeur(bout)
+
+    def emettre_liens(self):
+        """OSC 8 (4.88.0) : après le rafraîchissement de curses, réécrit chaque lien visible entouré de la séquence qui le rend
+        cliquable dans les terminaux qui la connaissent (les autres l'ignorent). Mêmes caractères, mêmes attributs : curses ne
+        voit pas la différence. ESC 7 / ESC 8 gardent et rendent la position et les attributs de curses. Rien n'est envoyé si
+        les liens n'ont pas changé depuis le dernier envoi (le dessin tourne toutes les 400 ms)."""
+        if not self.hyperliens or self.liens_ecran == self.liens_emis:
+            return
+        self.liens_emis = list(self.liens_ecran)
+        if not self.liens_ecran:
+            return
+        morceaux = ["\x1b7"]
+        for y, x, texte, url, attr in self.liens_ecran:
+            if not (texte.isprintable() and url.isprintable()):     # un caractère de contrôle casserait la séquence
+                continue
+            sgr = ["0", "4"] + (["1"] if attr & curses.A_BOLD else []) + (["7"] if attr & curses.A_REVERSE else []) \
+                + (["3"] if attr & getattr(curses, "A_ITALIC", 0) else []) + (["2"] if attr & curses.A_DIM else [])
+            morceaux.append(f"\x1b[{y + 1};{x + 1}H\x1b[{';'.join(sgr)}m\x1b]8;;{url}\x1b\\{texte}\x1b]8;;\x1b\\")
+        morceaux.append("\x1b[0m\x1b8")
+        ecrire_terminal("".join(morceaux))
 
     def segments(self, y, x, segments, extra=0):
         for texte, style in segments:
@@ -493,6 +635,7 @@ class Ecran:
     def dessiner(self):
         s, e = self.scr, self.etat
         s.erase()
+        self.liens_ecran = []
         h, w = s.getmaxyx()
         if h < 6 or w < 30:
             self.ecrire(0, 0, "Terminal trop petit")
@@ -537,9 +680,9 @@ class Ecran:
             for i, (texte, style) in enumerate(lignes[self.defilement:self.defilement + place]):
                 if surligne[0] <= self.defilement + i <= surligne[1]:      # ligne choisie (curseur de la fiche) : toute la largeur
                     self.ecrire(y + i, 0, " " * (w - 1), curses.A_REVERSE)
-                    self.ecrire(y + i, 1, texte, self.styles.get(style, 0) | curses.A_REVERSE)
+                    self.ecrire_ligne(y + i, 1, texte, self.styles.get(style, 0) | curses.A_REVERSE)
                 else:
-                    self.ecrire(y + i, 1, texte, self.styles.get(style, 0))
+                    self.ecrire_ligne(y + i, 1, texte, self.styles.get(style, 0))
             if dessous:
                 self.ecrire(y + place, 1, f"↓ {pluriel(dessous, 'ligne')} en dessous", self.styles["dim"])
         niveau, texte = e.message
@@ -549,6 +692,7 @@ class Ecran:
         self.ecrire(h - 2, 0, ajuster(" " + texte, w), self.styles[style])
         self.ecrire(h - 1, 0, " " + tui_raccourcis.barre(self.mode, w - 2), self.styles["dim"])
         s.refresh()
+        self.emettre_liens()
 
     def dessiner_liste(self, h, w):
         e = self.etat
@@ -649,6 +793,7 @@ class Ecran:
 
     def choisir(self, titre, options):
         """Menu plein écran (↑↓, Entrée, Échap) -> option | None."""
+        self.liens_emis = None                               # l'écran est redessiné : les liens seront renvoyés (OSC 8)
         i = 0
         while True:
             h, w = self.scr.getmaxyx()
@@ -958,6 +1103,28 @@ class Ecran:
     def a_relire_fiche(self):
         self.faire(self.etat.ouvrir_fiche, self.etat.fiche["id"])
 
+    def a_liens(self):
+        """o (4.88.0) : choisir un lien de la fiche ; l'ouvrir si possible, et toujours copier son adresse."""
+        t = self.etat.fiche
+        liens = liens_fiche(t, self.curseur) if t else []
+        if not liens:
+            self.etat.dire("Aucun lien dans cette fiche (adresses http(s), www., [texte](adresse)).", "info")
+            return
+        if len(liens) == 1:
+            _, url, _ = liens[0]
+        else:
+            options = [f"{i}. {url}" + (f"  « {libelle} »" if libelle != url else "") + f"  ({provenance})"
+                       for i, (libelle, url, provenance) in enumerate(liens, 1)]
+            choix = self.choisir("Liens de la fiche : Entrée ouvre (ou copie) l'adresse", options)
+            if choix is None:
+                return
+            _, url, _ = liens[options.index(choix)]
+        copier_presse_papiers(url)
+        if ouvrir_navigateur(url):
+            self.etat.dire(f"Ouvert dans le navigateur (adresse copiée) : {url}")
+        else:
+            self.etat.dire(f"Adresse copiée (si le terminal le permet) : {url}")
+
     def a_historique(self):
         if self.faire(self.etat.ouvrir_historique):
             self.mode, self.defilement = "historique", 0
@@ -1245,6 +1412,7 @@ class Ecran:
         finally:
             curses.reset_prog_mode()
             self.scr.clear()
+            self.liens_emis = None
         try:
             if code is None:
                 self.etat.dire(f"Éditeur introuvable ({commande[0]}) : réglez $EDITOR. {erreur.strerror or ''}".strip(), "erreur")
@@ -1618,6 +1786,7 @@ class Ecran:
             except curses.error:
                 continue
             if c == curses.KEY_RESIZE:
+                self.liens_emis = None
                 continue
             self.etat.message = ("", "")
             try:

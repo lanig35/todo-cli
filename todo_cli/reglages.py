@@ -197,6 +197,10 @@ REGLAGES = (
     Reglage("web", "density", "choix", "compact",
             "Interface web : compact (plus de tâches à l'écran) ou comfortable (texte et boutons plus grands, plus d'espace).",
             choix=("compact", "comfortable")),
+    Reglage("tui", "hyperlinks", "choix", "auto",
+            "TUI : liens cliquables dans la fiche (séquence OSC 8 du terminal) ; auto = oui, sauf console Linux, terminal "
+            "« dumb » ou vt100 et GNU screen hors tmux ; off si le terminal affiche des caractères parasites.",
+            choix=("auto", "on", "off")),
     Reglage("tui", "chunk", "int", 200,
             "TUI : nombre de tâches chargées par bloc (la suite est chargée en descendant dans la liste) ; 0 = tout charger d'un coup.", minimum=0),
     Reglage("server", "host", "texte", "127.0.0.1",

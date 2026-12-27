@@ -3,6 +3,30 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.88.0] - 2026-12-27
+
+**TUI : texte enrichi dans la fiche, liens cliquables (OSC 8) et touche `o`.** Deuxième et dernière branche du texte enrichi.
+
+### Ajouté
+
+- TUI : la fiche affiche le **Markdown léger** (4.87.0) des descriptions, notes, étapes et notes du temps passé sans sa
+  syntaxe — gras, italique (`A_ITALIC` si le terminal le sait), code en couleur, listes `•` / `1.` alignées, paragraphes,
+  texte coupé aux espaces. Liens soulignés.
+- TUI : **liens cliquables** dans les terminaux qui connaissent **OSC 8** : après chaque rafraîchissement de curses, les liens
+  visibles sont réécrits entourés de la séquence (mêmes caractères et attributs ; `ESC 7` / `ESC 8` gardent l'état de curses),
+  seulement quand ils ont changé. Le texte d'un `[lien](adresse)` mène à l'adresse. Réglage **`[tui] hyperlinks`** (`auto`, `on`,
+  `off`) : `auto` les coupe sur la console Linux, `dumb`, `vt*` et GNU screen hors tmux.
+- TUI : **`o`** dans la fiche — les liens (ceux de la ligne choisie d'abord ; un menu s'il y en a plusieurs) ; l'adresse est
+  ouverte dans le navigateur s'il y a un affichage graphique (`open`, `xdg-open`, jamais un navigateur texte) et **copiée par
+  OSC 52** dans tous les cas (marche par SSH si le terminal l'accepte).
+- `texte_riche` : `envelopper()` (lignes d'écran coupées aux espaces, styles gardés), `morceaux_ligne()`. TUI : `LigneRiche`
+  (une chaîne qui porte ses morceaux : les tests et le code qui ne lisent que le texte ne changent pas), `riche_tronque`,
+  `liens_fiche`, `hyperliens_actifs`, `copier_presse_papiers`, `ouvrir_navigateur`.
+
+### Modifié
+
+- `texte_riche.lien_sur` refuse une adresse qui contient un caractère de contrôle (elle casserait une séquence du terminal).
+
 ## [4.87.0] - 2026-12-27
 
 **Texte enrichi : Markdown léger, liens cliquables et barre d'édition dans le web ; notes sur plusieurs lignes.** Première
@@ -3058,6 +3082,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.88.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.88.0
 [4.87.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.87.0
 [4.86.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.86.0
 [4.85.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.85.0

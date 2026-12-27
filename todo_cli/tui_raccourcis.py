@@ -146,6 +146,8 @@ ECRANS = {
         _r("t", "modifier_tags", "tags (séparés par des virgules)", MODIFIER),
         _r("=", "modifier_estimation", "temps estimé (45m, 2h, 1h30 ; vide le retire)", MODIFIER),
         *COMMUN_AGIR,
+        _r("o", "liens", "liens de la fiche (ceux de la ligne choisie d'abord) : ouvrir dans le navigateur s'il y a un affichage "
+           "graphique, et copier l'adresse (OSC 52, marche par SSH si le terminal l'accepte)", "Autres", "o liens"),
         _r("H", "historique", "historique de la tâche : versions comparées à l'état actuel, restauration", "Autres", "H historique"),
         _r("r", "relire_fiche", "relire la fiche", "Autres"),
         ANNULER,
