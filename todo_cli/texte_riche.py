@@ -56,6 +56,8 @@ def lien_sur(url):
     """L'adresse si elle est sûre à mettre dans un lien (http, https, mailto), sinon None. « www.x » devient https://www.x."""
     if url.lower().startswith("www."):
         url = "https://" + url
+    if not url.isprintable():                       # caractère de contrôle (ESC…) : jamais dans un lien
+        return None
     return url if url.lower().startswith(SCHEMAS) and len(url) > len("mailto:") else None
 
 
@@ -197,3 +199,86 @@ def en_html(texte):
 def en_html_ligne(texte):
     """HTML sûr d'un texte d'une seule ligne (étape, description de projet…) : styles et liens, sans paragraphe ni liste."""
     return _html_ligne(morceaux(" ".join((texte or "").split())))
+
+
+# ------------------------------------------------------------------------------------------------ terminal (TUI, 4.88.0)
+
+def _fusionner(ligne):
+    sortie = []
+    for p in ligne:
+        if sortie and sortie[-1].styles == p.styles and sortie[-1].url == p.url:
+            sortie[-1] = Morceau(sortie[-1].texte + p.texte, p.styles, p.url)
+        elif p.texte:
+            sortie.append(p)
+    return sortie
+
+
+def _mots(ligne):
+    """[(mot, styles, url, espace_avant)] : les morceaux coupés aux espaces ; un mot peut tenir sur plusieurs morceaux."""
+    mots, espace = [], False
+    for p in ligne:
+        for i, bout in enumerate(re.split(r"(\s+)", p.texte)):
+            if i % 2:
+                espace = True
+            elif bout:
+                if mots and not espace:                      # suite du même mot dans un autre style (« **gras**, »)
+                    mots[-1].append(Morceau(bout, p.styles, p.url))
+                else:
+                    mots.append([Morceau(bout, p.styles, p.url)])
+                espace = False
+    return mots
+
+
+def _envelopper_ligne(ligne, largeur, prefixe, suite):
+    lignes, courante, place = [], [Morceau(prefixe)] if prefixe else [], largeur - len(prefixe)
+    debut = True
+    for mot in _mots(ligne):
+        long = sum(len(p.texte) for p in mot)
+        if not debut and long + 1 > place:
+            lignes.append(courante)
+            courante, place, debut = ([Morceau(suite)] if suite else []), largeur - len(suite), True
+        if not debut:
+            # l'espace prend le style commun aux deux mots (un lien coupé par une espace reste souligné d'un bout à l'autre)
+            avant = courante[-1]
+            courante.append(Morceau(" ", avant.styles & mot[0].styles, avant.url if avant.url == mot[0].url else None))
+            place -= 1
+        while long > place and debut and place > 0 and long > largeur - len(suite):   # mot plus long qu'une ligne : coupé
+            reste, coupe = [], place
+            for p in mot:
+                if coupe <= 0:
+                    reste.append(p)
+                elif len(p.texte) <= coupe:
+                    courante.append(p)
+                    coupe -= len(p.texte)
+                else:
+                    courante.append(Morceau(p.texte[:coupe], p.styles, p.url))
+                    reste.append(Morceau(p.texte[coupe:], p.styles, p.url))
+                    coupe = 0
+            lignes.append(courante)
+            courante, place, mot = ([Morceau(suite)] if suite else []), largeur - len(suite), reste
+            long = sum(len(p.texte) for p in mot)
+        courante.extend(mot)
+        place -= long
+        debut = False
+    lignes.append(courante)
+    return [_fusionner(x) for x in lignes]
+
+
+def envelopper(texte, largeur, retrait=""):
+    """Lignes d'écran (listes de morceaux) d'un texte de plusieurs lignes, coupées aux espaces pour tenir dans `largeur`
+    colonnes : la syntaxe disparaît (les styles restent dans les morceaux), « • » ou « 1. » devant les éléments de liste,
+    lignes suivantes d'un élément alignées sur son texte, une ligne vide entre deux blocs. Un texte vide donne [[]]."""
+    largeur = max(largeur, len(retrait) + 10)
+    sortie = []
+    for b in blocs(texte):
+        if sortie:
+            sortie.append([Morceau(retrait.rstrip())] if retrait.rstrip() else [])
+        for i, ligne in enumerate(b.lignes):
+            marque = "• " if b.nature == "puces" else (f"{b.debut + i}. " if b.nature == "numeros" else "")
+            sortie += _envelopper_ligne(ligne, largeur, retrait + marque, retrait + " " * len(marque))
+    return sortie or [[]]
+
+
+def morceaux_ligne(texte):
+    """Morceaux d'un texte d'une seule ligne (étape, note du temps passé) : espaces et retours réduits à une espace."""
+    return morceaux(" ".join((texte or "").split()))

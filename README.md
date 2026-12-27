@@ -1673,6 +1673,7 @@ todo tui --url https://todo.example.org -p perso
 | `i` `I` `v` | capturer dans la boîte (une idée à trier plus tard) · afficher la boîte, ou revenir aux tâches · « c'est trié » (liste ou fiche) |
 | `1` `2` `3` `4` `5` `6` `Entrée` | dans la fiche : aller à une section (1 détails, 2 étapes, 3 description, 4 notes, 5 pièces jointes, 6 temps passé) · modifier la ligne choisie (`e` aussi) |
 | `[` `]` `Espace` | dans la fiche : étape précédente / suivante · cocher ou décocher l'étape choisie (▸) |
+| `o` | dans la fiche : liens (ceux de la ligne choisie d'abord ; un menu s'il y en a plusieurs) — ouvre l'adresse dans le navigateur s'il y a un affichage graphique, et la copie toujours (OSC 52) |
 | `H` | dans la fiche : historique de la tâche (`j` `k` choisissent une version, comparée à l'état actuel ; `R` la restaure après confirmation ; `Esc` revient à la fiche) |
 | `+` `E` `X` `<` `>` | dans la fiche : ajouter dans la section de la ligne (étape, note, fichier, temps) · modifier le texte de l'étape · supprimer l'élément choisi (étape, note, pièce jointe, entrée de temps) · monter ou descendre l'étape |
 | `d` `s` `p` `m` `x` | terminer ou rouvrir · démarrer, suspendre ou reprendre (selon l'état) · reporter · déplacer · supprimer |
@@ -1687,6 +1688,18 @@ todo tui --url https://todo.example.org -p perso
 | `r` `?` `q` | recharger · aide · quitter |
 | `Espace` `*` `Esc` `#` | cocher / décocher la tâche · tout cocher (ou tout décocher) · tout décocher · ajouter ou retirer un tag (aux cochées, sinon à la tâche choisie) |
 | `u` `L` | annuler la dernière modification du projet (montrée, puis confirmée ; `u` de nouveau la rétablit) · journal des erreurs |
+
+**Texte enrichi (4.88.0).** La fiche affiche le Markdown léger des descriptions, notes, étapes et notes du temps passé (voir *Interface
+web*, « Texte enrichi ») sans sa syntaxe : **gras**, *italique* (si le terminal le sait), `code` en couleur, listes avec `•` ou `1.`,
+paragraphes, texte coupé aux espaces. Les **liens sont soulignés** et, dans les terminaux qui connaissent la séquence **OSC 8** (GNOME
+Terminal et les terminaux VTE, Konsole, iTerm2, kitty, WezTerm, Windows Terminal, foot, tmux ≥ 3.4…), **cliquables** (souvent Ctrl+clic) ;
+`[le ticket](https://…)` montre « le ticket » et mène à l'adresse. Ça marche aussi par SSH : c'est le terminal de votre poste qui ouvre le
+lien. `[tui] hyperlinks` (`auto`, `on`, `off` ; `TODO_TUI_HYPERLINKS`) : `auto` les coupe sur la console Linux, un terminal `dumb` ou
+`vt100` et GNU screen hors tmux ; mettre `off` si des caractères parasites apparaissent. **`o`** liste les liens de la fiche (ceux de la
+ligne choisie d'abord) : `Entrée` ouvre l'adresse dans le navigateur quand la machine a un affichage graphique et, dans tous les cas, la
+**copie dans le presse-papiers** par la séquence OSC 52 (kitty, WezTerm, iTerm2, Windows Terminal, xterm avec `allowWindowOps` ; dans
+tmux, `set -g set-clipboard on`) ; le message rappelle l'adresse complète. Pour écrire, `D` et `+` ouvrent l'éditeur (4.83.0), et les
+notes y gardent leurs lignes depuis 4.87.0.
 
 **Sélection multiple (4.86.0).** `Espace` coche la tâche choisie (`●` en début de ligne) et passe à la suivante ; `*` coche toutes les
 tâches chargées (ou les décoche) ; `Esc` décoche tout. La barre de titre montre `n cochées`. Tant que des tâches sont cochées, `d`
@@ -2919,6 +2932,7 @@ density = compact       # compact (plus de tâches à l'écran) ou comfortable (
 
 [tui]
 chunk = 200             # tâches chargées par bloc dans la TUI ; 0 = tout
+hyperlinks = auto       # liens cliquables dans la fiche (OSC 8) : auto, on, off
 
 [add]
 priority = medium
