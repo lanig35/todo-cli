@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import csrf, tableau, barre_lot, icone with context %}
+{% from '_macros.html' import csrf, tableau, barre_lot, icone, editeur with context %}
 {% block contenu %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h1 class="h3 mb-0">{{ nav().courant }} <small class="text-body-secondary fs-6">{{ pagination.total }} tâche{{ 's' if pagination.total > 1 }}{% if pagination.pages > 1 %} · {{ pagination.premiere }}–{{ pagination.derniere }}{% endif %}</small></h1>
   <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#nouvelle" aria-expanded="false" aria-controls="nouvelle" data-raccourci="a" data-raccourci-puis="#n-titre">+ Nouvelle tâche</button>
 </div>
 
-{% for p in nav().projets if p.projet == nav().courant and p.description %}<p class="text-body-secondary small mb-2">{{ icone('dossier') }} {{ p.description }}</p>{% endfor %}
+{% for p in nav().projets if p.projet == nav().courant and p.description %}<p class="text-body-secondary small mb-2">{{ icone('dossier') }} <span class="texte-riche">{{ p.description|riche_ligne }}</span></p>{% endfor %}
 {% set sy = nav().synchro %}
 {% if sy %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small mb-2 {{ 'text-warning-emphasis' if sy.ancienne else 'text-body-secondary' }}">
@@ -52,7 +52,7 @@
       <div class="col-md-3"><label class="form-label" for="n-wait">Masquée jusqu'au</label>
         <input class="form-control" id="n-wait" name="date_debut" placeholder="+6m, 2027-05-01…"></div>
       <div class="col-12"><label class="form-label" for="n-desc">Description</label>
-        <textarea class="form-control" id="n-desc" name="description" rows="2"></textarea></div>
+        {{ editeur("description", "n-desc", lignes=3) }}</div>
       <div class="col-12"><label class="form-label" for="n-etapes">Étapes (une par ligne, 20 au plus)</label>
         <textarea class="form-control" id="n-etapes" name="etapes" rows="2"></textarea></div>
       <div class="col-12 d-flex justify-content-between align-items-center">

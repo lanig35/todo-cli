@@ -19,7 +19,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-from . import boite, changements, etapes, pieces_jointes, reglages, sources, web_dates, web_graphiques
+from . import boite, changements, etapes, pieces_jointes, reglages, sources, texte_riche, web_dates, web_graphiques
 from .etat_systeme import hote_seul
 from .serveur import PREFIXE, ErreurApi, _RE_ID, etag_de, options_ajout, options_capture, options_modification
 
@@ -31,6 +31,7 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
              "time_log": "Temps noté.", "time_remove": "Entrée du temps supprimée.", "remaining": "Reste à faire enregistré.",
              "unstart": "Démarrage annulé.", "postpone": "Échéance reportée.", "move": "Tâche déplacée.",
              "delete": "Tâche supprimée.", "edit": "Tâche modifiée.", "add": "Tâche ajoutée.", "note": "Note ajoutée.",
+             "note_edit": "Note modifiée.", "note_delete": "Note supprimée.",
              "clear": "Tâche marquée comme triée.", "step_add": "Étape(s) ajoutée(s).", "step_done": "Étape cochée.",
              "step_undone": "Étape décochée.", "step_edit": "Étape modifiée.", "step_move": "Étape déplacée.",
              "step_remove": "Étape supprimée.", "restore": "Tâche remise dans la liste.",
@@ -40,7 +41,7 @@ _MESSAGES = {"done": "Tâche terminée.", "undone": "Tâche rouverte.", "start":
 # Actions qu'on peut annuler depuis le message qui les confirme (bouton « Annuler », POST /undo) : toutes les écritures
 # d'un seul projet. Pas `move` (deux projets touchés, `undo` n'en rétablirait qu'un) ni `purge` (présentée comme définitive).
 _ANNULABLES = {"done", "undone", "start", "unstart", "pause", "resume", "cancel", "time_log", "time_remove", "remaining", "postpone", "delete", "edit", "add", "note", "clear", "restore",
-               "revert", "capture", "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove",
+               "note_edit", "note_delete", "revert", "capture", "step_add", "step_done", "step_undone", "step_edit", "step_move", "step_remove",
                # pièces jointes : un fichier retiré va à la corbeille, d'où `undo` le reprend (pieces_jointes.py)
                "attach_add", "attach_remove", "after"}
 # Actions groupées (cases à cocher des listes) : une seule commande pour toutes les tâches cochées, donc une seule
@@ -161,7 +162,7 @@ def signature(dossier):
 
 
 def enregistrer(app, moteur, token):
-    from flask import flash, g, make_response, redirect, render_template, request, session, url_for
+    from flask import abort, flash, g, make_response, redirect, render_template, request, session, url_for
     from markupsafe import Markup
     from . import config
 
@@ -858,6 +859,10 @@ def enregistrer(app, moteur, token):
         from markupsafe import escape
         return Markup(re.sub(r"`([^`\n]+)`", r"<code>\1</code>", str(escape(texte or ""))))
     app.add_template_filter(code_en_ligne, "code_en_ligne")
+    # texte enrichi (4.87.0) : Markdown léger des descriptions, notes, étapes… (texte_riche échappe tout)
+    app.add_template_filter(lambda texte: Markup(texte_riche.en_html(texte)), "riche")
+    app.add_template_filter(lambda texte: Markup(texte_riche.en_html_ligne(texte)), "riche_ligne")
+    app.add_template_global(texte_riche.liens, "liens")
     # états et temps de travail (4.63.0)
     from . import etats as _etats, temps as _temps
     app.add_template_filter(_temps.lisible, "duree")
@@ -1153,6 +1158,31 @@ def enregistrer(app, moteur, token):
             return retour(url_for("detail", id_=id_))
         return tenter("note", lambda: ecrire(["task", "edit"], options_modification({"note": texte}) + ["-y"], [id_]),
                       url_for("detail", id_=id_))
+
+    @app.post("/tasks/<id_>/notes/<int:numero>/<geste>")
+    def form_note(id_, numero, geste):
+        """Corrige (`edit`, la date est gardée) ou supprime (`delete`) la note n° `numero` (4.87.0)."""
+        id_ = identifiant(id_)
+        defaut = url_for("detail", id_=id_) + "#notes"
+        if geste == "delete":
+            return tenter("note_delete", lambda: ecrire(["note", "delete"], [], [id_, str(numero)]), defaut)
+        if geste != "edit":
+            abort(404)
+        texte = request.form.get("note", "").strip()
+        if not texte:
+            flash("La note est vide : pour l'enlever, utilisez « Supprimer ».", "info")
+            return retour(defaut)
+        return tenter("note_edit", lambda: ecrire(["note", "edit"], [], [id_, str(numero), texte]), defaut)
+
+    @app.post("/text/preview")
+    def apercu_texte():
+        """Fragment HTML de l'onglet « Aperçu » des zones de texte (4.87.0) : le texte tel qu'il sera affiché. POST, car
+        une description peut dépasser ce qu'une adresse accepte (gunicorn : 4094 octets par ligne de requête)."""
+        texte = request.form.get("texte", "")[:20000]
+        rendu = texte_riche.en_html_ligne(texte) if request.form.get("ligne") else texte_riche.en_html(texte)
+        reponse = make_response(rendu or '<p class="text-body-secondary">Rien à afficher.</p>')
+        reponse.headers["Content-Type"] = "text/html; charset=utf-8"
+        return reponse
 
     # ------------------------------------------------------------------ pièces jointes (4.43.0)
     @app.post("/tasks/<id_>/attachments")

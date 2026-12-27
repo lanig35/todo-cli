@@ -478,7 +478,7 @@ Une tâche a une `description` (ce qu'il faut faire) et des **notes** : un journ
 seul, de ce qui se passe autour d'elle.
 
 ```bash
-todo note add a1b2c3 "appelé le client, rappeler jeudi"   # ajoute une note (500 caractères au plus)
+todo note add a1b2c3 "appelé le client, rappeler jeudi"   # ajoute une note (2000 caractères au plus)
 todo note list a1b2c3                                       # liste les notes de la tâche
 todo note list a1b2c3 --format json | jq -r '.notes[].texte'
 todo note edit a1b2c3 2 "texte corrigé"               # corrige la note n°2 (date conservée)
@@ -494,6 +494,10 @@ todo task remove a1b2c3 -m "doublon de a9f8e7"
   `undone`, `postpone`, `edit`, `start`, `unstart`) ; `show` les affiche de la plus ancienne à la plus récente, et `list`
   signale une tâche annotée par `📝N`. Il n'y a pas de note automatique : seul ce que vous écrivez
   est enregistré.
+- Une note fait **2000 caractères au plus** et **garde ses retours à la ligne** (4.87.0 ; avant : 500 caractères, sur une
+  ligne) : espaces réduits dans chaque ligne, une seule ligne vide de suite. Elle accepte le Markdown léger (voir *Interface
+  web*, « Texte enrichi »). `note list` aligne les lignes suivantes sous la première ; `--format plain` et `table` gardent
+  une note par ligne, avec `⏎` à la place des retours.
 - Avec plusieurs identifiants, la même note est ajoutée à chaque tâche réellement traitée (pas à celle
   déjà terminée, ni à celle dont l'échéance ne change pas). Une note vide est refusée avant toute
   modification.
@@ -1399,6 +1403,20 @@ s'achève (« jeudi dernier »), sinon « 24 déc. » (avec l'année si ce n'est
 La date exacte reste en infobulle (« lundi 14 décembre 2026 ») et dans la balise `<time datetime>` ; les champs de saisie gardent le format
 `AAAA-MM-JJ`.
 
+**Texte enrichi (4.87.0).** Les descriptions, les notes, les étapes, les notes du temps passé et les descriptions de projet
+acceptent un **Markdown léger** : `**gras**`, `*italique*` ou `_italique_` (pas au milieu d'un mot : `2*3*4` et `nom_de_variable`
+restent tels quels), `` `code` ``, `[texte](https://…)`, des listes (`- `, `* `, `+ ` ou `1. ` en début de ligne) ; une ligne vide
+sépare les paragraphes, et `\*` écrit un astérisque. **Les adresses nues** (`https://…`, `www.…`) **deviennent des liens**, qui
+s'ouvrent dans un nouvel onglet ; un lien ne mène qu'à `http`, `https` ou `mailto` (un `javascript:` reste du texte), et tout le
+reste est échappé. Le texte est **stocké tel quel** : le CLI, l'API, les exports et la synchronisation le voient brut (le Markdown
+se lit très bien ainsi) ; seul l'affichage change. La fiche montre la **description mise en forme** au-dessus du formulaire, et
+chaque étape qui contient un lien a un bouton pour l'ouvrir. Les zones de texte (description, notes) ont une **barre** : Gras,
+Italique, Code, Lien, liste à puces, liste numérotée (un deuxième clic enlève la mise en forme), et un onglet **Aperçu** (rendu
+par le serveur, `POST /text/preview`). Raccourcis dans ces zones et dans le texte des étapes : **Ctrl+B**, **Ctrl+I**, **Ctrl+E**
+(code), **Ctrl+K** (lien ; avec une adresse sélectionnée, il demande le texte), **Ctrl+Entrée** enregistre ; **Ctrl+Z** défait une
+mise en forme. Les **notes** se saisissent sur plusieurs lignes, et chacune a **Modifier** (date gardée, « modifiée le… »
+affiché) et **Supprimer**, annulables comme le reste. Sans JavaScript, ce sont des zones de texte ordinaires.
+
 **États et temps de travail (4.63.0).** La fiche d'une tâche montre son état (à faire, en cours, suspendue depuis…, terminée,
 annulée) et ses boutons : **Démarrer**, **Suspendre**, **Reprendre**, **Arrêter** (annule le démarrage), **Terminer**, **Rouvrir** ;
 **Annuler la tâche** (avec un motif facultatif, gardé en note) est à côté de « Reporter ». Le champ **Temps estimé** (`45m`, `2h`,
@@ -1707,8 +1725,8 @@ est découpée en six sections numérotées, que `1` à `6` atteignent directeme
 l'éditeur** (`$VISUAL`, sinon `$EDITOR`, sinon `vi`), pratique en SSH ; une pièce jointe s'enregistre sur la machine de la TUI
 (`~/Téléchargements` si ce dossier existe, sinon le dossier courant). `+` ajoute dans la section de la ligne : une note (dans l'éditeur),
 un fichier (son chemin sur la machine de la TUI), du temps passé, sinon une étape. `X` supprime l'élément choisi, après confirmation (`x`
-supprime toujours la tâche). Les raccourcis `D` `w` `W` `t` `=` restent. Une note fait 500 caractères au plus, sur une ligne (les retours à
-la ligne de l'éditeur deviennent des espaces) ; la description garde les siens.
+supprime toujours la tâche). Les raccourcis `D` `w` `W` `t` `=` restent. Une note fait 2000 caractères au plus et garde ses retours à la ligne
+depuis 4.87.0 (avant : 500 caractères, sur une ligne) ; la description garde aussi les siens.
 
 **Touches et aide (4.82.0).** Les touches de chaque écran (liste, fiche, historique, agenda et statistiques, aide) sont décrites une seule
 fois, dans `todo_cli/tui_raccourcis.py` : la TUI y cherche l'action de chaque touche, et en tire la barre du bas et la page d'aide. `?` montre

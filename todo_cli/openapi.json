@@ -7070,8 +7070,8 @@
         "properties": {
           "texte": {
             "type": "string",
-            "maxLength": 500,
-            "description": "Texte de la note (espaces et retours à la ligne réduits à un espace, 500 caractères au plus)."
+            "maxLength": 2000,
+            "description": "Texte de la note (2000 caractères au plus). Les retours à la ligne sont gardés (4.87.0) ; espaces réduits dans chaque ligne, une seule ligne vide de suite. Markdown léger possible, affiché mis en forme par le web."
           }
         }
       },

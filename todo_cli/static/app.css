@@ -82,7 +82,19 @@ h1, .h3 { font-weight: 800; letter-spacing: -.015em; }
 h2, .h5, .h6 { font-weight: 700; }
 code, kbd { font-family: var(--bs-font-monospace); color: var(--lilas-texte); }
 .text-body-secondary { color: var(--encre-douce) !important; }
-.note { white-space: pre-wrap; }
+/* Texte enrichi (4.87.0) : le HTML vient de texte_riche (paragraphes, listes, <br>) ; plus besoin de pre-wrap */
+.texte-riche p, .texte-riche ul, .texte-riche ol { margin-bottom: .5rem; }
+.texte-riche > :last-child { margin-bottom: 0; }
+.texte-riche ul, .texte-riche ol { padding-left: 1.4rem; }
+.texte-riche a { overflow-wrap: anywhere; }
+.texte-riche code { font-size: .9em; }
+/* Éditeur : la barre et l'aperçu n'existent qu'avec le script (html.js posé par app.js) */
+.editeur-barre { display: none; flex-wrap: wrap; gap: .25rem; margin-bottom: .25rem; align-items: center; }
+html.js .editeur-barre { display: flex; }
+.editeur-barre .btn { min-width: 2.25rem; }
+.editeur-barre code { color: inherit; }
+.editeur-apercu { min-height: 4.5rem; height: auto; }
+.note-edition summary { cursor: pointer; width: fit-content; }
 
 /* Focus clavier : un anneau net, visible sur fond clair, pastel ou sombre */
 :focus-visible,

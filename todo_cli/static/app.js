@@ -18,6 +18,10 @@
 //   (WCAG 2.1.4, choix gardé dans le navigateur).
 // - Aperçu de la saisie rapide (4.45.0) : sous un champ marqué data-apercu, ce que todo comprendra (date, priorité, tags,
 //   récurrence), demandé au serveur (data-apercu-url, fragment HTML) un court instant après la dernière frappe.
+// - Texte enrichi (4.87.0) : dans un .editeur, la barre (Gras, Italique, Code, Lien, listes) et l'onglet Aperçu (rendu
+//   demandé au serveur, POST /text/preview). Dans tout champ data-md : Ctrl+B, Ctrl+I, Ctrl+E (code), Ctrl+K (lien) ;
+//   Ctrl+Entrée envoie le formulaire. L'insertion passe par execCommand("insertText") quand il existe, pour que
+//   Ctrl+Z la défasse.
 (function () {
   "use strict";
   var sombre = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
@@ -29,6 +33,7 @@
   }
   theme();
   if (sombre && sombre.addEventListener) sombre.addEventListener("change", theme);
+  document.documentElement.classList.add("js");          // montre ce qui n'a de sens qu'avec le script (barre d'édition)
 
   var LIGNES = "tbody tr, .carte, .list-group-item";
   var source = null;
@@ -320,6 +325,129 @@
         envoiClassique(form, bouton);
       });
   });
+
+  // ---------------------------------------------------------------- texte enrichi (4.87.0)
+  var MARQUES = { gras: "**", italique: "*", code: "`" };
+
+  function remplacerSelection(champ, debut, fin, texte, selDebut, selFin) {
+    champ.focus();
+    champ.setSelectionRange(debut, fin);
+    var fait = false;
+    try { fait = document.execCommand && document.execCommand("insertText", false, texte); } catch (e) { fait = false; }
+    if (!fait || champ.value.substring(debut, debut + texte.length) !== texte) {
+      champ.setRangeText(texte, debut, fin, "end");
+      champ.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    champ.setSelectionRange(debut + selDebut, debut + selFin);
+  }
+
+  function entourer(champ, marque) {
+    var d = champ.selectionStart, f = champ.selectionEnd, v = champ.value, sel = v.substring(d, f);
+    var n = marque.length;
+    // déjà entouré (sélection avec ou sans les marques) : on les enlève
+    if (sel.length >= 2 * n && sel.slice(0, n) === marque && sel.slice(-n) === marque &&
+        !(marque === "*" && sel.slice(0, 2) === "**" && sel.slice(-2) === "**")) {
+      remplacerSelection(champ, d, f, sel.slice(n, -n), 0, sel.length - 2 * n);
+      return;
+    }
+    if (d >= n && v.substring(d - n, d) === marque && v.substring(f, f + n) === marque &&
+        !(marque === "*" && (v.charAt(d - 2) === "*" || v.charAt(f + 1) === "*"))) {
+      remplacerSelection(champ, d - n, f + n, sel, 0, sel.length);
+      return;
+    }
+    // espaces autour de la sélection laissés dehors (« **mot **» ne serait pas du gras)
+    var avant = sel.match(/^\s*/)[0], apres = sel.match(/\s*$/)[0], coeur = sel.trim();
+    remplacerSelection(champ, d, f, avant + marque + coeur + marque + apres,
+                       avant.length + n, avant.length + n + coeur.length);
+  }
+
+  function lien(champ) {
+    var d = champ.selectionStart, f = champ.selectionEnd, sel = champ.value.substring(d, f).trim();
+    if (/^(https?:\/\/|www\.|mailto:)\S+$/i.test(sel)) {          // une adresse sélectionnée : on demande le texte
+      remplacerSelection(champ, d, f, "[texte](" + sel + ")", 1, 6);
+    } else {
+      var texte = sel || "texte";
+      remplacerSelection(champ, d, f, "[" + texte + "](https://)", texte.length + 3, texte.length + 11);
+    }
+  }
+
+  function liste(champ, numerotee) {
+    if (champ.tagName !== "TEXTAREA") return;
+    var v = champ.value, d = v.lastIndexOf("\n", champ.selectionStart - 1) + 1;
+    var f = v.indexOf("\n", Math.max(champ.selectionEnd - (champ.selectionEnd > champ.selectionStart ? 1 : 0), d));
+    if (f < 0) f = v.length;
+    var lignes = v.substring(d, f).split("\n");
+    var motif = numerotee ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/;
+    var toutes = lignes.every(function (l) { return !l.trim() || motif.test(l); });
+    var n = 0;
+    var nouveau = lignes.map(function (l) {
+      if (!l.trim()) return l;
+      if (toutes) return l.replace(motif, "");
+      n += 1;
+      return (numerotee ? n + ". " : "- ") + l.replace(/^\s*([-*+]|\d+[.)])\s+/, "");
+    }).join("\n");
+    remplacerSelection(champ, d, f, nouveau, nouveau.length, nouveau.length);
+  }
+
+  function formater(champ, format) {
+    if (MARQUES[format]) entourer(champ, MARQUES[format]);
+    else if (format === "lien") lien(champ);
+    else if (format === "puces" || format === "numeros") liste(champ, format === "numeros");
+  }
+
+  function apercuTexte(editeur, montrer) {
+    var champ = editeur.querySelector("textarea"), rendu = editeur.querySelector(".editeur-apercu");
+    if (!champ || !rendu) return;
+    editeur.querySelectorAll("[data-onglet]").forEach(function (b) {
+      var actif = (b.getAttribute("data-onglet") === "apercu") === montrer;
+      b.classList.toggle("active", actif);
+      b.setAttribute("aria-pressed", actif ? "true" : "false");
+    });
+    editeur.querySelectorAll("[data-format]").forEach(function (b) { b.disabled = montrer; });
+    champ.hidden = montrer;
+    rendu.hidden = !montrer;
+    if (!montrer) { champ.focus(); return; }
+    rendu.textContent = "…";
+    var donnees = new FormData();
+    var jeton = champ.form && champ.form.querySelector("[name=csrf]");
+    donnees.append("csrf", jeton ? jeton.value : "");
+    donnees.append("texte", champ.value);
+    window.fetch(editeur.getAttribute("data-apercu-texte"), { method: "POST", body: donnees, credentials: "same-origin",
+                                                             headers: { "X-Requested-With": "fetch" } })
+      .then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
+      .then(function (html) { rendu.innerHTML = html; })
+      .catch(function () { rendu.textContent = "Aperçu indisponible (serveur injoignable ?)."; });
+  }
+
+  document.addEventListener("click", function (e) {
+    var bouton = e.target.closest && e.target.closest(".editeur [data-format], .editeur [data-onglet]");
+    if (!bouton) return;
+    var editeur = bouton.closest(".editeur"), champ = editeur.querySelector("textarea");
+    if (bouton.hasAttribute("data-onglet")) apercuTexte(editeur, bouton.getAttribute("data-onglet") === "apercu");
+    else if (champ && !champ.hidden) formater(champ, bouton.getAttribute("data-format"));
+  });
+
+  document.addEventListener("keydown", function (e) {
+    var champ = e.target;
+    if (!champ.matches || !champ.matches("[data-md]") || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (champ.form) { if (champ.form.requestSubmit) champ.form.requestSubmit(); else champ.form.submit(); }
+      return;
+    }
+    var format = { b: "gras", i: "italique", e: "code", k: "lien" }[e.key.toLowerCase()];
+    if (!format || e.shiftKey) return;
+    e.preventDefault();
+    formater(champ, format);
+  });
+
+  // un formulaire envoyé pendant l'aperçu : on revient à l'écriture (sinon la zone, masquée, ne dirait rien si vide)
+  document.addEventListener("submit", function (e) {
+    e.target.querySelectorAll && e.target.querySelectorAll(".editeur").forEach(function (ed) {
+      var champ = ed.querySelector("textarea");
+      if (champ && champ.hidden) apercuTexte(ed, false);
+    });
+  }, true);
 
   // ---------------------------------------------------------------- aperçu de la saisie rapide
   // champs remplis à part dans le formulaire « Nouvelle tâche » : leur marqueur reste dans le titre (comme add --due…)

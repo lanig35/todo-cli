@@ -95,7 +95,7 @@ OUTILS_ECRITURE = {
         "estimate": {"type": ["string", "null"], "description": "Temps estimé (45m, 2h, 1h30) ; null : le retirer."},
         "add_tags": {"type": "array", "items": {"type": "string"}}, "remove_tags": {"type": "array", "items": {"type": "string"}},
         "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU}, ["id"], True),
-    "add_note": ("Ajoute une note à une tâche (500 caractères au plus).", {
+    "add_note": ("Ajoute une note à une tâche (2000 caractères au plus, plusieurs lignes possibles).", {
         "id": _ID, "text": {"type": "string"}, "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU}, ["id", "text"], False),
     "add_steps": ("Ajoute des étapes (checklist) à une tâche, dans l'ordre donné (20 étapes au plus par tâche).", {
         "id": _ID, "steps": {"type": "array", "items": {"type": "string"}}, "project": _PROJET, "etag": _ETAG, "dry_run": _APERCU},
@@ -196,8 +196,8 @@ def ecrire(client, nom, a):
         faire = lambda e: client.modifier(ident, champs, projet, etag=e)          # noqa: E731
     elif nom == "add_note":
         texte = " ".join((a.get("text") or "").split())
-        if not texte or len(texte) > 500:
-            raise ErreurOutil("« text » : de 1 à 500 caractères")
+        if not texte or len(texte) > 2000:
+            raise ErreurOutil("« text » : de 1 à 2000 caractères")
         prevu = {"note": texte}
         faire = lambda e: client.modifier(ident, {"note": texte}, projet, etag=e)  # noqa: E731
     elif nom == "add_steps":

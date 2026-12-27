@@ -69,16 +69,27 @@ def test_note_vide_ou_trop_longue(une_tache):
     todo, i = une_tache
     r = todo("note", "add", i, "   ")
     assert r.code == 1 and "vide" in r.texte
-    r = todo("note", "add", i, "x" * 501)
+    r = todo("note", "add", i, "x" * 2001)
     assert r.code == 1 and "trop longue" in r.texte
-    assert todo("note", "add", i, "x" * 500).code == 0
+    assert todo("note", "add", i, "x" * 2000).code == 0
     assert len(notes_de(todo, "Appeler client")) == 1
 
 
-def test_note_retours_a_la_ligne_reduits(une_tache):
+def test_note_lignes_gardees(une_tache):
+    """4.87.0 : les lignes d'une note sont gardées (listes Markdown) ; espaces réduits, une ligne vide de suite au plus."""
     todo, i = une_tache
-    todo("note", "add", i, "a\n\n  b")
-    assert notes_de(todo, "Appeler client")[0]["texte"] == "a b"
+    todo("note", "add", i, "\n  a   x\n\n\n\n- b\r\n- c  \n\n")
+    assert notes_de(todo, "Appeler client")[0]["texte"] == "a x\n\n- b\n- c"
+
+
+def test_note_multiligne_affichage(une_tache):
+    """Texte : lignes suivantes alignées sous la première ; plain : une note par ligne, « ⏎ » à la place des retours."""
+    todo, i = une_tache
+    todo("note", "add", i, "un\ndeux")
+    texte = todo("note", "list", i).texte
+    ligne1, ligne2 = [l for l in texte.splitlines() if "un" in l or "deux" in l][:2]
+    assert ligne2.index("deux") == ligne1.index("un")
+    assert todo("note", "list", i, "--format", "plain").texte.strip().endswith("un ⏎ deux")
 
 
 def test_note_id_inconnu(todo):
@@ -354,7 +365,7 @@ def test_note_edit_sans_texte_ou_delete_avec_texte(trois_notes):
 
 def test_note_edit_texte_invalide_refuse(trois_notes):
     todo, i = trois_notes
-    assert todo("note", "edit", i, "1", "x" * 501).code == 1
+    assert todo("note", "edit", i, "1", "x" * 2001).code == 1
     assert textes(todo)[0] == "un"
 
 

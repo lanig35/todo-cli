@@ -152,3 +152,27 @@
 </div>
 {% endif %}
 {% endmacro %}
+
+{# Zone de texte enrichi (4.87.0) : la barre (Gras, Italique, Code, Lien, listes) et l'onglet Aperçu n'apparaissent qu'avec
+   le script (html.js) ; sans lui, une zone de texte ordinaire. Ctrl+B, Ctrl+I, Ctrl+K ; Ctrl+Entrée envoie le formulaire. #}
+{% macro editeur(nom, id, valeur="", lignes=4, libelle="", indication="", requis=False, raccourci=None, max=None) %}
+<div class="editeur" data-editeur data-apercu-texte="{{ url_for('apercu_texte') }}">
+  <div class="editeur-barre" role="toolbar" aria-label="Mise en forme{{ ' : ' ~ libelle if libelle }}" aria-controls="{{ id }}">
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-format="gras" title="Gras (Ctrl+B)"><strong aria-hidden="true">G</strong><span class="visually-hidden">Gras</span></button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-format="italique" title="Italique (Ctrl+I)"><em aria-hidden="true">I</em><span class="visually-hidden">Italique</span></button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-format="code" title="Code (Ctrl+E)"><code aria-hidden="true">&lt;/&gt;</code><span class="visually-hidden">Code</span></button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-format="lien" title="Lien (Ctrl+K)">{{ icone('lien') }}<span class="visually-hidden">Lien</span></button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-format="puces" title="Liste à puces"><span aria-hidden="true">•≡</span><span class="visually-hidden">Liste à puces</span></button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-format="numeros" title="Liste numérotée"><span aria-hidden="true">1≡</span><span class="visually-hidden">Liste numérotée</span></button>
+    <span class="ms-auto btn-group btn-group-sm" role="group" aria-label="Affichage">
+      <button type="button" class="btn btn-outline-secondary active" data-onglet="ecrire" aria-pressed="true">Écrire</button>
+      <button type="button" class="btn btn-outline-secondary" data-onglet="apercu" aria-pressed="false">Aperçu</button>
+    </span>
+  </div>
+  <textarea class="form-control" id="{{ id }}" name="{{ nom }}" rows="{{ lignes }}"{% if max %} maxlength="{{ max }}"{% endif %}{% if requis %} required{% endif %}
+            {%- if raccourci %} data-raccourci="{{ raccourci }}"{% endif %}{% if indication %} placeholder="{{ indication }}"{% endif %}
+            {%- if libelle %} aria-label="{{ libelle }}"{% endif %} data-md>{{ valeur }}</textarea>
+  <div class="editeur-apercu texte-riche form-control" hidden aria-live="polite"></div>
+  <div class="form-text editeur-aide">Markdown : **gras**, *italique*, `code`, [texte](https://…), « - » pour une liste ; les adresses deviennent des liens.</div>
+</div>
+{% endmacro %}

@@ -3,6 +3,37 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet le
 [versionnement sémantique](https://semver.org/lang/fr/).
 
+## [4.87.0] - 2026-12-27
+
+**Texte enrichi : Markdown léger, liens cliquables et barre d'édition dans le web ; notes sur plusieurs lignes.** Première
+des deux branches (la TUI suit).
+
+### Ajouté
+
+- **`todo_cli/texte_riche.py`** : un Markdown léger, sans dépendance, pour les descriptions, notes, étapes, notes du temps
+  passé et descriptions de projet — `**gras**`, `*italique*` / `_italique_` (pas au milieu d'un mot), `` `code` ``,
+  `[texte](url)`, adresses nues (`https://…`, `www.…`), listes à puces et numérotées, paragraphes. Rendu HTML **sûr** : tout
+  est échappé, un lien ne mène qu'à `http`, `https` ou `mailto`. `liens()` donne les liens d'un texte, `brut()` le texte sans
+  sa syntaxe (pour la TUI). Le texte reste **stocké tel quel** (CLI, API, exports et synchronisation inchangés).
+- Web : **description mise en forme** en haut de la fiche ; notes, notes du temps passé, descriptions de projet et archive
+  mises en forme ; **liens cliquables** (nouvel onglet, `rel="noopener noreferrer nofollow"`) ; un bouton par lien d'étape.
+- Web : **barre d'édition** des descriptions et des notes (Gras, Italique, Code, Lien, listes ; un deuxième clic enlève la
+  mise en forme), onglet **Aperçu** (`POST /text/preview`, rendu par le serveur), raccourcis **Ctrl+B / Ctrl+I / Ctrl+E /
+  Ctrl+K**, **Ctrl+Entrée** pour enregistrer, aussi dans le texte des étapes ; `Ctrl+Z` défait une mise en forme. Sans
+  JavaScript, des zones de texte ordinaires.
+- Web : chaque note a **Modifier** (date gardée, « modifiée le… ») et **Supprimer** (`POST /tasks/<id>/notes/<n>/edit` et
+  `…/delete`), annulables par le message.
+- Icône `lien`.
+
+### Modifié
+
+- **Notes sur plusieurs lignes, 2000 caractères au plus** (500 avant, sur une ligne) : les retours à la ligne sont gardés
+  (espaces réduits dans chaque ligne, une seule ligne vide de suite), partout (CLI, API, web, TUI par l'éditeur, MCP
+  d'exemple). `note list` aligne les lignes suivantes ; `plain` et `table` gardent une note par ligne (`⏎`). Schéma
+  `NoteTexte` de `openapi.json` : `maxLength` 2000. Les anciennes notes ne changent pas.
+- Web : la note se saisit dans une zone de plusieurs lignes (le raccourci `n` y mène toujours) ; le motif d'annulation
+  accepte 2000 caractères.
+
 ## [4.86.0] - 2026-12-26
 
 **TUI : sélection multiple et actions groupées ; API : `POST /api/v1/tasks/bulk`.** Cinquième et dernière branche des
@@ -3027,6 +3058,7 @@ Pour qui utilisait le dépôt avant la 1.0 :
 [4.67.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.67.0
 [4.68.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.68.0
 [4.69.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.69.0
+[4.87.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.87.0
 [4.86.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.86.0
 [4.85.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.85.0
 [4.84.0]: https://github.com/lanig35/todo-cli/releases/tag/v4.84.0
