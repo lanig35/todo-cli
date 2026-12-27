@@ -1219,6 +1219,7 @@ shell ni ne peut passer pour une option du CLI. Pas de CORS : les navigateurs ne
 | `GET /tasks/ID/history` | versions de la tâche (`?version=N`, `?diff=true`) |
 | `POST /tasks/ID/revert` | revient à une version : `{"to": N}` (facultatif : dernière version dont le contenu diffère) ; `If-Match` accepté ; rend la tâche et `ETag` |
 | `POST /tasks/ID/done` `undone` `start` `unstart` `pause` `resume` `cancel` `postpone` `move` | actions ; corps facultatif : `note` (toutes sauf move ; pour cancel : le motif), `at` (start), `to` (postpone : date, move : projet), `force` (done : malgré des étapes ouvertes) ; transition impossible : `409` (`not_started`, `not_paused`, `task_done`, `task_cancelled`) |
+| `POST /tasks/bulk` | une action sur plusieurs tâches (4.86.0) : `{"action": "done", "ids": ["…", "…"]}` ; actions `done` `undone` `start` `unstart` `pause` `resume` `cancel` `remove`, `postpone` et `move` (avec `to`), `prio` (avec `prio`), `add_tag` / `remove_tag` (avec `tags`), `clear` (« c'est trié ») ; 500 tâches au plus. Une seule commande du CLI, donc un seul `POST /undo` (sauf `move`). Succès partiel : `200` dès qu'une tâche a été traitée, avec `count`, `failed`, `errors` |
 | `GET /tasks/ID/time` | temps de travail : `estimation`, `reste`, `passe_minutes`, journal `temps`, `reste_historique` (`task log ID`) |
 | `POST /tasks/ID/time` | note du temps passé (`task log`) : `{"minutes": 90}` ou `{"duree": "1h30"}`, et `date` (hier, AAAA-MM-JJ), `note`, `reste` → `201` |
 | `DELETE /tasks/ID/time/N` | supprime l'entrée n°N du journal du temps |
@@ -1666,7 +1667,17 @@ todo tui --url https://todo.example.org -p perso
 | `P` | changer de projet |
 | `g` `S` | agenda · statistiques |
 | `r` `?` `q` | recharger · aide · quitter |
+| `Espace` `*` `Esc` `#` | cocher / décocher la tâche · tout cocher (ou tout décocher) · tout décocher · ajouter ou retirer un tag (aux cochées, sinon à la tâche choisie) |
 | `u` `L` | annuler la dernière modification du projet (montrée, puis confirmée ; `u` de nouveau la rétablit) · journal des erreurs |
+
+**Sélection multiple (4.86.0).** `Espace` coche la tâche choisie (`●` en début de ligne) et passe à la suivante ; `*` coche toutes les
+tâches chargées (ou les décoche) ; `Esc` décoche tout. La barre de titre montre `n cochées`. Tant que des tâches sont cochées, `d`
+(terminer), `s` (démarrer, suspendre ou reprendre, au choix), `z` (remettre à faire), `C` (annuler), `p` (reporter), `m` (déplacer), `x`
+(supprimer), `v` (c'est trié) et `!` (priorité, au choix) agissent sur toutes, après confirmation, en **un seul appel** au serveur
+(`POST /api/v1/tasks/bulk`) : `u` annule alors le tout d'un coup (« action groupée : 5 tâches terminées »), sauf un déplacement vers un
+autre projet. `#` ajoute ou retire un tag, aux cochées ou à la tâche choisie. Si certaines tâches ne peuvent pas changer (déjà
+terminées…), les autres changent quand même et le message dit lesquelles ont échoué. Une tâche que le filtre cache n'est plus cochée :
+une action groupée ne touche jamais une tâche qu'on ne voit pas.
 
 **Vues et filtres (4.85.0).** `V` groupe la liste par échéance : En retard, Aujourd'hui, Demain, Cette semaine, Plus tard, Sans
 échéance (chaque groupe avec son nombre de tâches ; toute la liste est chargée pour que les groupes soient justes). `b` ouvre le

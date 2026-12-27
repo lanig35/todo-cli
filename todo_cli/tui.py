@@ -20,7 +20,7 @@ import unicodedata
 from . import reglages, sources, tui_raccourcis
 from .client import ErreurClient, depuis_reglages
 from .temps import lisible as duree
-from .tui_modele import (BLOCAGES, ECHEANCES, GROUPES, LIBELLES_BLOCAGE, LIBELLES_COLONNE, LIBELLES_ECHEANCE, LIBELLES_PRIO, LIBELLES_STATUT,
+from .tui_modele import (ACTIONS_LOT, BLOCAGES, ECHEANCES, GROUPES, LIBELLES_BLOCAGE, LIBELLES_COLONNE, LIBELLES_ECHEANCE, LIBELLES_PRIO, LIBELLES_STATUT,
                          STATUTS, Etat, colonnes_tableau, etat_de, expliquer, groupe_echeance)
 
 # ---------------------------------------------------------------------- mise en page (fonctions pures)
@@ -498,7 +498,8 @@ class Ecran:
             self.ecrire(0, 0, "Terminal trop petit")
             s.refresh()
             return
-        titre = {"liste": f" todo · {e.nom_projet()} · {e.libelle_filtres()} · {self.compte_taches()}",
+        cochees = f" · {len(e.cochees)} cochée{'s' if len(e.cochees) > 1 else ''}" if e.cochees else ""
+        titre = {"liste": f" todo · {e.nom_projet()} · {e.libelle_filtres()} · {self.compte_taches()}{cochees}",
                  "fiche": f" todo · {e.nom_projet()} · fiche", "page": f" todo · {self.titre_page}",
                  "aide": f" todo · {self.titre_page}", "journal": f" todo · {self.titre_page}",
                  "tableau": f" todo · {e.nom_projet()} · tableau · {e.libelle_filtres()} · {len(e.taches)} tâche(s)",
@@ -572,6 +573,8 @@ class Ecran:
             t, choisi = e.taches[ligne[1]], ligne[1] == e.sel
             if choisi:
                 self.ecrire(y, 0, " " * (w - 1), curses.A_REVERSE)
+            if t["id"] in e.cochees:                         # sélection multiple (4.86.0)
+                self.ecrire(y, 0, "●", self.styles.get("cyan", 0) | (curses.A_REVERSE if choisi else 0))
             self.segments(y, 1, ligne_tache(t, w - 2, aujourdhui), curses.A_REVERSE if choisi else 0)
         if dessous:
             reste = e.reste()
@@ -801,18 +804,29 @@ class Ecran:
 
     # --- liste et fiche : agir sur la tâche
     def a_terminer(self):
+        if self._lot("done"):
+            return
         e = self.etat
         if not self.faire(e.basculer_termine) and e.refus_etapes and self.confirmer("Des étapes restent à cocher. Terminer quand même ?"):
             self.faire(e.basculer_termine, True)
 
     def a_demarrer(self):
+        if self.lot_actif():
+            choix = self.choisir("Tâches cochées…", ["Démarrer", "Suspendre", "Reprendre"])
+            if choix:
+                self._lot({"Démarrer": "start", "Suspendre": "pause", "Reprendre": "resume"}[choix])
+            return
         self.faire(self.etat.basculer_demarrage)
 
     def a_arreter(self):
+        if self._lot("unstart"):
+            return
         if self.tache_cible():
             self.faire(self.etat.annuler_demarrage)
 
     def a_annuler_tache(self):
+        if self._lot("cancel"):
+            return
         t = self.tache_cible()
         if not t:
             return
@@ -844,6 +858,11 @@ class Ecran:
             self.faire(self.etat.saisir_reste, reste)
 
     def a_reporter(self):
+        if self.lot_actif():
+            to = self.saisir(f"Reporter les {len(self.etat.cochees)} tâches cochées à (date) : ")
+            if to and to.strip():
+                self._lot("postpone", to=to.strip())
+            return
         if not self.tache_cible():
             return
         to = self.saisir("Reporter à (date) : ")
@@ -852,17 +871,21 @@ class Ecran:
 
     def a_deplacer(self):
         e = self.etat
-        if not self.tache_cible():
+        if not self.lot_actif() and not self.tache_cible():
             return
         autres = [p["projet"] for p in e.projets if p["projet"] != e.nom_projet()]
         if not autres:
             e.dire("Aucun autre projet.", "info")
             return
         cible = self.choisir("Déplacer vers le projet…", autres)
-        if cible:
+        if cible and self.lot_actif():
+            self._lot("move", to=cible)
+        elif cible:
             self.faire(e.action, "move", {"to": cible})
 
     def a_supprimer(self):
+        if self._lot("remove"):
+            return
         t = self.tache_cible()
         if t and self.confirmer(f"Supprimer « {tronquer(t['titre'], 40)} » ?"):
             self.faire(self.etat.supprimer)
@@ -870,6 +893,8 @@ class Ecran:
                 self.mode = "liste"
 
     def a_trier(self):
+        if self._lot("clear"):
+            return
         if self.tache_cible():
             self.faire(self.etat.trier)
 
@@ -889,6 +914,11 @@ class Ecran:
             self.faire(self.etat.noter, texte)
 
     def a_changer_priorite(self):
+        if self.lot_actif():
+            choix = self.choisir(f"Priorité des {len(self.etat.cochees)} tâches cochées…", ["haute", "moyenne", "basse"])
+            if choix:
+                self._lot("prio", prio={"haute": "high", "moyenne": "medium", "basse": "low"}[choix])
+            return
         if self.tache_cible():
             self.faire(self.etat.changer_priorite)
 
@@ -1291,6 +1321,44 @@ class Ecran:
             self.mode, self.defilement, self.titre_page, self.page = self.pile.pop()
         else:
             self.mode, self.defilement = "liste", 0
+
+    # --- sélection multiple (4.86.0)
+    def lot_actif(self):
+        """Des tâches cochées, dans la liste : les touches d'action agissent sur elles toutes."""
+        return self.mode == "liste" and bool(self.etat.cochees)
+
+    def _lot(self, action, confirmer=True, **champs):
+        """Action groupée sur les cochées, après confirmation ; False s'il n'y a rien de coché (l'action simple s'applique alors)."""
+        if not self.lot_actif():
+            return False
+        n = len(self.etat.cochees)
+        if not confirmer or self.confirmer(f"{ACTIONS_LOT[action][0]} {n} tâche{'s' if n > 1 else ''} cochée{'s' if n > 1 else ''} ?"):
+            self.faire(self.etat.action_lot, action, **champs)
+        return True
+
+    def a_cocher(self):
+        self.etat.basculer_cochee()
+        self.etat.bouger(1)                                  # comme dans un gestionnaire de fichiers : on enchaîne
+        self.suite_si_besoin()
+
+    def a_tout_cocher(self):
+        self.etat.tout_cocher()
+
+    def a_vider_selection(self):
+        self.etat.vider_cochees()
+
+    def a_tags_lot(self):
+        e = self.etat
+        cible = e.ids_cochees() or ([e.courante()["id"]] if e.courante() else [])
+        if not cible:
+            return
+        choix = self.choisir(f"Tags de {len(cible)} tâche{'s' if len(cible) > 1 else ''}…", ["Ajouter un tag", "Retirer un tag"])
+        if not choix:
+            return
+        tags = self.saisir("Tag(s), séparés par des virgules : ")
+        tags = [x.strip().lstrip("#") for x in (tags or "").split(",") if x.strip()]
+        if tags:
+            self.faire(e.action_lot, "add_tag" if choix.startswith("Ajouter") else "remove_tag", cible, tags=tags)
 
     # --- vues (4.85.0) : liste groupée, tableau par état, panneau des filtres
     def a_vue_groupee(self):
